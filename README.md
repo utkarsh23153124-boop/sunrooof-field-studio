@@ -14,6 +14,14 @@ Draw each wall in the intended direction and enter its measured length. Snap the
 
 Local storage is specific to the browser and site address. Export your drawing before clearing browser data.
 
+A length edit on a room created with **Rectangular room** also updates the opposite side. Individually measured walls retain their own lengths. Straight wall crossings and overlaps are checked during drawing. Curved walls use a measured chord and midpoint rise. Openings and site objects currently need a straight reference wall.
+
+Run the regression checks with Node.js 22.7 or newer.
+
+```sh
+node --test test/survey.test.mjs
+```
+
 ## Optional planner integration
 
 The public app includes field capture and CAD export. A private installation with the existing Sunrooof planner can also enable rectangular-room placement previews. Set `data-planner-root="/planner/"` on the HTML root element to the same-origin directory containing the planner's `src/engine.js`, `src/quote.js`, `data/catalog.json` and `data/rules.json`. Include the trailing slash.

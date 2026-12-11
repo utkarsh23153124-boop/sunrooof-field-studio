@@ -70,6 +70,33 @@ export function wallsFor(steps) {
     return wall;
   });
 }
+// Curved walls are represented by a chord and a rise. A chord crossing alone
+// does not establish that two arcs intersect; check straight segments here.
+export function checkStraightBoundary(walls) {
+  const tol=1e-6;
+  const touches=(w,p)=>{
+    const dx=w.end.x-w.start.x, dy=w.end.y-w.start.y;
+    const x=p.x-w.start.x, y=p.y-w.start.y;
+    const run=(dx*x+dy*y)/w.length;
+    return Math.abs(dx*y-dy*x)<=tol*w.length && run>=-tol && run<=w.length+tol;
+  };
+  const side=(w,p)=>Math.sign((w.end.x-w.start.x)*(p.y-w.start.y)-(w.end.y-w.start.y)*(p.x-w.start.x));
+  for(let i=0;i<walls.length;i++){
+    const a=walls[i];
+    if(a.rise)continue;
+    for(let j=i+1;j<walls.length;j++){
+      const b=walls[j];
+      if(b.rise)continue;
+      const ends=[a.start,a.end,b.start,b.end];
+      const shared=j===i+1 ? a.end :
+        i===0 && j===walls.length-1 && distance(a.start,b.end)<=tol ? a.start : null;
+      const touch=ends.some((p,k)=>(!shared || distance(p,shared)>tol) && touches(k<2?b:a,p));
+      const crossing=!shared && side(a,b.start)*side(a,b.end)<0 && side(b,a.start)*side(b,a.end)<0;
+      if(touch || crossing)throw Error('W'+(i+1)+' and W'+(j+1)+' cross or overlap. Check the wall directions and lengths.');
+    }
+  }
+}
+
 export function addFeature(walls, existing, f) {
   const wall = walls[f.wall];
   if (!wall || wall.rise) throw Error('Select a straight reference wall.');
@@ -142,5 +169,5 @@ export function exportDxf(scene) {
   const table=DXF_TEMPLATE.slice(tableStart,tableEnd).replace(/ 70\n(\d+)\n/,(_,n)=>tag(70,Number(n)+layers.length))+layers.map(tableEntry).join('');
   const paths=scene.paths.map(p=>p.center ? base('CIRCLE','Field_'+p.layer,MODEL_OWNER)+tag(100,'AcDbCircle')+tag(10,p.center.x)+tag(20,-p.center.y)+tag(30,0)+tag(40,p.radius) : base('LWPOLYLINE','Field_'+p.layer,MODEL_OWNER)+tag(100,'AcDbPolyline')+tag(90,p.points.length)+tag(70,p.closed?1:0)+p.points.map((pt,i)=>tag(10,pt.x)+tag(20,-pt.y)+(i===0&&p.bulge?tag(42,p.bulge):'')).join('')).join('');
   const notes=scene.notes.map(n=>base('TEXT','Field_FieldNotes',MODEL_OWNER)+tag(100,'AcDbText')+tag(10,n.p.x)+tag(20,-n.p.y)+tag(30,0)+tag(40,45)+tag(1,n.text.replace(/×/g,'x').replace(/·/g,'-'))+tag(100,'AcDbText')).join('');
-  return (DXF_TEMPLATE.slice(0,tableStart)+table+DXF_TEMPLATE.slice(tableEnd)).replace('  2\nENTITIES\n','  2\nENTITIES\n'+paths+notes).replace(/(\$HANDSEED\n\s*5\n)[^\n]+/,(_,k)=>k+handle.toString(16));
+  return (DXF_TEMPLATE.slice(0,tableStart)+table+DXF_TEMPLATE.slice(tableEnd)).replace('  2\nENTITIES\n',()=>'  2\nENTITIES\n'+paths+notes).replace(/(\$HANDSEED\n\s*5\n)[^\n]+/,(_,k)=>k+handle.toString(16));
 }
