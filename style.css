@@ -6,3 +6,21 @@
 #pickAnchor{margin-bottom:6px}#cancelPick{margin:0 16px 12px}.picking .heading,.picking .tools,.picking .panelhead,.picking #register,.picking #wallList,.picking .zoom,.picking #options{pointer-events:none;opacity:.55}.picking #board{cursor:crosshair}
 #box{width:100%;background:#eaf2ef;margin-bottom:8px;border-color:#aac6be;color:#17493f}#place{padding:12px 16px;border-top:2px solid #197168;background:#f2f8f6}#placeTitle{font-weight:700;font-size:16px}#placeFields{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:flex-start}#placeFields>label{min-width:105px;flex:1}#placeFields input,#placeFields select{padding:7px 9px}#placeFields>details{width:100%;margin:2px 0}#placeFields details[open]{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}#placeFields summary{grid-column:1/-1}#place .bar{margin:4px 0}#placeError{color:#9e382a}#register>summary{padding:12px 16px}#register .panelhead{display:none}#board [data-object]{cursor:grab}#board text{user-select:none}#board text:not([data-object]){pointer-events:none}@media(max-width:760px){#placeFields>label{min-width:80px}.tools #box{margin-bottom:4px}.tools .tool{flex-direction:row;min-height:36px}.tools .tool b{display:none}}@media print{#place,#box{display:none!important}}
 .gap-inputs{display:flex;gap:10px;width:100%}.gap-inputs label{flex:1}#closeRoom{color:#125e55;background:#e4f2ed}#board [data-close]{cursor:pointer}
+
+.room-actions,.handoff-tools{display:flex;flex-wrap:wrap;gap:8px}
+.room-actions{justify-content:flex-end}
+#handoffSheet .panelhead{padding:0 0 12px}
+#handoffInfo,#fileMessage{margin:12px 0;color:var(--muted)}
+#fileMessage:empty,#siteSummary:empty{display:none}
+#reviewItems{margin:12px 0 18px;padding:0;list-style:none}
+#reviewItems li+li{border-top:1px solid var(--line)}
+#reviewItems button{border:0;text-align:left;width:100%;font-weight:500}
+.handoff-tools{display:grid;grid-template-columns:1fr 1fr}
+#offlineStatus{font-size:12px;color:#d8e6e4;margin-left:auto}
+#offlineStatus:not(:empty)+#saved{margin-left:0}
+#printReview{display:none}
+@media(max-width:600px){header{gap:8px;flex-wrap:wrap;height:auto;min-height:52px;padding-block:6px} .heading{align-items:flex-start;flex-wrap:wrap}.room-actions{justify-content:flex-start}.panelhead{flex-wrap:wrap}}
+@media print{#printReview{display:block;margin:12px 0;font-size:11px;white-space:pre-line}#handoffSheet{display:none!important}}
+
+#startHint{position:absolute;top:20%;left:50%;transform:translateX(-50%);width:min(300px,85%);padding:10px 14px;text-align:center;border:1px solid var(--line);border-radius:9px;background:white;color:var(--muted);font-size:14px;pointer-events:none}
+@media print{#startHint{display:none}}

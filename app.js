@@ -1,4 +1,5 @@
-import {checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {reviewRoom, roomDetails, roomFile, openRoomFile} from './handoff.js';
 import {decodeDraft, readRooms} from './survey-storage.js';
 // A private installation can mount the planner at a same-origin URL.
 const plannerPath = document.documentElement.dataset.plannerRoot;
@@ -92,11 +93,20 @@ function draw(){
   if(tool)$('status').textContent='Tap '+(gapTypes.has(tool)||tool==='Duct'?'a wall':'the plan')+' to place '+catalogue[tool].label.toLowerCase()+(sizes?' · '+sizes.width+' mm':'')+'.';
   if(placement)$('status').textContent=lastValid?'Drag to move · W'+(placement.w.index+1)+' · '+Number(lastValid.run.toFixed(1))+' mm from start':'Enter the measured size below the plan.';
   $('box').hidden=walls.length>0;
+  const referenceAvailable=walls.some(w=>!w.rise);
+  $('more').disabled=!referenceAvailable;
+  for(const button of $('primaryTools').querySelectorAll('button:not([data-kind=Wall])'))button.disabled=!referenceAvailable;
+  $('startHint').hidden=walls.length>0;
+
   for(const btn of document.querySelectorAll('#primaryTools button'))btn.classList.toggle('current',btn.dataset.kind===tool);
   $('dxf').disabled=!walls.length||!!placement;
   $('layout').disabled=!!placement;
   $('print').disabled=!!placement;
-  $('counts').textContent=walls.length+' walls · '+features().length+' site objects';
+  const details=roomDetails(actions);
+  $('siteSummary').textContent=[details.site,details.slab!=null?'Floor to slab '+details.slab+' mm':''].filter(Boolean).join(' · ');
+  $('handoff').disabled=!!placement||!!tool;
+  $('roomDetails').disabled=!!placement||!!tool;
+  $('counts').textContent=walls.length+' walls · '+features().length+' site object'+(features().length===1?'':'s');
   $('saved').textContent=saveProblem?'Check local save':actions.length?'Saved on device':'Local workspace';
   $('saved').title=saveProblem;
   if(saveProblem)$('status').textContent=saveProblem;
@@ -168,7 +178,7 @@ function wallForm(angle=0,original,display=original){
       });
       for(const f of updated)addFeature(revised,updated.filter(o=>o!==f),f);
       let featureIndex=0;
-      actions=actions.map(a=>a.type==='wall'?replacements.get(a):updated[featureIndex++]);
+      actions=actions.map(a=>a.type==='wall'?replacements.get(a):a.type==='feature'?updated[featureIndex++]:a);
     } else {
       checkStraightBoundary(wallsFor([...steps(),step]));
       actions.push(step);
@@ -270,7 +280,7 @@ function renderRegister(){
   for(const f of features()){
     const row=document.createElement('button');
     row.className='item';
-    for(const value of [featureName(f),catalogue[f.kind]?.label+' · W'+(f.wall+1)+' + '+f.run+' mm',sizeText(f),levels(f)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
+    for(const value of [featureName(f),referenceText(f),sizeText(f),levels(f)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
       const el=document.createElement(row.childNodes.length?'span':'strong');el.textContent=value;row.append(el);
     }
     row.title='Edit '+featureName(f);
@@ -300,9 +310,12 @@ function featureForm(kind,original){
         f.anchorEnd=original.anchorEnd;
         f.anchorDistance=f.anchorEnd==='end'?walls[f.wall].length-f.span-f.run:f.run;
       }
-      if(original)f.positionSource=(f.wall===original.wall && f.run===original.run && f.gap===original.gap)
-        ? original.positionSource : 'measured offsets';
+      if(original)f.positionSource=original.positionSource;
+      if(gap && original && f.wall===original.wall && f.run!==original.run)f.positionSource='measured offsets';
+      if(original && f.wall!==original.wall)f.positionSource='placed on plan';
       if(original?.fitWall && f.run===0 && f.span===walls[f.wall].length && !f.rotation)f.fitWall=true;
+      if((original?.clearanceMeasured && original.wall===f.wall) || $('verifiedPosition')?.checked || (!gap && original && f.gap!==original.gap))f.clearanceMeasured=true;
+      if($('verifiedPosition')?.checked)f.positionSource=f.fitWall?'wall extent':'measured offsets';
       if(f.section==='round')f.depth=f.width;
       addFeature(walls,features().filter(o=>o!==original),f);
       if(original)actions[actions.indexOf(original)]=f;
@@ -352,6 +365,12 @@ function featureForm(kind,original){
     if(located)line('polygon',{points:corners.map(p=>p.x+','+p.y).join(' '),fill:'#f2cf92',stroke:'#915c1d','stroke-width':3,'vector-effect':'non-scaling-stroke'});
   };
   function valOrZero(id){return $(id)?.valueAsNumber||0;}
+  if(original && (original.positionSource!=='measured offsets'||original.fitWall)){
+    const check=document.createElement('input');check.type='checkbox';check.id='verifiedPosition';
+    check.style.width='auto';
+    const label=document.createElement('label');label.append(check,' I measured these wall offsets on site.');
+    $('fields').append(label);
+  }
   if(original?.section==='round')$('depth').closest('label').hidden=true;
   function refreshLocator(){
     if(kind==='Column'){
@@ -398,7 +417,7 @@ $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showMod
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
 let registerWasOpen, printView;
-window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();registerWasOpen=$('register').open;$('register').open=true;});
+window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines().join('\n');registerWasOpen=$('register').open;$('register').open=true;});
 window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan}=printView);printView=null;draw();$('register').open=registerWasOpen;});
 $('print').onclick=()=>window.print();
 $('plus').onclick=()=>{zoom=Math.min(4,zoom*1.5);draw();};
@@ -562,8 +581,11 @@ function refreshPlacement(){
   if(kind==='Column'&&round)f.shape='round';
   if(!gap)Object.assign(f,{width,rotation,gap:$('clear').value?val('clear'):clear,side});
   f.fitWall=full;
+  if(full)f.clearanceMeasured=Boolean($('clear').value && (placement.clearanceEntered || (!placement.moved && original?.clearanceMeasured)));
   if(kind==='Duct')f.section=roundDuct?'round':'rect';
-  f.positionSource=full?'wall extent':$('pos').value&&(gap||$('clear').value)?'measured offsets':'placed on plan';
+  const inheritedOffsets=original?.positionSource==='measured offsets' && !placement.moved && original.wall===w.index;
+  const typedOffsets=placement.startEntered && $('pos').value!=='' && placement.clearanceEntered && $('clear')?.value!=='';
+  f.positionSource=full?'wall extent':inheritedOffsets||typedOffsets?'measured offsets':'placed on plan';
   if(gap && placement.driver){
     f.positionSource='measured offsets';
     f.anchorEnd=placement.driver==='farGap'?'end':'start';
@@ -572,7 +594,7 @@ function refreshPlacement(){
     if(original.anchorEnd==='end')f.run=w.length-span-original.anchorDistance;
   } else if(gap){
     delete f.anchorEnd;delete f.anchorDistance;
-    f.positionSource='placed on plan';
+    f.positionSource=inheritedOffsets?'measured offsets':'placed on plan';
   }
   if(gap && !placement.driver && !original)f.positionSource='placed on plan';
   for(const [k] of verticalFields(kind))f[k]=$('p_'+k).value?val('p_'+k):null;
@@ -589,6 +611,8 @@ function refreshPlacement(){
   draw();
 }
 $('placeFields').oninput=e=>{
+  if(e.target.id==='pos')placement.startEntered=true;
+  if(e.target.id==='clear')placement.clearanceEntered=true;
   if(['nearGap','farGap'].includes(e.target.id))placement.driver=e.target.value.trim()?e.target.id:null;
   if($('mode')?.value==='full' && $('orient') && ['0','90'].includes($('orient').value)){
     const axis=Number($('orient').value);
@@ -639,7 +663,7 @@ board.onpointermove=e=>{
   if(move?.id===e.pointerId && placement){
     const pt=point(e);if(Math.hypot(e.clientX-move.screenX,e.clientY-move.screenY)<3)return;
     placement.anchor={x:move.anchor.x+pt.x-move.from.x,y:move.anchor.y+pt.y-move.from.y};
-    placement.driver=null;
+    placement.driver=null;placement.moved=true;placement.clearanceEntered=false;placement.startEntered=false;
     $('pos').value='';if($('clear'))$('clear').value='';
     if(placement.gap){
       const w=nearestWall(pt);
@@ -670,9 +694,74 @@ board.onpointerup=e=>{
   if(!$('closeRoom').hidden && minScreenDistance<18 && Math.hypot(dx,dy)>10){closeBoundary();return;}
   if(Math.hypot(dx,dy)>10)wallForm(Math.atan2(dy,dx)*180/Math.PI);
 };
+const currentName=()=>rooms.find(r=>r.key===key)?.name||'Room';
+function reviewLines(){
+  const checks=reviewRoom(wallsFor(steps()),features(),roomDetails(actions));
+  return [currentName()+' · '+($('siteSummary').textContent||'Field survey'),
+    ...checks.map(item=>'Review: '+item.text)];
+}
+function downloadFile(content,type,suffix){
+  const url=URL.createObjectURL(new Blob([content],{type}));
+  const link=document.createElement('a');
+  link.href=url;link.download=currentName().replace(/[^\p{L}\p{N} ._-]/gu,'_')+suffix;
+  link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
 $('dxf').onclick=()=>{
-  const url=URL.createObjectURL(new Blob([exportDxf(getScene())],{type:'application/dxf'}));
-  const a=document.createElement('a');a.href=url;a.download=(rooms.find(r=>r.key===key)?.name||'Room')+' - measured.dxf';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  const scene=getScene();
+  const points=scene.paths.flatMap(p=>p.points).concat(scene.notes.map(n=>n.p));
+  const left=Math.min(...points.map(p=>p.x)),top=Math.min(...points.map(p=>p.y));
+  const lines=reviewLines();
+  lines.forEach((text,i)=>scene.notes.push({text,p:{x:left,y:top-(lines.length-i)*75}}));
+  downloadFile(exportDxf(scene),'application/dxf',' - measured.dxf');
+};
+$('roomDetails').onclick=()=>{
+  const details=roomDetails(actions);
+  openForm('Site details','<label>Site or project<input id="siteName" maxlength="100"></label>'+
+    number('slab','Floor to slab (mm)',.01,false),()=>{
+    const next={type:'survey',site:$('siteName').value.trim(),slab:$('slab').value?val('slab'):null};
+    actions=actions.filter(a=>a.type!=='survey').concat(next);
+  });
+  $('siteName').value=details.site;
+  $('slab').value=details.slab??'';
+};
+$('handoff').onclick=()=>{
+  const objects=features();
+  const items=reviewRoom(wallsFor(steps()),objects,roomDetails(actions));
+  $('handoffInfo').textContent=currentName()+' · '+(items.length?items.length+' to review':'All listed measurements entered');
+  $('reviewItems').replaceChildren(...items.map(item=>{
+    const li=document.createElement('li'),btn=document.createElement('button');btn.textContent=item.text;
+    btn.onclick=()=>{
+      $('handoffSheet').close();
+      if(item.target==='details')$('roomDetails').click();
+      else if(item.target==='object')featureForm(objects[item.index].kind,objects[item.index]);
+      else if(steps().length){$('wallList').open=true;$('wallList').scrollIntoView({block:'center'});}
+      else $('box').focus();
+    };
+    li.append(btn);return li;
+  }));
+  $('handoffDxf').disabled=$('dxf').disabled;
+  $('handoffPrint').disabled=!steps().length;
+  $('fileMessage').textContent='';$('handoffSheet').showModal();
+};
+$('handoffClose').onclick=()=>$('handoffSheet').close();
+$('handoffDxf').onclick=()=>$('dxf').click();
+$('handoffPrint').onclick=()=>{$('handoffSheet').close();window.print();};
+$('backup').onclick=()=>downloadFile(roomFile(currentName(),actions),'application/json','.field.json');
+$('restore').onclick=()=>$('roomFile').click();
+$('roomFile').onchange=async()=>{
+  const file=$('roomFile').files[0];$('roomFile').value='';
+  if(!file)return;
+  try{
+    if(file.size>2_000_000)throw Error('Room file exceeds 2 MB.');
+    const copy=openRoomFile(await file.text());
+    if(unsaved)throw Error('Save or back up the current edits before opening another room. Reload after backing up.');
+    const next={key:'field-room-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),name:copy.name};
+    const raw=JSON.stringify({actions:copy.actions,history:[]});
+    localStorage.setItem(next.key,raw);
+    rooms.push(next);
+    try{switchRoom(next.key);}catch(err){rooms.pop();localStorage.removeItem(next.key);throw err;}
+    $('handoffSheet').close();$('status').textContent='Opened '+next.name+' as a separate editable room.';
+  }catch(err){$('fileMessage').textContent='Could not open room. '+err.message;}
 };
 $('layout').onclick=async()=>{
   const input=rectangularInput(steps(),features()), panel=$('options');
@@ -726,3 +815,22 @@ $('layout').onclick=async()=>{
   }catch(err){if(roomKey===key && revision===JSON.stringify(actions))panel.textContent='Planner unavailable. '+err.message;}
 };
 draw();
+
+async function prepareOffline(){
+  const status=$('offlineStatus');
+  if(!('serviceWorker' in navigator)){
+    status.textContent='Offline reload unavailable';
+    return;
+  }
+  try{
+    const registration=await navigator.serviceWorker.register('./offline-worker.js');
+    const worker=registration.installing;
+    if(worker)worker.addEventListener('statechange',()=>{
+      if(worker.state==='redundant'&&!registration.active)status.textContent='Offline setup failed';
+    });
+    await navigator.serviceWorker.ready;
+    const update=()=>{status.textContent=navigator.onLine?'Offline ready':'Working offline';};
+    update();window.addEventListener('online',update);window.addEventListener('offline',update);
+  }catch{status.textContent='Offline reload unavailable';}
+}
+prepareOffline();

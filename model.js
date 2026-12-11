@@ -125,6 +125,14 @@ export function footprint(w,f) {
     return along(w,run,offset*f.side);
   });
 }
+export function referenceText(f) {
+  const wall='W'+(f.wall+1);
+  const run=Number(f.run.toFixed(3));
+  if(gapTypes.has(f.kind))return wall+' · start gap '+run+' mm';
+  const side=f.side===1?'right':'left';
+  const angle=f.rotation?' · rotation '+f.rotation+'°':'';
+  return wall+' · start '+run+' mm · offset '+Number(f.gap.toFixed(3))+' mm '+side+' of wall direction'+angle;
+}
 export function geometry(steps, features) {
   const walls=wallsFor(steps), paths=[], notes=[];
   for (const w of walls) {
@@ -142,7 +150,7 @@ export function geometry(steps, features) {
     const w=walls[f.wall], points=footprint(w,f);
     const center={x:(points[0].x+points[2].x)/2,y:(points[0].y+points[2].y)/2};
     paths.push({layer:f.kind,points,closed:true,feature:f,...((roundKinds.has(f.kind)||f.shape==='round')?{center,radius:f.width/2}:{})});
-    notes.push({p:center,feature:f,text:featureName(f)+' · '+sizeText(f)+' · '+levels(f)});
+    notes.push({p:center,feature:f,text:featureName(f)+' · '+sizeText(f)+' · '+referenceText(f)+' · '+levels(f)});
   }
   return {walls,paths,notes};
 }

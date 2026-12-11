@@ -2,8 +2,18 @@
 import {wallsFor, addFeature} from './model.js';
 
 function validateActions(actions) {
-  if (!Array.isArray(actions) || actions.some(a => !a || !['wall', 'feature'].includes(a.type))) {
+  if (!Array.isArray(actions) || actions.some(a => !a || !['wall', 'feature', 'survey'].includes(a.type))) {
     throw Error('Invalid survey actions.');
+  }
+  const details=actions.filter(a=>a.type==='survey');
+  if(details.length>1 || details.some(d=>typeof d.site!=='string'|| d.site.length>100 ||
+      /[\x00-\x1f]/.test(d.site) || (d.slab!=null && !(Number.isFinite(d.slab)&&d.slab>0))))
+    throw Error('Invalid site name or floor-to-slab height.');
+  for(const a of actions){
+    if(a.type==='feature' && (!Number.isInteger(a.wall) || (a.name!=null &&
+       (typeof a.name!=='string'||a.name.length>48||/[\x00-\x1f]/.test(a.name))))) throw Error('Invalid site object.');
+    if(a.type==='wall' && (!Number.isFinite(a.angle)||!Number.isFinite(a.rise)||!(Number.isFinite(a.length)&&a.length>0)))
+      throw Error('Invalid wall measurement.');
   }
   const walls = wallsFor(actions.filter(a => a.type === 'wall'));
   const features = [];
