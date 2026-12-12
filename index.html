@@ -2,20 +2,51 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header><div class="brand"><span class="brandmark" aria-hidden="true">S</span>SUNROOOF</div><span class="divider"></span>Field studio <span id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></header>
+<header class="topbar">
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 23 16 4l12 19h-5L16 12l-7 11zm1 4h22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>Sunrooof</div>
+  <span class="product">Field Studio</span>
+  <div class="device-status"><span id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></div>
+</header>
 <main>
-<div class="heading"><div><div class="room-title"><h1>Site survey</h1><select id="rooms" aria-label="Current room"></select><button id="newRoom" aria-label="Add room">＋ Room</button></div><p id="counts"></p><p id="siteSummary"></p></div><div class="room-actions"><button id="roomDetails">Site details</button><button id="handoff" class="primary">Room handoff</button><button id="layout" hidden class="primary">Preview Sunrooof ↗</button></div></div>
-<div class="workspace"><aside class="tools"><h2>Drawing tools</h2><button id="box">▭ &nbsp; Rectangular room</button><div id="primaryTools"></div><button id="outlineTool">Measured outline</button><button id="more">All site objects <span>＋</span></button></aside>
-<section class="plan"><div class="panelhead"><h2>Measured plan</h2><div><button id="closeRoom" hidden>Close room</button><button id="undo">Undo</button><button id="print">Print</button><button id="dxf">DXF ↓</button></div></div>
-<div class="canvas"><svg id="board" aria-label="Room drawing pad" viewBox="-1500 -1500 3000 3000"></svg><p id="startHint">Choose <strong>Rectangular room</strong> for a box, or swipe here to measure the first wall.</p><span class="scale">PLAN · mm</span><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div></div>
+  <div class="heading">
+    <div class="survey-name"><p class="section-label">Site survey</p>
+      <div class="room-title"><h1><select id="rooms" aria-label="Current room"></select></h1><button id="newRoom" aria-label="Add room" title="Add room">＋</button></div>
+      <p id="siteSummary"></p>
+    </div>
+    <div class="room-actions"><button id="roomDetails">Site details</button><button id="handoff" class="primary">Room handoff <span aria-hidden="true">↗</span></button><button id="layout" hidden>Preview Sunrooof ↗</button></div>
+  </div>
+  <div class="workspace">
+    <aside class="tools" aria-label="Drawing tools"><h2>Drawing tools</h2>
+      <div id="primaryTools">
+        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Measured outline</button></div></div>
+        <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div></div>
+      </div>
+      <button id="more">All site objects <span aria-hidden="true">↗</span></button>
+    </aside>
+    <section class="plan"><div class="panelhead plan-head"><div class="plan-name"><h2>Measured plan</h2><p id="counts"></p></div>
+      <div class="plan-actions"><button id="closeRoom" hidden>Close room</button><button id="undo">Undo</button><button id="print">Print</button><button id="dxf">DXF</button><button id="focusPlan" aria-pressed="false" aria-label="Expand drawing workspace" title="Expand drawing workspace">⛶</button></div>
+    </div>
+    <div class="canvas">
+      <svg id="board" aria-label="Room drawing pad" viewBox="-1500 -1500 3000 3000"></svg>
+      <div id="startHint">
+        <svg class="plan-icon" aria-hidden="true" viewBox="0 0 96 72" fill="none">
+          <path d="M17 57V21h35V11h26v46H17Z" fill="#f0e9d9" stroke="#5b6660" stroke-width="2"/>
+          <path d="M22 52V26h35V16h16v36H22Z" stroke="#a5aaa0"/>
+          <path d="M17 65h61m-61-4v8m61-8v8M8 21v36m-4-36h8m-8 36h8" stroke="#a56937"/>
+        </svg>
+        <h3>Draw your room</h3><p>Start with a rectangle or swipe to draw the first wall.</p>
+        <button id="box" class="primary">Rectangular room</button>
+      </div>
+      <span class="scale">Plan <span> / </span> mm</span><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div>
+    </div>
 <form hidden id="place"><div id="placeTitle"></div><div id="placeFields"></div><p id="placeError" role="alert"></p><div class="bar"><button type="button" id="stopPlace">Cancel</button><button class="primary" type="submit">Done</button></div></form><p id="status" role="status"></p><button hidden id="cancelPick">Cancel selection</button></section></div>
-<details id="wallList"><summary>Wall measurements</summary><div id="wallRows"></div><button id="checkCorners">Check distance between corners</button><div id="checkRows"></div></details><details id="register"><summary>Object measurements</summary><div class="panelhead"><h2>Site objects</h2><span>Measurements in mm</span></div><div id="items"></div><button id="repeatObject" hidden>Repeat measured object</button></details>
-<p id="printReview"></p><section id="options"></section></main>
+<div class="registers"><details id="wallList"><summary>Wall measurements</summary><div id="wallRows"></div><button id="checkCorners">Check distance between corners</button><div id="checkRows"></div></details><details id="register"><summary>Object measurements</summary><div class="panelhead"><h2>Site objects</h2><span>Measurements in mm</span></div><div id="items"></div><button id="repeatObject" hidden>Repeat measured object</button></details>
+</div><p id="printReview"></p><section id="options"></section></main>
 <dialog id="handoffSheet" aria-labelledby="handoffTitle">
 <div class="panelhead"><h2 id="handoffTitle">Room handoff</h2><button id="handoffClose" autofocus>Close</button></div>
 <p id="handoffInfo"></p><ul id="reviewItems"></ul>
 <div class="handoff-tools"><button id="backup" class="primary">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="handoffDxf">Download DXF</button><button id="restore">Open room file as a copy</button></div>
 <input hidden type="file" id="roomFile" accept=".json,application/json"><p id="fileMessage" role="status"></p></dialog>
-<dialog id="library"><div class="panelhead"><h2>All site objects</h2><button id="libraryClose">Close</button></div><input id="search" aria-label="Search site objects" placeholder="Search objects"><div id="catalog"></div></dialog>
-<dialog id="sheet"><form id="form"><h2 id="title"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="bar"><button type="button" id="remove" hidden>Remove</button><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
+<dialog id="library" aria-labelledby="libraryTitle"><div class="panelhead"><h2 id="libraryTitle">All site objects</h2><button id="libraryClose">Close</button></div><input id="search" aria-label="Search site objects" placeholder="Search objects"><div id="catalog"></div></dialog>
+<dialog id="sheet" aria-labelledby="title"><form id="form"><h2 id="title"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="bar"><button type="button" id="remove" hidden>Remove</button><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
 <script type="module" src="app.js"></script></body></html>

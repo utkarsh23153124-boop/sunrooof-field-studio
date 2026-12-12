@@ -62,6 +62,9 @@ function draw(){
     if(p.center)svg('circle',{cx:p.center.x,cy:p.center.y,r:p.radius,...style});
     else svg('path',{d:path,...style});
   }
+  const scale = board.getScreenCTM()?.a || 1;
+  const labelSize = Math.max(fs, 11 / scale);
+  const labelBoxes = [];
   for(const n of notes){
     const ref=n.feature===lastValid?'draft':features().indexOf(n.feature);
     const target=n.feature?{'data-object':ref}:{};
@@ -71,8 +74,21 @@ function draw(){
       for(const pt of [a,b])svg('circle',{cx:pt.x,cy:pt.y,r:fs*.17,fill:'#18746a',...target});
     }
     const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text;
-    svg('text',{...target,x:n.p.x,y:n.p.y-fs*.25,'font-size':fs,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},label);
-    if(!placement && n.feature && verticalFields(n.feature.kind).some(([k])=>n.feature[k]!=null)) svg('text',{...target,x:n.p.x,y:n.p.y+fs*.86,'font-size':fs*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},(['Beam','Girder'].includes(n.feature.kind)&&n.feature.drop!=null?'↓ '+n.feature.drop+' mm below slab':levels(n.feature)));
+    const primaryLabel=svg('text',{...target,x:n.p.x,y:n.p.y-labelSize*.25,'font-size':labelSize,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},label);
+    const labels=[primaryLabel];
+    if(!placement && n.feature && verticalFields(n.feature.kind).some(([k])=>n.feature[k]!=null)) labels.push(svg('text',{...target,x:n.p.x,y:n.p.y+labelSize*.86,'font-size':labelSize*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},(['Beam','Girder'].includes(n.feature.kind)&&n.feature.drop!=null?'↓ '+n.feature.drop+' mm below slab':levels(n.feature))));
+    const bounds=labels.map(label=>label.getBBox());
+    const left=Math.min(...bounds.map(b=>b.x)), right=Math.max(...bounds.map(b=>b.x+b.width));
+    const top=bounds[0].y, bottom=bounds.at(-1).y+bounds.at(-1).height;
+    let dy=0;
+    // Keep adjacent wall and opening measurements legible without moving the survey geometry.
+    for(let lane=1;lane<=labelBoxes.length*2;lane++){
+      const overlaps=labelBoxes.some(b=>left<b.right && right>b.left && top+dy<b.bottom && bottom+dy>b.top);
+      if(!overlaps)break;
+      dy=(lane%2?-1:1)*Math.ceil(lane/2)*(bottom-top+labelSize*.5);
+    }
+    for(const label of labels)if(dy)label.setAttribute('transform','translate(0 '+dy+')');
+    labelBoxes.push({left,right,top:top+dy-labelSize*.14,bottom:bottom+dy+labelSize*.14});
   }
   if(placement){
     const w=placement.w;
@@ -80,7 +96,7 @@ function draw(){
   }
   if(placement && !lastValid){const p=placement.anchor;svg('circle',{cx:p.x,cy:p.y,r:fs*.45,fill:'#da8835'});}
   if(preview && !placement) for(const u of preview.units) svg('rect',{x:preview.x+u.x,y:preview.y+u.y,width:u.w,height:u.h,'pointer-events':'none',fill:'#ecc575','fill-opacity':.65,stroke:'#926419','stroke-width':2,'vector-effect':'non-scaling-stroke'});
-  svg('circle',{cx:end.x,cy:end.y,r:fs*.45,fill:'#dc7c3b'});
+  if(walls.length)svg('circle',{cx:end.x,cy:end.y,r:fs*.45,fill:'#ad6636'});
   const gap=distance(end,origin);
   const canClose=walls.length>=2 && gap>1e-6 && walls.some(w=>Math.abs(w.start.x*w.end.y-w.start.y*w.end.x)>1e-6);
   $('closeRoom').hidden=!canClose||!!placement||!!tool;
@@ -88,7 +104,7 @@ function draw(){
     svg('circle',{cx:0,cy:0,r:Math.max(fs*.7,15/board.getScreenCTM().a),fill:'transparent','data-close':'1'});
     svg('circle',{cx:0,cy:0,r:fs*.65,fill:'white',stroke:'#18746a','stroke-width':2,'vector-effect':'non-scaling-stroke','data-close':'1'});
   }
-  $('status').textContent=(walls.length?(gap<1e-6?'Boundary closed.':'Continue from the orange dot · '+Number(gap.toFixed(1))+' mm to start.'):'Swipe in the first wall’s direction, then type its measured length.')+' '+saveProblem;
+  $('status').textContent=(walls.length?(gap<1e-6?'Boundary closed.':'Continue from the orange dot · '+Number(gap.toFixed(1))+' mm to start.'):'Enter site measurements in millimetres.')+' '+saveProblem;
   if(zoom>1)$('status').textContent='Drag to pan · Fit to resume drawing walls.';
   if(canClose && !placement && !tool)$('status').textContent='Continue drawing or join the first corner · closing wall '+Number(gap.toFixed(2))+' mm.';
   if(tool)$('status').textContent='Tap '+(gapTypes.has(tool)||tool==='Duct'?'a wall':'the plan')+' to place '+catalogue[tool].label.toLowerCase()+(sizes?' · '+sizes.width+' mm':'')+'.';
@@ -97,10 +113,12 @@ function draw(){
   const referenceAvailable=walls.some(w=>!w.rise);
   $('outlineTool').disabled=!walls.length;
   $('more').disabled=!referenceAvailable;
-  for(const button of $('primaryTools').querySelectorAll('button:not([data-kind=Wall])'))button.disabled=!referenceAvailable;
+  for(const button of $('primaryTools').querySelectorAll('[data-kind]:not([data-kind=Wall])'))button.disabled=!referenceAvailable;
   $('startHint').hidden=walls.length>0;
+  document.body.classList.toggle('empty-plan',!walls.length);
+  document.body.classList.toggle('closed-plan',walls.length>0 && gap<1e-6);
 
-  for(const btn of document.querySelectorAll('#primaryTools button'))btn.classList.toggle('current',btn.dataset.kind===tool);
+  for(const btn of document.querySelectorAll('#primaryTools [data-kind]')){const active=btn.dataset.kind===(placement?.kind||tool);btn.classList.toggle('current',active);btn.setAttribute('aria-pressed',String(active));}
   $('dxf').disabled=!walls.length||!!placement;
   $('layout').disabled=!!placement;
   $('print').disabled=!!placement;
@@ -111,6 +129,7 @@ function draw(){
   $('counts').textContent=walls.length+' walls · '+features().length+' site object'+(features().length===1?'':'s');
   $('saved').textContent=saveProblem?'Check local save':actions.length?'Saved on device':'Local workspace';
   $('saved').title=saveProblem;
+  $('saved').classList.toggle('save-error',!!saveProblem);
   if(saveProblem)$('status').textContent=saveProblem;
   $('primaryTools').querySelector('[data-kind=Wall]').disabled=walls.length>0 && gap<1e-6;
   $('undo').disabled=!history.length;
@@ -279,6 +298,7 @@ function makeTool(kind){
   const button=document.createElement('button');
   button.className='tool';
   button.dataset.kind=kind;
+  button.dataset.group=catalogue[kind]?.group||'Boundary';
   const badge=document.createElement('b');
   if(toolIcons[kind])badge.innerHTML='<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+toolIcons[kind]+'"/></svg>';
   else badge.textContent='＋';
@@ -468,7 +488,8 @@ $('form').onsubmit=e=>{
 };
 $('cancel').onclick=()=>sheet.close();
 $('undo').onclick=()=>{resetPlacement();if(history.length){actions=history.pop();persist();}};
-$('primaryTools').append(...quickTools.map(makeTool));
+$('boundaryTools').prepend(makeTool('Wall'));
+$('objectTools').append(...quickTools.filter(k=>k!=='Wall').map(makeTool));
 $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showModal();};
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
@@ -481,6 +502,20 @@ $('minus').onclick=()=>{zoom=Math.max(1,zoom/1.5);if(zoom===1)pan={x:0,y:0};draw
 $('fit').onclick=()=>{zoom=1;pan={x:0,y:0};draw();};
 $('cancelPick').onclick=()=>pickAnchor?.(null);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickAnchor)pickAnchor(null);});
+function setFocusMode(expanded){
+  document.body.classList.toggle('focus-mode',expanded);
+  for(const region of document.querySelectorAll('.topbar,.heading,.registers,#options'))region.inert=expanded;
+  const button=$('focusPlan');
+  button.setAttribute('aria-pressed',String(expanded));
+  button.title=expanded?'Return to survey':'Expand drawing workspace';
+  button.setAttribute('aria-label',button.title);
+  button.textContent=expanded?'↙':'⛶';
+  if(!expanded)button.focus({preventScroll:true});
+}
+$('focusPlan').onclick=()=>setFocusMode(!document.body.classList.contains('focus-mode'));
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && !document.querySelector('dialog[open]') && document.body.classList.contains('focus-mode'))setFocusMode(false);
+});
 function resetPlacement(){
   sizes=null;tool=null;placement=null;lastValid=null;move=null;
   $('place').hidden=true;
@@ -968,6 +1003,7 @@ $('layout').onclick=async()=>{
   }catch(err){if(roomKey===key && revision===JSON.stringify(actions))panel.textContent='Planner unavailable. '+err.message;}
 };
 draw();
+new ResizeObserver(()=>draw()).observe(board);
 
 async function prepareOffline(){
   const status=$('offlineStatus');
