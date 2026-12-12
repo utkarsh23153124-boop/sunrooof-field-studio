@@ -1,6 +1,6 @@
-import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
+import {ductLevel,commonDuctPlane} from './guides.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
-import {outlineEdges,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
 import {reviewRoom, roomDetails, roomFile, openRoomFile} from './handoff.js';
 import {decodeDraft, readRooms} from './survey-storage.js';
 // A private installation can mount the planner at a same-origin URL.
@@ -111,13 +111,8 @@ function draw(){
   const selected=pickingRun?.preview || (placement && lastValid);
   $('liveGaps').hidden=!selected;
   if(selected){
-    const w=walls[selected.wall];
-    const profile=pickingRun?.preview?{points:footprint(w,selected)}:paths.find(p=>p.feature===selected)??{points:[along(w,selected.run),along(w,selected.run+selected.span)]};
+    const {profile,gaps}=obstacleClearances(walls,features(),selected,placement?.original);
     if(pickingRun?.preview)svg('polygon',{points:profile.points.map(p=>p.x+','+p.y).join(' '),fill:'#16756d','fill-opacity':.15,stroke:'#16756d','vector-effect':'non-scaling-stroke','pointer-events':'none'});
-    const faces=paths.filter(p=>p.feature?.kind==='WallFace'&&p.feature!==selected).map(p=>({
-      start:p.points[0],end:p.points[1],length:distance(...p.points),index:'face'
-    }));
-    const gaps=faceGuides([...walls,...faces],profile);
     const values=$('guideValues');values.replaceChildren();
     for(const g of gaps){
       const label=document.createElement('span');
@@ -420,7 +415,7 @@ function featureForm(kind,original){
   const across=pipeKinds.has(kind)||circle||original?.section==='round'?'Diameter (mm)':kind==='Column'?'Plan depth across wall (mm)':'Plan width (mm)';
   const references=walls.filter(w=>!w.rise).map(w=>'<option value="'+w.index+'">W'+(w.index+1)+' · '+Number(w.length.toFixed(2))+' mm</option>').join('');
   openForm((original?'Edit ':'Add ')+label.toLowerCase(),
-    '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><div id="refHint" class="hint"></div><div class="pair">'+
+    '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><p id="formGuides" class="hint"></p><div id="refHint" class="hint"></div><div class="pair">'+
     number('run','Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
     (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">Right of arrow</option><option value="-1">Left of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
     '<h3>Vertical measurements</h3><p class="hint">Leave unmeasured values blank.</p><div class="pair">'+dims+'</div>',()=>{
@@ -480,8 +475,15 @@ function featureForm(kind,original){
       host.append(el);
     };
     const points=walls.flatMap(edge=>[edge.start,edge.end,along(edge,edge.length/2,edge.rise)]);
-    const f={run:val('run'),gap:gap?0:val('gap'),span:isRound()?val('width'):val('span'),side:gap?1:Number($('side').value),width:gap?0:val('width'),rotation:valOrZero('rotation')};
-    const corners=footprint(w,f);
+    const pointOnly=circle && !$('width').value;
+    const width=gap||pointOnly?0:val('width');
+    const f={kind,wall:w.index,shape:isRound()?'round':'rect',pointOnly,run:val('run'),gap:gap?0:val('gap'),span:isRound()?width:val('span'),side:gap?1:Number($('side').value),width,rotation:isRound()?0:valOrZero('rotation'),drop:$('drop')?.valueAsNumber,localSlab:$('localSlab')?.valueAsNumber};
+    if(!Number.isFinite(f.localSlab))delete f.localSlab;
+    if(original?.pointOnly && !pointOnly && f.wall===original.wall && f.run===original.run && f.gap===original.gap){
+      f.run-=width/2;f.gap-=width/2;
+    }
+    const {profile,gaps}=obstacleClearances(walls,features(),f,original);
+    const corners=profile.points;
     const located=corners.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
     if(located)points.push(...corners);
     const xx=points.map(p=>p.x),yy=points.map(p=>p.y);
@@ -494,7 +496,13 @@ function featureForm(kind,original){
       line('path',{d:'M '+a.x+' '+a.y+' '+cmd+' '+b.x+' '+b.y,fill:'none',stroke:edge===w?'#166a70':'#b9c6c9','stroke-width':edge===w?4:2,'vector-effect':'non-scaling-stroke'});
     }
     line('circle',{cx:w.start.x,cy:w.start.y,r:pad*.22,fill:'#d37937'});
-    if(located)line('polygon',{points:corners.map(p=>p.x+','+p.y).join(' '),fill:'#f2cf92',stroke:'#915c1d','stroke-width':3,'vector-effect':'non-scaling-stroke'});
+    $('formGuides').textContent=located?guideText(gaps,f):'';
+    if(located){
+      for(const g of gaps)if(g.end)line('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#16756d','stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
+      const style={fill:'#f2cf92',stroke:'#915c1d','stroke-width':3,'vector-effect':'non-scaling-stroke'};
+      if(profile.center)line('circle',{cx:profile.center.x,cy:profile.center.y,r:pointOnly?pad*.14:profile.radius,...style});
+      else line(gap?'polyline':'polygon',{points:corners.map(p=>p.x+','+p.y).join(' '),...style});
+    }
   };
   function valOrZero(id){return $(id)?.valueAsNumber||0;}
   if(original && (original.positionSource!=='measured offsets'||original.fitWall)){
@@ -597,14 +605,13 @@ function closeBoundary(){
   persist();
 }
 $('closeRoom').onclick=closeBoundary;
-function formClearances(f){
-  const walls=wallsFor(steps()),points=footprint(walls[f.wall],f);
-  const faces=features().filter(o=>o.kind==='WallFace').map(o=>{
-    const [start,end]=footprint(walls[o.wall],o);return {start,end,length:distance(start,end)};
-  });
-  const gaps=faceGuides([...walls,...faces],{points,edges:f.outline?outlineEdges(points,f):[]});
-  const text=gaps.map(g=>g.side+' '+(g.mm==null?'open':Number(g.mm.toFixed(1))+' mm')).join(' · ');
-  $('formGuides').textContent=[text,ductLevel(f,roomDetails(actions).slab)].filter(Boolean).join(' / ');
+function guideText(gaps,f){
+  const text=gaps.map(g=>g.side+' '+(g.mm==null?'Open':Number(g.mm.toFixed(1))+' mm')).join(' · ');
+  return [f.pointOnly?'From centre':'',text,ductLevel(f,roomDetails(actions).slab)].filter(Boolean).join(' / ');
+}
+function formClearances(f,original){
+  const {gaps}=obstacleClearances(wallsFor(steps()),features(),f,original);
+  $('formGuides').textContent=guideText(gaps,f);
 }
 function outlineForm(original){
   const walls=wallsFor(steps());
@@ -743,15 +750,14 @@ function runForm(r,a,b,original){
   if($('runWidth'))$('runWidth').value=Number(r.width.toFixed(4));$('confirmEnds').checked=!!r.verified;$('approximate').checked=!!r.approximate;
   for(const [k] of fields)$('run_'+k).value=r.vertical[k]??'';
   if(r.round && r.kind==='Duct')$('run_depth').closest('label').hidden=true;
-  if(r.kind!=='WallFace'){
-    $('fields').insertAdjacentHTML('beforeend','<p class="hint" id="formGuides"></p>');
-    const refresh=()=>{
-      const start={x:val('end0'),y:val('end1')},end={x:val('end2'),y:val('end3')};
-      try{formClearances(runFeature({...r,width:val('runWidth'),vertical:{drop:$('run_drop')?.valueAsNumber,localSlab:$('run_localSlab')?.value?val('run_localSlab'):null}},start,end));}
-      catch{$('formGuides').textContent='';}
-    };
-    $('fields').oninput=refresh;refresh();
-  }
+  $('fields').insertAdjacentHTML('beforeend','<p class="hint" id="formGuides"></p>');
+  const refresh=()=>{
+    const start={x:val('end0'),y:val('end1')},end={x:val('end2'),y:val('end3')};
+    const width=$('runWidth')?val('runWidth'):0;
+    try{formClearances(runFeature({...r,width,vertical:{drop:$('run_drop')?.valueAsNumber,localSlab:$('run_localSlab')?.value?val('run_localSlab'):null}},start,end),original);}
+    catch{$('formGuides').textContent='';}
+  };
+  $('fields').oninput=refresh;refresh();
   if(original){$('remove').hidden=false;$('remove').onclick=()=>{history.push(structuredClone(actions));actions.splice(actions.indexOf(original),1);sheet.close();persist();};}
 }
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {faceGuides,ductLevel,commonDuctPlane} from '../guides.js';
-import {geometry,wallsFor,addFeature,exportDxf} from '../model.js';
+import {catalogue,gapTypes,roundKinds,obstacleClearances,geometry,wallsFor,addFeature,exportDxf} from '../model.js';
 import {roomFile,openRoomFile,reviewRoom} from '../handoff.js';
 
 const steps=[[3000,0],[2000,90],[3000,180],[2000,270]].map(([length,angle])=>({type:'wall',length,angle,rise:0}));
@@ -44,4 +44,30 @@ test('separate wall face stays open on export and curved ceiling keeps its arc i
   assert.equal(curve.bulges[0],-.2);assert.ok(curve.extrema.some(p=>Math.abs(p.y-300)<1e-7));
   assert.match(exportDxf(scene),/\n42\n-0.2\n/);
   assert.deepEqual(openRoomFile(roomFile('Open and curved',[...steps,face,band])).actions.slice(-2),[face,band]);
+});
+
+test('every catalogue type gets four boundary readings from its own plan geometry',()=>{
+  for(const kind of Object.keys(catalogue)){
+    const f={kind,wall:0,run:400,gap:300,span:600,width:200,side:1};
+    let expected=[400,2000,300,1500];
+    if(kind==='WallFace'){
+      f.ends=[{x:400,y:400},{x:1000,y:400}];
+      expected=[400,2000,400,1600];
+    }else if(gapTypes.has(kind)){
+      expected=[400,2000,undefined,2000];
+    }else if(roundKinds.has(kind)){
+      Object.assign(f,{width:0,span:0,pointOnly:true});
+      expected=[400,2600,300,1700];
+    }
+    const {gaps}=obstacleClearances(walls,[f],{...f},f);
+    assert.deepEqual(gaps.map(g=>g.mm),expected,kind);
+  }
+});
+
+test('a separate wall face limits another object, and a round column uses its true radius',()=>{
+  const face={kind:'WallFace',wall:0,ends:[{x:1300,y:100},{x:1300,y:1200}]};
+  const column={kind:'Column',wall:0,run:200,gap:300,span:400,width:400,side:1,shape:'round'};
+  const {gaps,profile}=obstacleClearances(walls,[face],column);
+  assert.equal(profile.radius,200);
+  assert.deepEqual(gaps.map(g=>g.mm),[200,700,300,1300]);
 });

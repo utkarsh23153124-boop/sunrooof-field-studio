@@ -1,4 +1,4 @@
-import {ductLevel} from './guides.js';
+import {ductLevel,faceGuides} from './guides.js';
 import {arcExtrema,arcFootprintGap,curvedIntersections, radiusFromRise} from './curves.js';
 import { DXF_TEMPLATE, MODEL_OWNER } from './dxf-template.js';
 
@@ -212,6 +212,23 @@ export function outlineEdges(points,f){
     const end=points[(i+1)%points.length];
     return {start,end,length:distance(start,end),rise:f.outline[i].rise||0};
   });
+}
+export function obstacleClearances(walls,objects,f,original=f){
+  const w=walls[f.wall];
+  const opening=gapTypes.has(f.kind);
+  const points=opening?[along(w,f.run),along(w,f.run+f.span)]:footprint(w,f);
+  const profile={points};
+  if(opening)profile.openingWall=w;
+  if(f.outline)profile.edges=outlineEdges(points,f);
+  if(roundKinds.has(f.kind)||f.shape==='round'){
+    profile.center={x:(points[0].x+points[2].x)/2,y:(points[0].y+points[2].y)/2};
+    profile.radius=f.width/2;
+  }
+  const extraFaces=objects.filter(o=>o.kind==='WallFace'&&o!==original).map(o=>{
+    const [start,end]=footprint(walls[o.wall],o);
+    return {start,end,length:distance(start,end)};
+  });
+  return {profile,gaps:faceGuides([...walls,...extraFaces],profile)};
 }
 export function referenceText(f) {
   const wall='W'+(f.wall+1);

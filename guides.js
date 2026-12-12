@@ -35,6 +35,7 @@ export function faceGuides(walls,path){
       let nearest=null;
       for(const w of walls){
         // A door lies on its host line. Along that line the relevant limits are its ends.
+        if(w===path.openingWall && Math.abs(w.end[across]-w.start[across])>tol)continue;
         let hits;
         if(w.rise){
           const reach=Math.hypot(w.start.x-a.x,w.start.y-a.y)+w.length+1;
