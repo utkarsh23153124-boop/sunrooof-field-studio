@@ -1,5 +1,5 @@
 // Legacy surveys stored an action array. Newer surveys store actions plus undo snapshots.
-import {wallsFor, addFeature} from './model.js';
+import {checkDistance,wallsFor, addFeature} from './model.js';
 
 function validateActions(actions) {
   if (!Array.isArray(actions) || actions.some(a => !a || !['wall', 'feature', 'survey'].includes(a.type))) {
@@ -16,6 +16,10 @@ function validateActions(actions) {
       throw Error('Invalid wall measurement.');
   }
   const walls = wallsFor(actions.filter(a => a.type === 'wall'));
+  if(details[0]?.checks!=null){
+    if(!Array.isArray(details[0].checks))throw Error('Invalid corner checks.');
+    for(const c of details[0].checks)checkDistance(walls,c);
+  }
   const features = [];
   for (const feature of actions.filter(a => a.type === 'feature')) {
     addFeature(walls, features, feature);

@@ -1,7 +1,7 @@
 // Bump the revision whenever the standalone shell changes.
 const prefix='field-studio-shell:'+self.registration.scope+':';
-const cacheName=prefix+'2026-12-11.1';
-const assets=['index.html','style.css','app.js','survey-storage.js','model.js','handoff.js','dxf-template.js']
+const cacheName=prefix+'2026-12-12.1';
+const assets=['index.html','style.css','app.js','survey-storage.js','model.js','curves.js','handoff.js','dxf-template.js']
   .map(path=>new URL(path,self.registration.scope).href);
 const index=assets[0];
 

@@ -14,7 +14,17 @@ Draw each wall in the intended direction and enter its measured length. Snap the
 
 Local storage is specific to the browser and site address. Export your drawing before clearing browser data.
 
-A length edit on a room created with **Rectangular room** also updates the opposite side. Individually measured walls retain their own lengths. Straight wall crossings and overlaps are checked during drawing. Curved walls use a measured chord and midpoint rise. Openings and site objects currently need a straight reference wall.
+A length edit on a room created with **Rectangular room** also updates the opposite side. Individually measured walls retain their own lengths. Boundary checks include lines and circular arcs. Regular openings and wall-mounted objects use straight reference walls.
+
+## Field measurements
+
+- Swipe in the general wall direction and enter the measured length. The default direction snaps to horizontal or vertical. For a tilted edge choose a measured angle or enter signed horizontal and vertical offsets.
+- For a rectangular room with rounded corners, enter the overall inside dimensions and open **Rounded corners**. Each quarter-round takes its own inside radius. Where two straight faces meet at 90°, their tangent setback from the imaginary sharp corner equals the radius.
+- For a circular wall up to a semicircle, measure the straight chord between the two ends and the perpendicular gap from its midpoint to the curved face. Alternatively enter a known inside radius, chord and side. The app calculates the complementary measurement.
+- Use **Measured outline** for turning ducts, stepped beams and irregular ceiling areas. Enter perimeter corners in order as along/across offsets from one reference edge. Each outline has straight segments and one set of vertical readings. For a change of level, capture a separate portion. The object register includes the calculated shortest plan gap to the closest curved wall.
+- For repeated parallel girders or columns, select **Object measurements → Repeat measured object** and enter the measured clear gaps in order. Copies keep their own measurements and can be edited individually.
+- **Wall measurements → Check distance between corners** compares an independent tape reading with the drawing. A beam can also carry a measured floor-to-underside height alongside its drop from the slab. Differences stay visible. The readings remain editable in the room file.
+
 
 Run the regression checks with Node.js 22.7 or newer.
 

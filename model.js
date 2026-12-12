@@ -1,3 +1,4 @@
+import {arcFootprintGap,curvedIntersections, radiusFromRise} from './curves.js';
 import { DXF_TEMPLATE, MODEL_OWNER } from './dxf-template.js';
 
 export const origin = {x:0, y:0};
@@ -19,15 +20,26 @@ export function verticalFields(kind) {
   if (['Lift','Stair','Pool'].includes(kind)) return [['depth','Vertical depth']];
   if (pipeKinds.has(kind)) return [['drop','Underside below slab']];
   if (roundKinds.has(kind)) return [['drop','Below slab to fixture']];
-  return [['depth','Vertical depth'],['drop','Underside below slab']];
+  const fields=[['depth','Vertical depth'],['drop','Underside below slab']];
+  if(kind==='Beam'||kind==='Girder')fields.push(['underside','Measured floor to underside'],['localSlab','Local floor to slab, if different']);
+  return fields;
 }
 export function featureName(f) { return f.name || catalogue[f.kind]?.label || f.kind; }
-export function levels(f) {
+export function beamLevel(f,slab){
+  if (!['Beam','Girder'].includes(f.kind)||!Number.isFinite(f.localSlab??slab)||!Number.isFinite(f.drop))return null;
+  const calculated=(f.localSlab??slab)-f.drop;
+  return {calculated,difference:Number.isFinite(f.underside)?f.underside-calculated:null};
+}
+export function levels(f,slab) {
   const fields=verticalFields(f.kind);
   if(f.drop!=null && !fields.some(([k])=>k==='drop'))fields.push(['drop','Underside below slab']);
-  return fields.map(([k,label])=>label+' '+(f[k]==null?'unmeasured':f[k]+' mm')).join(' · ');
+  const labels=fields.filter(([k])=>!['underside','localSlab'].includes(k)||f[k]!=null).map(([k,label])=>label+' '+(f[k]==null?'unmeasured':f[k]+' mm'));
+  const level=beamLevel(f,slab);
+  if(level)labels.push('Calculated floor to underside '+Number(level.calculated.toFixed(2))+' mm');
+  return labels.join(' · ');
 }
 export function sizeText(f) {
+  if(f.outline)return f.outline.length+' measured corners';
   if (gapTypes.has(f.kind)) return 'Clear width '+f.span+' mm';
   if (roundKinds.has(f.kind)||f.shape==='round') return 'Ø '+f.width+' mm';
   if (pipeKinds.has(f.kind)||f.section==='round') return f.span+' mm run · Ø '+f.width+' mm';
@@ -70,8 +82,7 @@ export function wallsFor(steps) {
     return wall;
   });
 }
-// Curved walls are represented by a chord and a rise. A chord crossing alone
-// does not establish that two arcs intersect; check straight segments here.
+// Shared end points are allowed for adjacent segments, including the closing seam.
 export function checkStraightBoundary(walls) {
   const tol=1e-6;
   const touches=(w,p)=>{
@@ -83,13 +94,20 @@ export function checkStraightBoundary(walls) {
   const side=(w,p)=>Math.sign((w.end.x-w.start.x)*(p.y-w.start.y)-(w.end.y-w.start.y)*(p.x-w.start.x));
   for(let i=0;i<walls.length;i++){
     const a=walls[i];
-    if(a.rise)continue;
+
     for(let j=i+1;j<walls.length;j++){
       const b=walls[j];
-      if(b.rise)continue;
+
       const ends=[a.start,a.end,b.start,b.end];
       const shared=j===i+1 ? a.end :
         i===0 && j===walls.length-1 && distance(a.start,b.end)<=tol ? a.start : null;
+      if(a.rise || b.rise){
+        const hits=curvedIntersections(a,b);
+        const closing=i===0&&j===walls.length-1&&distance(a.start,b.end)<=tol;
+        if(hits.some(p=>!(shared&&distance(p,shared)<=tol) && !(closing&&distance(p,a.start)<=tol)))
+          throw Error('W'+(i+1)+' and W'+(j+1)+' cross or overlap at a curve.');
+        continue;
+      }
       const touch=ends.some((p,k)=>(!shared || distance(p,shared)>tol) && touches(k<2?b:a,p));
       const crossing=!shared && side(a,b.start)*side(a,b.end)<0 && side(b,a.start)*side(b,a.end)<0;
       if(touch || crossing)throw Error('W'+(i+1)+' and W'+(j+1)+' cross or overlap. Check the wall directions and lengths.');
@@ -97,10 +115,29 @@ export function checkStraightBoundary(walls) {
   }
 }
 
+export const outlineKinds=['Duct','Beam','Girder','Column','Ceiling','Cove','Pool','Other'];
+export function outlineBounds(points){
+  if(!Array.isArray(points)||points.length<3||points.length>500||points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))
+    throw Error('Enter both measured offsets for at least three corners.');
+  const edges=points.map((start,i)=>{
+    const end=points[(i+1)%points.length],length=distance(start,end);
+    if(length<1e-6)throw Error('Each edge needs two distinct points. The last point closes automatically.');
+    return {start,end,length};
+  });
+  checkStraightBoundary(edges);
+  const area=edges.reduce((sum,e)=>sum+e.start.x*e.end.y-e.start.y*e.end.x,0);
+  if(Math.abs(area)<1e-6)throw Error('The outline needs an enclosed area.');
+  const xx=points.map(p=>p.x),yy=points.map(p=>p.y);
+  return {run:Math.min(...xx),span:Math.max(...xx)-Math.min(...xx),width:Math.max(...yy)-Math.min(...yy)};
+}
 export function addFeature(walls, existing, f) {
   const wall = walls[f.wall];
-  if (!wall || wall.rise) throw Error('Select a straight reference wall.');
-  if (!positive(f.span) || !Number.isFinite(f.run) || f.run<0 || f.run>wall.length+1e-7 || ((!f.rotation || gapTypes.has(f.kind)) && f.run+f.span>wall.length + 1e-7))
+  if(f.outline){
+    if(!wall || !outlineKinds.includes(f.kind))throw Error('Choose a reference edge and a supported outline type.');
+    outlineBounds(f.outline);
+  }
+  if (!wall || (wall.rise && !f.outline)) throw Error('Select a straight reference wall.');
+  if (!f.outline && (!positive(f.span) || !Number.isFinite(f.run) || f.run<0 || f.run>wall.length+1e-7 || ((!f.rotation || gapTypes.has(f.kind)) && f.run+f.span>wall.length + 1e-7)))
     throw Error('Start and end must both fit the selected wall.');
   if (gapTypes.has(f.kind)) {
     if (existing.some(g=>gapTypes.has(g.kind) && g.wall===f.wall && f.run<g.run+g.span && g.run<f.run+f.span))
@@ -117,7 +154,32 @@ export function addFeature(walls, existing, f) {
   if (f.drop!=null && !(Number.isFinite(f.drop)&&f.drop>=0)) throw Error('Check the drop below slab.');
   return f;
 }
+export function repeatFeature(walls,existing,original,gaps,across){
+  if(!original || original.outline || original.rotation || !Array.isArray(gaps)||!gaps.length||
+     gaps.some(g=>!Number.isFinite(g)||g<0))throw Error('Enter a clear gap for each additional parallel object.');
+  if(across && gapTypes.has(original.kind))throw Error('Repeat openings along their wall.');
+  const copies=[];
+  let previous=original;
+  for(const gap of gaps){
+    const copy={...original};
+    if(across)copy.gap=previous.gap+original.width+gap;
+    else {
+      copy.run=previous.run+original.span+gap;
+      copy.fitWall=false;
+      if(gapTypes.has(copy.kind)){
+        copy.anchorEnd='start';copy.anchorDistance=copy.run;
+      }
+    }
+    // Retain uncertainty in the first position even when every spacing was measured.
+    if(across && !original.clearanceMeasured && original.positionSource!=='measured offsets')
+      copy.positionSource='placed on plan';
+    addFeature(walls,[...existing,...copies],copy);
+    copies.push(copy);previous=copy;
+  }
+  return copies;
+}
 export function footprint(w,f) {
+  if(f.outline)return f.outline.map(p=>along(w,p.x,p.y));
   const rotation=(f.rotation||0)*Math.PI/180;
   return [[0,0],[f.span,0],[f.span,f.width],[0,f.width]].map(([x,y])=>{
     const run=f.run+x*Math.cos(rotation)-y*Math.sin(rotation);
@@ -127,13 +189,14 @@ export function footprint(w,f) {
 }
 export function referenceText(f) {
   const wall='W'+(f.wall+1);
+  if(f.outline)return wall+' start · along / across offsets in mm: '+f.outline.map(p=>p.x+'/'+p.y).join(', ');
   const run=Number(f.run.toFixed(3));
   if(gapTypes.has(f.kind))return wall+' · start gap '+run+' mm';
   const side=f.side===1?'right':'left';
   const angle=f.rotation?' · rotation '+f.rotation+'°':'';
   return wall+' · start '+run+' mm · offset '+Number(f.gap.toFixed(3))+' mm '+side+' of wall direction'+angle;
 }
-export function geometry(steps, features) {
+export function geometry(steps, features, slab) {
   const walls=wallsFor(steps), paths=[], notes=[];
   for (const w of walls) {
     let cursor=0;
@@ -144,15 +207,31 @@ export function geometry(steps, features) {
       cursor=f.run+f.span;
     }
     if (cursor<w.length) paths.push({layer:'Wall',points:[along(w,cursor),w.end],bulge:2*w.rise/w.length});
-    notes.push({p:along(w,w.length/2,w.rise),text:'W'+(w.index+1)+' · '+Number(w.length.toFixed(2))+(w.derived?' calculated':'')+(w.rise?' chord, rise '+w.rise:'')+' mm'});
+    notes.push({p:along(w,w.length/2,w.rise),text:'W'+(w.index+1)+' · '+Number(w.length.toFixed(2))+(w.derived?' calculated':'')+(w.rise?' chord, rise '+Number(w.rise.toFixed(2))+', R '+Number(radiusFromRise(w.length,w.rise).toFixed(2))+(w.curveMethod==='radius'?' measured':' calculated'):'')+' mm'});
   }
   for (const f of features.filter(f=>!gapTypes.has(f.kind))) {
     const w=walls[f.wall], points=footprint(w,f);
     const center={x:(points[0].x+points[2].x)/2,y:(points[0].y+points[2].y)/2};
-    paths.push({layer:f.kind,points,closed:true,feature:f,...((roundKinds.has(f.kind)||f.shape==='round')?{center,radius:f.width/2}:{})});
-    notes.push({p:center,feature:f,text:featureName(f)+' · '+sizeText(f)+' · '+referenceText(f)+' · '+levels(f)});
+    const path={layer:f.kind,points,closed:true,feature:f,...((roundKinds.has(f.kind)||f.shape==='round')?{center,radius:f.width/2}:{})};
+    paths.push(path);
+    for(const arc of walls.filter(w=>w.rise)){
+      const mm=arcFootprintGap(arc,path);
+      if(!path.nearestCurve || mm<path.nearestCurve.mm)path.nearestCurve={wall:arc.index,mm};
+    }
+    const gapText=path.nearestCurve?' · calculated gap to curved W'+(path.nearestCurve.wall+1)+' '+Number(path.nearestCurve.mm.toFixed(2))+' mm':'';
+
+    notes.push({p:center,feature:f,gapText,text:featureName(f)+' · '+sizeText(f)+' · '+referenceText(f)+' · '+levels(f,slab)+gapText});
   }
   return {walls,paths,notes};
+}
+export function checkDistance(walls,check){
+  const points=[origin,...walls.map(w=>w.end)];
+  if(![check?.from,check?.to].every(i=>Number.isInteger(i)&&i>=0&&i<points.length) || check.from===check.to ||
+      !(Number.isFinite(check.mm)&&check.mm>0))throw Error('Choose two different corners and enter the measured distance.');
+  const calculated=distance(points[check.from],points[check.to]);
+  const difference=Number((check.mm-calculated).toFixed(2));
+  const text='C'+(check.from+1)+'–C'+(check.to+1)+' · measured '+check.mm+' mm · drawing '+Number(calculated.toFixed(2))+' mm · difference '+difference+' mm';
+  return {calculated,difference,text};
 }
 export function rectangularInput(steps,features) {
   const walls=wallsFor(steps);

@@ -28,7 +28,7 @@ test('closed rectangle with a slab height and a measured door has no pending che
 });
 test('room imports reject incompatible units, damaged references and unsafe labels',()=>{
   const file=JSON.parse(roomFile('A',[wall,survey]));
-  for(const change of [{units:'in'},{version:2},{roomName:'A\nB'},{actions:[beam]},{actions:[{...survey,slab:-1}]},{actions:[wall,{...beam,name:'A\nB'}]}]){
+  for(const change of [{units:'in'},{version:99},{roomName:'A\nB'},{actions:[beam]},{actions:[{...survey,slab:-1}]},{actions:[wall,{...beam,name:'A\nB'}]}]){
     assert.throws(()=>openRoomFile(JSON.stringify({...file,...change})));
   }
 });

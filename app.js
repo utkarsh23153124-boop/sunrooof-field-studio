@@ -1,4 +1,5 @@
-import {referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
+import {repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
 import {reviewRoom, roomDetails, roomFile, openRoomFile} from './handoff.js';
 import {decodeDraft, readRooms} from './survey-storage.js';
 // A private installation can mount the planner at a same-origin URL.
@@ -25,11 +26,11 @@ try {
 const steps=()=>actions.filter(a=>a.type==='wall');
 const features=()=>actions.filter(a=>a.type==='feature');
 let sizes=null, tool=null, placement=null, move=null, lastValid=null;
-const getScene=()=>geometry(steps(),features());
+const getScene=()=>geometry(steps(),features(),roomDetails(actions).slab);
 function displayedScene(){
   if(!placement || !lastValid)return getScene();
   const objects=features().filter(f=>f!==placement.original);
-  return geometry(steps(),[...objects,lastValid]);
+  return geometry(steps(),[...objects,lastValid],roomDetails(actions).slab);
 }
 const svg=(name,attrs,text)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -71,7 +72,7 @@ function draw(){
     }
     const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text;
     svg('text',{...target,x:n.p.x,y:n.p.y-fs*.25,'font-size':fs,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},label);
-    if(!placement && n.feature && verticalFields(n.feature.kind).some(([k])=>n.feature[k]!=null)) svg('text',{...target,x:n.p.x,y:n.p.y+fs*.86,'font-size':fs*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},levels(n.feature));
+    if(!placement && n.feature && verticalFields(n.feature.kind).some(([k])=>n.feature[k]!=null)) svg('text',{...target,x:n.p.x,y:n.p.y+fs*.86,'font-size':fs*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},(['Beam','Girder'].includes(n.feature.kind)&&n.feature.drop!=null?'↓ '+n.feature.drop+' mm below slab':levels(n.feature)));
   }
   if(placement){
     const w=placement.w;
@@ -94,6 +95,7 @@ function draw(){
   if(placement)$('status').textContent=lastValid?'Drag to move · W'+(placement.w.index+1)+' · '+Number(lastValid.run.toFixed(1))+' mm from start':'Enter the measured size below the plan.';
   $('box').hidden=walls.length>0;
   const referenceAvailable=walls.some(w=>!w.rise);
+  $('outlineTool').disabled=!walls.length;
   $('more').disabled=!referenceAvailable;
   for(const button of $('primaryTools').querySelectorAll('button:not([data-kind=Wall])'))button.disabled=!referenceAvailable;
   $('startHint').hidden=walls.length>0;
@@ -114,12 +116,19 @@ function draw(){
   $('undo').disabled=!history.length;
   $('minus').disabled=zoom<=1;
   $('plus').disabled=zoom>=4 || !walls.length;
-  renderRegister();
+  renderRegister(notes);
+  $('repeatObject').hidden=!features().some(f=>!f.rotation&&!f.outline);
+  $('checkCorners').disabled=walls.length<1||!!placement||!!tool;
+  const checkRows=$('checkRows');checkRows.replaceChildren();
+  for(const [index,check] of (details.checks||[]).entries()){
+    const btn=document.createElement('button');btn.textContent=checkDistance(walls,check).text;
+    btn.onclick=()=>cornerCheckForm(index);checkRows.append(btn);
+  }
   const rows=$('wallRows');rows.replaceChildren();
   $('wallList').hidden=!walls.length;
   for(const w of walls){
     const btn=document.createElement('button');
-    btn.textContent='W'+(w.index+1)+' · '+w.length+' mm'+(w.rise?' · curved':'');
+    btn.textContent='W'+(w.index+1)+' · C'+(w.index+1)+' to C'+(w.index===walls.length-1 && gap<1e-6?1:w.index+2)+' · '+Number(w.length.toFixed(2))+' mm'+(w.rise?' chord · R '+Number(radiusFromRise(w.length,w.rise).toFixed(2))+' mm':'');
     btn.onclick=()=>wallForm(w.angle,steps()[w.index],w);rows.append(btn);
   }
 }
@@ -154,10 +163,19 @@ function openForm(title,html,save){
 }
 const number=(id,label,min=0,required=true)=>'<label>'+label+'<input id="'+id+'" type="number" step="any" min="'+min+'" inputmode="decimal" '+(required?'required':'')+'></label>';
 const val=id=>$(id).valueAsNumber;
+const signedInput=(id,label)=>'<label>'+label+'<input id="'+id+'" type="number" step="any"></label>';
 function wallForm(angle=0,original,display=original){
-  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints (mm)',0.01)+'<label>Direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Measured angle']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden>'+number('rise','Midpoint distance from straight chord (mm)',0.01,false)+'</div>',()=>{
+  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints (mm)',0.01)+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal offset (mm; right +, left −)')+signedInput('offsetY','Vertical offset (mm; down +, up −)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
     const dir=$('dir').value;
-    const step={type:'wall',length:val('mm'),angle:dir==='custom'?val('deg'):Number(dir),rise:$('shape').selectedIndex===0?0:val('rise')*($('shape').selectedIndex===1?1:-1)};
+    const xy=dir==='xy', curved=$('shape').selectedIndex!==0;
+    const length=xy?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
+    const heading=xy?Math.atan2(val('offsetY'),val('offsetX'))*180/Math.PI:dir==='custom'?val('deg'):Number(dir);
+    const byRadius=curved&&$('curveMethod').value==='radius';
+    const rise=curved?(byRadius?riseFromRadius(length,val('radius')):val('rise')):0;
+    if(curved && !(rise>0))throw Error('Enter the measured midpoint gap or radius.');
+    const step={type:'wall',length,angle:(heading%360+360)%360,rise:$('shape').selectedIndex===2?-rise:rise};
+    if(xy)Object.assign(step,{offsetX:val('offsetX'),offsetY:val('offsetY')});
+    if(byRadius)Object.assign(step,{curveMethod:'radius',measuredRadius:val('radius')});
     if(original){
       const previous=steps();
       const isBox=previous.length===4 && previous.every(w=>w.rectangle===true);
@@ -191,19 +209,38 @@ function wallForm(angle=0,original,display=original){
     $('fields').prepend(hint);
   }
   const cardinal=Math.round(angle/90)*90;
-  const snapped=original?angle%90===0:Math.abs(angle-cardinal)<=12;
+  const snapped=!original || angle%90===0;
   $('dir').value=snapped?String((cardinal+360)%360):'custom';
   $('angleBox').hidden=snapped;
-  $('deg').value=Number(angle.toFixed(3));
+  $('deg').value=original?angle:'';
   if(original){
-    $('mm').value=Number(display.length.toFixed(6));
+    $('mm').value=display.length;
+    if(original.offsetX!=null){$('dir').value='xy';$('offsetX').value=original.offsetX;$('offsetY').value=original.offsetY;}
+    if(original.curveMethod==='radius'){$('curveMethod').value='radius';$('radius').value=original.measuredRadius;}
     $('deg').value=angle;
     $('shape').selectedIndex=original.rise===0?0:original.rise>0?1:2;
     $('riseBox').hidden=!original.rise;
     if(original.rise)$('rise').value=Math.abs(original.rise);
   }
-  $('dir').onchange=()=>$('angleBox').hidden=$('dir').value!=='custom';
-  $('shape').onchange=()=>$('riseBox').hidden=$('shape').selectedIndex===0;
+  const update=()=>{
+    const dir=$('dir').value,curved=$('shape').selectedIndex!==0,byRadius=$('curveMethod').value==='radius';
+    $('angleBox').hidden=dir!=='custom';$('deg').disabled=dir!=='custom';$('deg').required=dir==='custom';
+    $('offsetBox').hidden=dir!=='xy';
+    for(const id of ['offsetX','offsetY']){$(id).disabled=dir!=='xy';$(id).required=dir==='xy';}
+    $('mm').disabled=dir==='xy';$('mm').closest('label').hidden=dir==='xy';
+    $('riseBox').hidden=!curved;
+    for(const [id,visible] of [['rise',curved&&!byRadius],['radius',curved&&byRadius]]){
+      $(id).disabled=!visible;$(id).required=visible;$(id).closest('label').hidden=!visible;
+    }
+    const chord=dir==='xy'?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
+    let result='';
+    if(curved && chord>0){
+      if(byRadius && val('radius')>=chord/2)result='Calculated midpoint gap '+Number(riseFromRadius(chord,val('radius')).toFixed(2))+' mm';
+      if(!byRadius && val('rise')>0 && val('rise')<=chord/2)result='Calculated radius '+Number(radiusFromRise(chord,val('rise')).toFixed(2))+' mm';
+    }
+    $('curveReadout').textContent=result;
+  };
+  $('fields').oninput=update;update();
 }
 function renderRooms(){
   $('rooms').replaceChildren(...rooms.map(r=>new Option(r.name,r.key,false,r.key===key)));
@@ -271,7 +308,7 @@ function renderLibrary(){
   }
   if(!kinds.length)list.textContent='No matching objects.';
 }
-function renderRegister(){
+function renderRegister(notes){
   const list=$('items');list.replaceChildren();
   if(!features().length){
     const msg=document.createElement('p');msg.className='empty';
@@ -280,14 +317,33 @@ function renderRegister(){
   for(const f of features()){
     const row=document.createElement('button');
     row.className='item';
-    for(const value of [featureName(f),referenceText(f),sizeText(f),levels(f)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
+    for(const value of [featureName(f),referenceText(f)+(notes.find(n=>n.feature===f)?.gapText||''),sizeText(f),levels(f,roomDetails(actions).slab)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
       const el=document.createElement(row.childNodes.length?'span':'strong');el.textContent=value;row.append(el);
     }
     row.title='Edit '+featureName(f);
     row.onclick=()=>{resetPlacement();featureForm(f.kind,f);};list.append(row);
   }
 }
+$('repeatObject').onclick=()=>{
+  const objects=features().filter(f=>!f.rotation&&!f.outline);
+  openForm('Repeat measured object','<label>Copy dimensions and levels from<select id="repeatSource"></select></label>'+
+    '<label>Place copies<select id="repeatAxis"><option value="along">Along the reference wall</option><option value="across">Farther from the reference wall</option></select></label>'+
+    '<label>Clear gap to each next copy (mm)<input id="repeatGaps" required placeholder="e.g. 1060, 880, 1105"></label><p class="hint">Measure edge to edge in sequence. Each gap adds one copy. You can edit each copy afterwards.</p>',()=>{
+    const source=objects[Number($('repeatSource').value)];
+    const gaps=$('repeatGaps').value.split(',').map(s=>clearanceMm(s));
+    const copies=repeatFeature(wallsFor(steps()),features(),source,gaps,$('repeatAxis').value==='across');
+    actions.push(...copies);
+  });
+  objects.forEach((f,i)=>$('repeatSource').add(new Option(featureName(f)+' · W'+(f.wall+1)+' · '+f.run+' mm',String(i))));
+  const update=()=>{
+    const source=objects[Number($('repeatSource').value)];
+    $('repeatAxis').options[1].disabled=gapTypes.has(source.kind);
+    $('repeatAxis').value=source.fitWall?'across':'along';
+  };
+  $('repeatSource').onchange=update;update();
+};
 function featureForm(kind,original){
+  if(original?.outline){outlineForm(original);return;}
   const walls=wallsFor(steps()), gap=gapTypes.has(kind), circle=roundKinds.has(kind);
   const isRound=()=>circle || (kind==='Column' && $('columnShape')?.value==='round');
   const label=catalogue[kind].label, vertical=verticalFields(kind);
@@ -430,9 +486,14 @@ function resetPlacement(){
   $('place').hidden=true;
 }
 $('box').onclick=()=>{
-  openForm('Rectangular room',number('boxWidth','Width (mm)',.01)+number('boxLength','Length (mm)',.01),()=>{
-    const w=val('boxWidth'),h=val('boxLength');
-    actions.push(...[w,h,w,h].map((length,i)=>({type:'wall',length,angle:i*90,rise:0,rectangle:true})));
+  const corners=['Top left','Top right','Bottom right','Bottom left'];
+  const fields=corners.map((label,i)=>number('corner'+i,label+' radius (mm)',0,false)).join('');
+  openForm('Rectangular room',number('boxWidth','Overall inside width (mm)',.01)+number('boxLength','Overall inside length (mm)',.01)+
+    '<details><summary>Rounded corners</summary><p class="hint">For a quarter-round, extend the two straight faces to their imaginary corner. Measure from that corner to where the curve starts. The setback on each face equals the radius. Leave sharp corners blank.</p>'+fields+'</details>',()=>{
+    const radii=corners.map((_,i)=>$('corner'+i).value?val('corner'+i):0);
+    const boundary=rectangleWalls(val('boxWidth'),val('boxLength'),radii);
+    checkStraightBoundary(wallsFor(boundary));
+    actions.push(...boundary);
   });
 };
 function closeBoundary(){
@@ -445,6 +506,43 @@ function closeBoundary(){
   persist();
 }
 $('closeRoom').onclick=closeBoundary;
+function outlineForm(original){
+  const walls=wallsFor(steps());
+  const kinds=outlineKinds.map(k=>'<option value="'+k+'">'+catalogue[k].label+'</option>').join('');
+  const refs=walls.map(w=>'<option value="'+w.index+'">W'+(w.index+1)+(w.rise?' chord':'')+'</option>').join('');
+  openForm('Measured outline','<label>Site object<select id="outlineKind">'+kinds+'</select></label><label>Name<input id="outlineName" maxlength="48"></label>'+
+    '<label>Measure from start of<select id="outlineRef">'+refs+'</select></label><p class="hint">Enter corners in order around the outside. X runs along the reference wall. Y is positive to the right of travel. For a curved reference, use its straight chord.</p>'+
+    '<button type="button" id="outlineAdd">Add corner</button><div id="outlineRows"></div><div id="outlineLevels"></div>',()=>{
+    const kind=$('outlineKind').value,points=[...$('outlineRows').children].map(row=>({
+      x:row.querySelector('[data-axis=x]').valueAsNumber,y:row.querySelector('[data-axis=y]').valueAsNumber}));
+    const f={type:'feature',kind,name:$('outlineName').value.trim(),outline:points,wall:Number($('outlineRef').value),
+      ...outlineBounds(points),gap:0,side:1,positionSource:'measured offsets'};
+    for(const [k] of verticalFields(kind))f[k]=$('out_'+k).value?val('out_'+k):null;
+    addFeature(walls,features().filter(o=>o!==original),f);
+    if(original)actions[actions.indexOf(original)]=f;else actions.push(f);
+  });
+  const addPoint=p=>{
+    const row=document.createElement('div');row.className='outline-row';
+    for(const axis of ['x','y']){
+      const label=document.createElement('label');label.textContent=axis.toUpperCase()+' (mm)';
+      const input=document.createElement('input');input.type='number';input.step='any';input.required=true;input.dataset.axis=axis;
+      if(p)input.value=p[axis];label.append(input);row.append(label);
+    }
+    const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.onclick=()=>row.remove();
+    row.append(remove);$('outlineRows').append(row);
+  };
+  for(const p of original?.outline||[null,null,null])addPoint(p);
+  $('outlineAdd').onclick=()=>addPoint(null);
+  $('outlineKind').value=original?.kind||'Duct';$('outlineRef').value=original?.wall??0;$('outlineName').value=original?.name||'';
+  const setLevels=()=>{
+    const kind=$('outlineKind').value;
+    $('outlineLevels').innerHTML=verticalFields(kind).map(([k,l])=>number('out_'+k,l+' (mm)',0,false)).join('');
+    if(original && kind===original.kind)for(const [k] of verticalFields(kind))$('out_'+k).value=original[k]??'';
+  };
+  setLevels();$('outlineKind').onchange=setLevels;
+  if(original){$('remove').hidden=false;$('remove').onclick=()=>{history.push(structuredClone(actions));actions.splice(actions.indexOf(original),1);sheet.close();persist();};}
+}
+$('outlineTool').onclick=()=>outlineForm();
 const runKinds=new Set(['Duct','Beam','Girder','Pipe','ACPipe','FirePipe','WaterPipe','PlumbingPipe','Conduit','CableTray','Grille','Channel','SlidingTrack']);
 function prepareObject(kind){
   const opening=gapTypes.has(kind), linear=runKinds.has(kind), pointShape=roundKinds.has(kind);
@@ -509,7 +607,7 @@ function startPlacement(kind,pt,original=null){
   if(!round)controls.push(number('pSpan',gap?'Opening width (mm)':'Length (mm)',.01));
   if(kind==='Duct')controls.push('<label>Section<select id="ductSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>');
   if(!gap)controls.push(number('pWidth',round||pipeKinds.has(kind)?'Diameter (mm)':'Width (mm)',.01));
-  if(!gap&&!round)controls.push('<label>Direction<select id="orient"><option value="wall">Along wall</option><option value="0">Horizontal</option><option value="90">Vertical</option></select></label>');
+  if(!gap&&!round)controls.push('<label>Wall direction<select id="orient"><option value="wall">Along wall</option><option value="0">Horizontal</option><option value="90">Vertical</option></select></label>');
   if(gap)controls.push('<div class="gap-inputs"><label><span id="startLabel"></span><input id="nearGap" placeholder="mm or cm" autocomplete="off"></label><label><span id="endLabel"></span><input id="farGap" placeholder="mm or cm" autocomplete="off"></label></div>');
   controls.push('<details><summary>Measurements &amp; position</summary>'+verticalFields(kind).map(([k,l])=>number('p_'+k,l+' (mm)',0,false)).join('')+(gap?'<input id="pos" type="hidden">':number('pos','Start from wall corner (mm)',0,false))+(gap?'':number('clear','Gap to wall (mm)',0,false))+'</details>');
   $('placeFields').innerHTML=controls.join('');
@@ -646,6 +744,7 @@ board.onpointerdown=e=>{
   const objectId=e.target.closest('[data-object]')?.dataset.object;
   if(!placement && objectId!=null){
     const f=features()[Number(objectId)];
+    if(f?.outline){outlineForm(f);return;}
     if(f)startPlacement(f.kind,pt,f);
   }
   if(placement){
@@ -680,7 +779,12 @@ board.onpointermove=e=>{
   if(panStart?.id===e.pointerId){
     pan={x:panStart.pan.x-(e.clientX-panStart.x)/panStart.scale,y:panStart.pan.y-(e.clientY-panStart.y)/panStart.scale};draw();return;
   }
-  if(drag?.id===e.pointerId){const b=point(e);drag.line.setAttribute('x2',drag.start.x+b.x-drag.a.x);drag.line.setAttribute('y2',drag.start.y+b.y-drag.a.y);}};
+  if(drag?.id===e.pointerId){
+    const b=point(e),dx=b.x-drag.a.x,dy=b.y-drag.a.y;
+    const horizontal=Math.abs(dx)>=Math.abs(dy);
+    drag.line.setAttribute('x2',drag.start.x+(horizontal?dx:0));
+    drag.line.setAttribute('y2',drag.start.y+(horizontal?0:dy));
+  }};
 board.onpointercancel=()=>{move=null;panStart=null;drag?.line.remove();drag=null;};
 board.onpointerup=e=>{
   if(move?.id===e.pointerId){move=null;return;}
@@ -696,9 +800,11 @@ board.onpointerup=e=>{
 };
 const currentName=()=>rooms.find(r=>r.key===key)?.name||'Room';
 function reviewLines(){
-  const checks=reviewRoom(wallsFor(steps()),features(),roomDetails(actions));
+  const walls=wallsFor(steps()),details=roomDetails(actions);
+  const checks=reviewRoom(walls,features(),details);
+  const matches=(details.checks||[]).map(c=>checkDistance(walls,c)).filter(r=>!r.difference);
   return [currentName()+' · '+($('siteSummary').textContent||'Field survey'),
-    ...checks.map(item=>'Review: '+item.text)];
+    ...matches.map(result=>result.text), ...checks.map(item=>'Review: '+item.text)];
 }
 function downloadFile(content,type,suffix){
   const url=URL.createObjectURL(new Blob([content],{type}));
@@ -714,11 +820,57 @@ $('dxf').onclick=()=>{
   lines.forEach((text,i)=>scene.notes.push({text,p:{x:left,y:top-(lines.length-i)*75}}));
   downloadFile(exportDxf(scene),'application/dxf',' - measured.dxf');
 };
+function cornerCheckForm(index){
+  const walls=wallsFor(steps()),details=roomDetails(actions),checks=details.checks||[],before=checks[index];
+  const points=[origin,...walls.map(w=>w.end)];
+  if(distance(points.at(-1),origin)<1e-6 && before?.from!==walls.length && before?.to!==walls.length)points.pop();
+  const choices=points.map((p,i)=>'<option value="'+i+'">C'+(i+1)+' · '+(i===0?'start of W1':'end of W'+i)+'</option>').join('');
+  openForm('Check site distance','<label>From corner<select id="fromCorner">'+choices+'</select></label><label>To corner<select id="toCorner">'+choices+'</select></label>'+
+    '<svg id="cornerPreview" aria-label="Selected measurement across the room"></svg>'+number('checkMm','Tape or laser reading (mm)',.01)+'<p id="checkResult" class="hint"></p>',()=>{
+    const c=reading();checkDistance(walls,c);
+    const next=[...checks];if(before)next[index]=c;else next.push(c);
+    actions=actions.filter(a=>a.type!=='survey').concat({...details,checks:next});
+  });
+  const reading=()=>({from:Number($('fromCorner').value),to:Number($('toCorner').value),mm:val('checkMm')});
+  const show=()=>{
+    const host=$('cornerPreview');host.replaceChildren();
+    const element=(name,attrs,text)=>{
+      const node=document.createElementNS('http://www.w3.org/2000/svg',name);
+      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+      if(text)node.textContent=text;host.append(node);
+    };
+    const extent=points.concat(walls.map(w=>along(w,w.length/2,w.rise)));
+    const xs=extent.map(p=>p.x),ys=extent.map(p=>p.y);
+    const width=Math.max(...xs)-Math.min(...xs),height=Math.max(...ys)-Math.min(...ys),pad=Math.max(width,height,1)*.15;
+    host.setAttribute('viewBox',[Math.min(...xs)-pad,Math.min(...ys)-pad,width+2*pad,height+2*pad].join(' '));
+    for(const w of walls){
+      const r=w.rise?radiusFromRise(w.length,w.rise):0;
+      const cmd=w.rise?'A '+r+' '+r+' 0 0 '+(w.rise<0?1:0):'L';
+      element('path',{d:'M '+w.start.x+' '+w.start.y+' '+cmd+' '+w.end.x+' '+w.end.y,fill:'none',stroke:'#61767a','vector-effect':'non-scaling-stroke','stroke-width':2});
+    }
+    const {from,to}=reading(),a=points[from],b=points[to];
+    element('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#166a70','stroke-width':2,'vector-effect':'non-scaling-stroke','stroke-dasharray':'5 4'});
+    for(const i of new Set([from,to]))element('text',{x:points[i].x,y:points[i].y-pad*.12,'font-size':pad*.52,fill:'#123e44'},'C'+(i+1));
+    try{$('checkResult').textContent=checkDistance(walls,reading()).text;}
+    catch{$('checkResult').textContent='Use a separate site reading to check the drawing.';}
+  };
+  $('fromCorner').value=before?.from??0;$('toCorner').value=before?.to??Math.min(2,points.length-1);
+  if(before){
+    $('checkMm').value=before.mm;$('remove').hidden=false;
+    $('remove').onclick=()=>{
+      history.push(structuredClone(actions));
+      actions=actions.filter(a=>a.type!=='survey').concat({...details,checks:checks.filter((_,i)=>i!==index)});
+      sheet.close();persist();
+    };
+  }
+  $('fields').oninput=show;show();
+}
+$('checkCorners').onclick=()=>cornerCheckForm();
 $('roomDetails').onclick=()=>{
   const details=roomDetails(actions);
   openForm('Site details','<label>Site or project<input id="siteName" maxlength="100"></label>'+
     number('slab','Floor to slab (mm)',.01,false),()=>{
-    const next={type:'survey',site:$('siteName').value.trim(),slab:$('slab').value?val('slab'):null};
+    const next={...details,type:'survey',site:$('siteName').value.trim(),slab:$('slab').value?val('slab'):null};
     actions=actions.filter(a=>a.type!=='survey').concat(next);
   });
   $('siteName').value=details.site;
@@ -733,6 +885,7 @@ $('handoff').onclick=()=>{
     btn.onclick=()=>{
       $('handoffSheet').close();
       if(item.target==='details')$('roomDetails').click();
+      else if(item.target==='check')cornerCheckForm(item.index);
       else if(item.target==='object')featureForm(objects[item.index].kind,objects[item.index]);
       else if(steps().length){$('wallList').open=true;$('wallList').scrollIntoView({block:'center'});}
       else $('box').focus();

@@ -24,3 +24,12 @@
 
 #startHint{position:absolute;top:20%;left:50%;transform:translateX(-50%);width:min(300px,85%);padding:10px 14px;text-align:center;border:1px solid var(--line);border-radius:9px;background:white;color:var(--muted);font-size:14px;pointer-events:none}
 @media print{#startHint{display:none}}
+
+.outline-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:8px}
+.outline-row button{margin-bottom:8px}
+#outlineTool{width:100%;margin-top:8px}
+#checkRows button{display:block;margin:6px}
+
+#cornerPreview{display:block;width:100%;height:140px;background:#f4f8f7;border-radius:8px}
+
+#repeatObject{margin:8px 14px}@media print{#repeatObject{display:none}}
