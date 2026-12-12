@@ -18,7 +18,7 @@
   <div class="workspace">
     <aside class="tools" aria-label="Drawing tools"><h2>Drawing tools</h2>
       <div id="primaryTools">
-        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Measured outline</button></div></div>
+        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Measured outline</button><button id="separateFace">Separate wall face</button></div></div>
         <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div></div>
       </div>
       <button id="more">All site objects <span aria-hidden="true">↗</span></button>
@@ -39,6 +39,7 @@
       </div>
       <span class="scale">Plan <span> / </span> mm</span><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div>
     </div>
+<section id="liveGaps" hidden aria-label="Calculated distances to room boundary"><div id="guideValues"></div><p id="guideLevel"></p></section>
 <form hidden id="place"><div id="placeTitle"></div><div id="placeFields"></div><p id="placeError" role="alert"></p><div class="bar"><button type="button" id="stopPlace">Cancel</button><button class="primary" type="submit">Done</button></div></form><p id="status" role="status"></p><button hidden id="cancelPick">Cancel selection</button></section></div>
 <div class="registers"><details id="wallList"><summary>Wall measurements</summary><div id="wallRows"></div><button id="checkCorners">Check distance between corners</button><div id="checkRows"></div></details><details id="register"><summary>Object measurements</summary><div class="panelhead"><h2>Site objects</h2><span>Measurements in mm</span></div><div id="items"></div><button id="repeatObject" hidden>Repeat measured object</button></details>
 </div><p id="printReview"></p><section id="options"></section></main>

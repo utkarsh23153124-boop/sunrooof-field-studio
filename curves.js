@@ -106,3 +106,10 @@ export function arcFootprintGap(w,path){
   }
   return best;
 }
+
+// Additional points for drawing extents. All possible horizontal/vertical extremes lie here.
+export function arcExtrema(w){
+  if(!w.rise)return [];
+  const c=frame(w);
+  return [[1,0],[-1,0],[0,1],[0,-1]].map(([x,y])=>({x:c.x+c.radius*x,y:c.y+c.radius*y})).filter(p=>onArc(w,p));
+}

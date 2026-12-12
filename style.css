@@ -202,3 +202,11 @@ input[type=checkbox] { display: inline-block; vertical-align: middle; }
   .item { break-inside: avoid; }
   #printReview { display: block; margin: 12px 0; font-size: 11px; white-space: pre-line; }
 }
+#liveGaps {padding:9px 14px;border-top:1px solid var(--line);background:#eef5ed;color:#214c41}
+#guideValues {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13px;font-variant-numeric:tabular-nums}
+#guideLevel:not(:empty) {margin-top:7px;font-size:13px}
+@media print { #liveGaps {display:none} }
+label.inline-check {display:flex;align-items:center;gap:8px}
+.inline-check input {width:18px;height:18px;min-height:0}
+.outline-row:has([data-axis=rise]):has(label:not([hidden]) [data-axis=rise]) {grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+@media(max-width:480px) { .outline-row:has(label:not([hidden]) [data-axis=rise]) {grid-template-columns:repeat(2,minmax(0,1fr))} }

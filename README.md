@@ -43,3 +43,18 @@ Open the standalone app over HTTPS or localhost while connected. Wait for **Offl
 Use **Site details** for the site name and measured floor-to-slab height. **Room handoff** lists missing heights, open boundaries and object positions needing confirmation. Tap an item to return to the measurement. Pending items also appear on the DXF and printout. A calculated closing wall is labelled in the drawing.
 
 For a designer using ZWCAD, download the **DXF**. For a colleague who will continue the survey in Field Studio, use **Save editable room file**. On their device, **Room handoff → Open room file as a copy** restores that room, with its measurements and site details, under a separate local record. Save one file per room. Browser storage and offline cache are device-specific.
+
+### On-site capture standard
+
+1. Work in millimetres. Choose a reference wall and identify its start corner. Store the two offsets to a fixture centre, or to the centreline endpoints for a run. Taps are provisional until someone measures the offsets.
+2. Select or drag a beam, duct or other object to see the four calculated plan gaps. Each guide follows the drawing's horizontal or vertical centreline to the first surveyed wall face. An open direction has no intersecting surveyed face. The guides relate to the geometry entered so far.
+3. For a run spanning several wall segments, choose **Length → Tap two ends**. Enter the width or diameter, tap the centreline ends and confirm their along/across offsets. Capture a separate wall face the same way under Boundary. It stays open in the editable plan and DXF.
+4. A fan, detector or sprinkler can be recorded by centre alone. Leave its diameter blank and complete it on site or during review. Mark estimated geometry **Approximate size or position**. The handoff retains these checks.
+5. Measure slab to duct underside as well as its plan width or diameter. Use the same floor datum for slab heights, including a local slab reading wherever the level changes. The Sunrooof top is 50 mm below duct underside. For one common installation plane, the lowest measured duct governs. Room handoff and catalogue preview use the captured heights. Horizontal product gaps follow the planner rules.
+6. Record each ceiling or shed level as its own named outline. Enter the floor-to-underside and floor-to-local-slab/shed readings where available. For a curved edge record its two endpoints and signed perpendicular midpoint offset, splitting an S-curve into measured circular segments. Use a separate segment where the direction of curvature changes.
+
+To preview catalogue products inside the local field app, run the following with the path to the private planner checkout. This serves the field app and required planner files on the loopback interface.
+
+```sh
+python3 serve.py --planner /path/to/Sunrooof-planner --port 5098
+```
