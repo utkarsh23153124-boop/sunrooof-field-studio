@@ -344,7 +344,7 @@ export function roomOutline(walls){
   return {wall:host.index,outline,...outlineBounds(outline),wholeCeiling:true};
 }
 export function addFeature(walls, existing, f) {
-  if(f.mitres!=null&&(!runKinds.has(f.kind)||f.outline||f.rotation||f.pointOnly||!Array.isArray(f.mitres)||
+  if(f.mitres!=null&&(!runKinds.has(f.kind)||f.outline||(f.rotation&&f.rotation!==90)||f.pointOnly||!Array.isArray(f.mitres)||
       f.mitres.length!==2||!f.mitres.every(Number.isFinite)||!(f.span>Math.abs(f.mitres[0]-f.mitres[1]))))
     throw Error('End cuts overlap. Increase the length or move the cut.');
   validateOutlets(walls,f);
@@ -1823,6 +1823,70 @@ export function fitRunFaces(walls,f,station=f.run+f.span/2){
   }
   // Do not keep a previous end profile after the beam crosses a step.
   throw Error('This width crosses a corner or curved face. Move it or choose a fixed length.');
+}
+
+// Re-reference an auto-fit run to a perpendicular wall through the same bay.
+// Its width and attached fittings stay measured. Only the span follows the room.
+export function fitBeamAxis(walls,f,across=true){
+  const host=walls[f.wall],frame=straightFrame(walls,f);
+  const center=frame.at(frame.L/2,frame.W/2);
+  const axis=host.angle+(across?90:0);
+  const refs=walls.filter(w=>!w.rise&&Math.abs(Math.sin((w.angle-axis)*Math.PI/180))<1e-8)
+    .map(w=>({w,d:distance(center,closestFacePoint(w,center))})).sort((a,b)=>a.d-b.d);
+  let failure;
+  for(const {w} of refs){
+    const t=w.angle*Math.PI/180,dx=center.x-w.start.x,dy=center.y-w.start.y;
+    const station=dx*Math.cos(t)+dy*Math.sin(t),offset=dy*Math.cos(t)-dx*Math.sin(t);
+    const next={...f,wall:w.index,side:offset<0?-1:1,gap:Math.max(0,Math.abs(offset)-f.width/2),
+      run:0,span:w.length,rotation:0,followFaces:true,fitWall:true,clearanceMeasured:false,positionSource:'wall extent'};
+    delete next.mitres;delete next.tapeReading;
+    try{
+      const fitted=fitRunFaces(walls,next,station);
+      return addFeature(walls,[],fitted);
+    }catch(err){failure=err;}
+  }
+  throw failure||Error('No perpendicular wall for Auto-fit here. Select Custom length to turn this beam.');
+}
+
+// Rotate about the centre first. At an edge, shift the rectangle just far
+// enough to fit. A typed length must never become a shorter auto-fit span.
+export function rotatePlacement(walls,f){
+  if(f.fitWall)return fitBeamAxis(walls,f);
+  const w=walls[f.wall],frame=straightFrame(walls,f);
+  const center=frame.at(frame.L/2,frame.W/2);
+  const t=w.angle*Math.PI/180,dx=center.x-w.start.x,dy=center.y-w.start.y;
+  const x=dx*Math.cos(t)+dy*Math.sin(t),y=(dy*Math.cos(t)-dx*Math.sin(t))*f.side;
+  const across=!f.rotation;
+  const next={...f,rotation:across?90:0,run:x+(across?f.width:-f.span)/2,
+    gap:y-(across?f.span:f.width)/2,positionSource:'placed on plan'};
+  delete next.tapeReading;delete next.clearanceMeasured;
+  const low=across?f.width:0,high=w.length-(across?0:f.span);
+  const closed=walls.length>=3&&distance(walls[0].start,walls.at(-1).end)<1e-6;
+  for(let pass=0;pass<12;pass++){
+    if(!next.mitres){
+      if(high<low-1e-6)break;
+      next.run=Math.max(low,Math.min(high,next.run));
+    }
+    next.gap=Math.max(0,next.gap);
+    const points=footprint(w,next);
+    if(!closed||!boundaryFit(walls,{points}).outside)return addFeature(walls,[],next);
+    // Project the farthest overhanging corner onto its nearest actual face.
+    // Recheck the whole footprint, including recesses between corners.
+    let shift;
+    for(const p of points){
+      if(containsPoint(walls,p))continue;
+      let nearest;
+      for(const edge of walls){
+        const q=closestFacePoint(edge,p),d=distance(q,p);
+        if(!nearest||d<nearest.d)nearest={d,x:q.x-p.x,y:q.y-p.y};
+      }
+      if(!shift||nearest.d>shift.d)shift=nearest;
+    }
+    if(!shift)break;
+    next.run+=shift.x*Math.cos(t)+shift.y*Math.sin(t);
+    next.gap+=(shift.y*Math.cos(t)-shift.x*Math.sin(t))*f.side;
+  }
+  throw Error('No room for this length here. Move it or choose Auto-fit.');
 }
 
 export function runPiece(walls,f,start,end){

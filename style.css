@@ -871,6 +871,13 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #toObject+output {display:block;margin-top:6px}
 #toObject+output:empty {display:none}
 .reading-tools button:active,#gapObject:active {background:#d6e7dd}
+.wall-length-row {display:grid;grid-template-columns:minmax(0,1fr) 94px;gap:12px;align-items:end;margin:10px 0}
+#sheet .wall-length-row label {margin:0}
+#sheet .wall-length-row :is(input,select) {height:46px;min-width:0}
+#sheet #wallUnit {background-color:#f1f6f2;border-color:#afc6b9;color:#174e3b;font-weight:600}
+#sheet .wall-length-row:has(#mm:disabled) {display:block}
+#sheet .wall-length-row:has(#mm:disabled) label:last-child {display:flex;align-items:center;justify-content:space-between}
+#sheet .wall-length-row:has(#mm:disabled) #wallUnit {width:94px;margin:0}
 .tape-math {margin:4px 0 10px;min-width:0}
 .tape-math summary {font-size:14px;color:#225345;padding:6px 0;cursor:pointer}
 .tape-math[open] {padding:8px 10px;background:#f4f7f4;border-radius:12px}
@@ -1311,7 +1318,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #tapSizes:not([hidden]){display:flex;grid-column:1/-1;align-items:end;gap:7px;min-width:0}
 #tapSizes label{display:grid;flex:1;gap:4px;min-width:0;font-size:12px;line-height:1.25;color:#394b46}
 #tapSizes input{min-width:0;width:100%;height:44px;padding:6px 8px;font-size:16px;font-variant-numeric:tabular-nums;background:#fff;border:1px solid #bccbc5;border-radius:10px;color:#152621}
-#tapAuto,#quickTools #cutRun{min-height:44px;font-size:13px;padding:6px 10px;white-space:nowrap;background:#edf3f0;color:#185846}
+#rotateFit,#tapAuto,#quickTools #cutRun{min-height:44px;font-size:13px;padding:6px 10px;white-space:nowrap;background:#edf3f0;color:#185846}
 #tapAuto[aria-pressed=true],#trimChoices button:first-of-type{background:#125847;color:white}
 #trimForm,#trimChoices,#trimManual:not([hidden]){display:grid;gap:10px}
 #trimForm p,#trimForm h2{margin:0}
@@ -1331,4 +1338,14 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #liveGaps:has(#tapSizes:not([hidden])) #guideValues{grid-row:2}
   #liveGaps:has(#tapSizes:not([hidden])) #guideLevel{grid-row:5}
   .canvas:has(#tapSizes:not([hidden])) .drawing-surface:has(#startHint[hidden]) #board{height:clamp(178px,calc(100dvh - 486px - var(--safe-b)),52dvh)}
+}
+
+/* CAD stays reachable above the site's pending checks. */
+.cad-actions {display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.cad-actions button {flex:auto;min-height:46px;font-size:14px;padding:9px 11px}
+#handoffDxf {display:flex;gap:7px;justify-content:center;align-items:center;background:#175948;color:white;border-color:#175948}
+#handoffDxf svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#cadStatus:not(:empty) {margin-top:7px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+@media screen and (min-width:390px) and (max-width:760px){
+  #dxf {display:block;min-width:44px;min-height:44px;padding:0 5px;font-size:13px;color:#175948}
 }

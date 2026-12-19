@@ -1,4 +1,4 @@
-import {placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
+import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
 import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
@@ -51,7 +51,8 @@ function put(input,mm,digits=8){
     directionControls.get(input).value=mm<0?'-1':'1';mm=Math.abs(mm);
   }
   if(input.type==='number'||input instanceof HTMLSelectElement){input.value=mm??'';return;}
-  const text=mm==null||mm===''?'':measureUnit==='mm'?String(Number(Number(mm).toFixed(digits))):formatLength(mm,measureUnit,digits);
+  const bare=measureUnit==='mm'||(input.id==='mm'&&measureUnit!=='ft-in');
+  const text=mm==null||mm===''?'':bare?String(Number((mm/units[measureUnit]).toFixed(digits))):formatLength(mm,measureUnit,digits);
   input.value=text;prefilled.set(input,{text,mm});input.setCustomValidity('');
 }
 function inputMm(el){
@@ -657,8 +658,8 @@ function draw(){
   $('editShape').hidden=!actual||!!changedPlacement();
   $('editShape').textContent=actual?.outline||actual?.kind==='WallFace'?'Edit shape':'Edit details';
   $('copySize').hidden=!actual||!!changedPlacement()||!!actual.outline||actual.kind==='WallFace'||!!actual.stairs;
-  $('rotateObject').hidden=!lastValid||!placement||placement.gap||placement.round||lastValid.fitWall||
-    ![0,90].includes(lastValid.rotation)||lastValid.span===lastValid.width;
+  $('rotateObject').hidden=!lastValid||!placement||placement.gap||placement.round||
+    (lastValid.fitWall?lastValid.kind!=='Beam':![0,90].includes(lastValid.rotation)||lastValid.span===lastValid.width);
   $('addHead').hidden=!['FirePipe','Beam'].includes(actual?.kind)||!!changedPlacement()||!(placement?.original||inspected);
   $('addOutlet').hidden=actual?.kind!=='Duct'||!!changedPlacement()||!(placement?.original||inspected);
   const quick=$('quickTools');
@@ -762,6 +763,7 @@ function draw(){
     : '';
   if(placement){
     const w=placement.w;
+    if($('touchHost')&&$('touchHost').textContent!=='Touch W'+(w.index+1))$('touchHost').textContent='Touch W'+(w.index+1);
     svg('line',{x1:w.start.x,y1:w.start.y,x2:w.end.x,y2:w.end.y,stroke:'#18746a','stroke-dasharray':'3 6','stroke-opacity':.4,'stroke-width':1.5,'pointer-events':'none','vector-effect':'non-scaling-stroke'});
   }
   if(placement && !lastValid){const p=placement.anchor;svg('circle',{cx:p.x,cy:p.y,r:fs*.45,fill:'#da8835'});}
@@ -912,6 +914,9 @@ function persist(){
   draw();scheduleSurveyCheck();
 }
 window.addEventListener('beforeunload',e=>{if(unsaved||headEdit||outletEdit||changedPlacement()||ink?.start){e.preventDefault();e.returnValue='';}});
+function unitHint(){
+  return narrowWorkspace.matches&&['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'Enter values in '+unitName()+'. For mixed units, choose Full keyboard in Layers.':(measureUnit==='ft-in'?'Bare numbers are feet.':'Bare numbers use '+unitName()+'.')+' You can also type 5 ft 6 in, 20 cm or 150 mm.';
+}
 function openForm(title,html,save){
   resetPlacement();draw();
   $('sheet').querySelector('[type=submit]').textContent='Save';
@@ -924,7 +929,7 @@ function openForm(title,html,save){
   activeForm=save;
   if($('fields').querySelector('[data-length]')){
     const hint=document.createElement('p');hint.className='hint unit-hint';
-    hint.textContent=narrowWorkspace.matches&&['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'Enter values in '+unitName()+'. For mixed units, choose Full keyboard in Layers.':(measureUnit==='ft-in'?'Bare numbers are feet.':'Bare numbers use '+unitName()+'.')+' You can also type 5 ft 6 in, 20 cm or 150 mm.';
+    hint.textContent=unitHint();
     $('fields').append(hint);
   }
   $('fields').querySelectorAll('input').forEach(setKeypad);
@@ -956,7 +961,7 @@ function heightSummary(details){
 function wallForm(angle=0,original,display=original,drawn=false){
   const needHeight=!sketching&&!steps().length&&!roomHeight(roomDetails(actions));
   clearWallPreview();
-  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints (mm)',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal distance (mm)')+signedInput('offsetY','Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
+  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal distance (mm)')+signedInput('offsetY','Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
     const dir=$('dir').value;
     const xy=dir==='xy', curved=$('shape').selectedIndex!==0;
     const length=xy?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
@@ -1084,6 +1089,22 @@ function wallForm(angle=0,original,display=original,drawn=false){
       if(!byRadius && val('rise')>0 && val('rise')<=chord/2)result='Calculated radius '+Number(radiusFromRise(chord,val('rise')).toFixed(2))+' mm';
     }
     $('curveReadout').textContent=displayMeasures(result);
+  };
+  const row=document.createElement('div'),label=$('mm').closest('label');
+  row.className='wall-length-row';
+  const picker=$('measureUnit').cloneNode(true);
+  picker.id='wallUnit';picker.value=measureUnit;
+  const unitLabel=words('label','Units');
+  unitLabel.append(picker);
+  label.before(row);row.append(label,unitLabel);
+  picker.onchange=()=>{
+    const fields=$('fields');
+    if(!switchUnits(picker,fields.querySelectorAll('input[data-length]'),$('error')))return;
+    fields.querySelector('.unit-hint').textContent=unitHint();
+    for(const button of fields.querySelectorAll('[data-part],[data-reuse]')){
+      button.textContent=button.dataset.caption+measure(Number(button.dataset.part??button.dataset.reuse));
+    }
+    update();draw();
   };
   $('fields').oninput=update;update();
   directed($('offsetX'),'Right →','Left ←');directed($('offsetY'),'Down ↓','Up ↑');
@@ -1341,7 +1362,7 @@ function featureForm(kind,original){
       if(original)f.positionSource=original.positionSource;
       if(gap && original && f.wall===original.wall && f.run!==original.run)f.positionSource='measured offsets';
       if(original && f.wall!==original.wall)f.positionSource='placed on plan';
-      if(original?.mitres&&!original.fitWall&&!f.rotation)f.mitres=original.mitres;
+      if(original?.mitres&&!original.fitWall&&(!f.rotation||f.rotation===90))f.mitres=original.mitres;
       if(original?.fitWall && f.wall===original.wall && f.run===original.run && f.span===original.span && !f.rotation){
         f.fitWall=true;f.followFaces=true;
         Object.assign(f,fitBeamToWalls(walls,f));
@@ -2712,7 +2733,11 @@ function refreshPlacement(pointer=null){
       const trimmed=placement.trimmed;
       if(trimmed.mitres)f.mitres=trimmed.mitres;else delete f.mitres;
       for(const k of ['outlets','sprinklers'])if(trimmed[k])f[k]=trimmed[k];
-    }else if(original?.fitWall||rotation)delete f.mitres;
+    }else if(original?.fitWall||(rotation&&rotation!==90))delete f.mitres;
+  }
+  if(placement.turned){
+    delete f.tapeReading;
+    if(!full)delete f.clearanceMeasured;
   }
   if(full)f.clearanceMeasured=Boolean($('clear').value && (placement.clearanceEntered || (!placement.moved && original?.clearanceMeasured)));
   if(kind==='Duct')f.section=roundDuct?'round':'rect';
@@ -2967,6 +2992,10 @@ $('placeFields').oninput=e=>{
   placement.dirty=true;
   if(['pWidth','pSpan'].includes(e.target.id))placement.resizing=false;
   if(e.target.id==='mode'){
+    if($('mode').value==='full'&&lastValid?.kind==='Beam'&&lastValid.rotation===90){
+      $('mode').value='custom';
+      return turnPlacement(true);
+    }
     delete placement.trimmed;delete placement.station;
     if($('mode').value==='custom'&&lastValid){
       put($('pSpan'),lastValid.span);put($('pos'),Math.max(0,lastValid.run));put($('clear'),lastValid.gap);
@@ -3640,19 +3669,51 @@ function reviewLines(){
     ...(details.connections||[]).map(c=>'W'+(c.wall+1)+' shared with '+c.room+' · check opposite face separately'),
     ...matches.map(result=>result.text), ...checks.map(item=>'Review: '+item.text)];
 }
-function downloadFile(content,type,suffix){
-  const url=URL.createObjectURL(new Blob([content],{type}));
-  const link=document.createElement('a');
-  link.href=url;link.download=currentName().replace(/[^\p{L}\p{N} ._-]/gu,'_')+suffix;
-  link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+function roomFileName(suffix){
+  return currentName().replace(/[^\p{L}\p{N} ._-]/gu,'_')+suffix;
 }
-$('dxf').onclick=()=>{
+function downloadBlob(blob,name){
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;link.download=name;link.hidden=true;
+  // Keep the URL alive while the phone opens its download prompt.
+  (document.querySelector('dialog[open]')||document.body).append(link);
+  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+}
+function downloadFile(content,type,suffix){
+  downloadBlob(new Blob([content],{type}),roomFileName(suffix));
+}
+function measuredCad(){
   const scene=getScene();
   appendFronts(scene,roomDetails(actions).elevations);
   scene.review=reviewLines();
   scene.title=currentName();
-  downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',' - measured.dxf');
-};
+  return new File([exportDxf(scene).replaceAll('\n','\r\n')],roomFileName(' - measured.dxf'),{type:'application/dxf'});
+}
+function canShareCad(){
+  try{
+    return !!navigator.share&&!!navigator.canShare?.({files:[new File(['DXF'],'Room.dxf',{type:'application/dxf'})]});
+  }catch{return false;}
+}
+async function exportMeasuredCad(share=false){
+  if($('dxf').disabled)return;
+  const status=$('handoffSheet').open?$('cadStatus'):$('status');
+  let file;
+  try{
+    file=measuredCad();
+    if(share&&navigator.canShare?.({files:[file]})){
+      await navigator.share({files:[file]});
+      status.textContent='';
+      return;
+    }
+    downloadBlob(file,file.name);
+    status.textContent='Check Downloads for '+file.name;
+  }catch(err){
+    if(share&&err.name==='AbortError')return;
+    status.textContent=share&&file?'Sharing unavailable. Tap Download CAD.':'Could not export CAD. '+err.message;
+  }
+}
+$('dxf').onclick=()=>exportMeasuredCad();
 function cornerCheckForm(index){
   const walls=wallsFor(steps()),details=roomDetails(actions),checks=details.checks||[],before=checks[index];
   const points=[origin,...walls.map(w=>w.end)];
@@ -3922,6 +3983,8 @@ function showSurveyGuide(back){
   };
   filter.onchange=render;render();
   $('handoffDxf').disabled=$('dxf').disabled;
+  $('shareDxf').hidden=$('dxf').disabled||!canShareCad();
+  $('cadStatus').textContent=$('dxf').disabled?'Draw a wall to enable CAD export.':'';
   $('handoffPrint').disabled=!steps().length;
   $('fileMessage').textContent='';
   const dialog=$('handoffSheet');dialog.showModal();
@@ -3935,7 +3998,8 @@ $('handoff').onclick=()=>showSurveyGuide();
 $('finishDiagonal').onclick=()=>correctFromGuide({target:'check'});
 scheduleSurveyCheck();
 $('handoffClose').onclick=()=>$('handoffSheet').close();
-$('handoffDxf').onclick=()=>$('dxf').click();
+$('handoffDxf').onclick=()=>exportMeasuredCad();
+$('shareDxf').onclick=()=>exportMeasuredCad(true);
 $('handoffPrint').onclick=()=>{$('handoffSheet').close();window.print();};
 $('backup').onclick=()=>downloadFile(roomFile(currentName(),actions),'application/json','.field.json');
 $('restore').onclick=()=>$('roomFile').click();
@@ -4341,36 +4405,82 @@ $('copySize').onclick=()=>{
     pointOnly:f.pointOnly,approximate:f.approximate,ceilingRole:f.ceilingRole};
   tool=f.kind;draw();board.scrollIntoView({block:'center'});
 };
-$('rotateObject').onclick=()=>{
+function turnPlacement(fitAcross=false){
   if(!placement||!lastValid)return;
-  const f=lastValid,w=placement.w,next=f.rotation===90?0:90;
-  const [a,,b]=footprint(w,f),centre=projectPoint(w,{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-  const run=centre.run+(next?f.width:-f.span)/2;
-  const gap=centre.offset*f.side-(next?f.span:f.width)/2;
-  if(gap< -1e-6||run<(next?f.width:0)-1e-6||run+(next?0:f.span)>w.length+1e-6){
-    $('placeError').textContent='Move farther from the wall or corner to rotate here.';return;
-  }
-  $('orient').value=next?'across':'wall';
-  Object.assign(placement,{dirty:true,moved:true,reverse:false,startEntered:false,clearanceEntered:false});
-  delete placement.aligned;
-  put($('pos'),Math.max(0,run));put($('clear'),Math.max(0,gap));refreshPlacement();
-};
-$('measureUnit').onchange=()=>{
-  const before=unitName();
-  const inputs=placement?[...$('place').querySelectorAll('[data-length],#nearGap,#farGap,#pos')]:[];
-  const readings=inputs.map(input=>input.value.trim()?inputMm(input):null);
-  if(readings.some(n=>n!==null&&!Number.isFinite(n))){
-    $('measureUnit').value=measureUnit;
-    $('placeError').textContent='Finish the current measurement before switching units.';
+  const walls=wallsFor(steps());
+  let next;
+  try{
+    next=(fitAcross?fitBeamAxis:rotatePlacement)(walls,lastValid);
+  }catch(err){
+    // A measured length never changes silently. Let the user explicitly
+    // accept a new wall-to-wall length when a fixed beam is too long.
+    if(!fitAcross&&lastValid.kind==='Beam'&&!lastValid.fitWall){
+      const beam=lastValid;
+      let fitted;
+      try{fitted=fitBeamAxis(walls,beam,!beam.rotation);}catch{/* No verified bay on this axis. */}
+      if(fitted&&fitted.span<beam.span-1e-6){
+        const accept=choiceButton('Rotate & fit to '+measure(fitted.span),()=>{
+          if(lastValid===beam)applyTurn(walls,fitted);
+        });
+        accept.id='rotateFit';
+        $('guideLevel').replaceChildren(measure(beam.span)+' is too long here. ',accept);
+        return;
+      }
+    }
+    $('placeError').textContent=err.message;
+    $('guideLevel').textContent=err.message;
     return;
   }
-  measureUnit=$('measureUnit').value;
+  applyTurn(walls,next);
+}
+function applyTurn(walls,next){
+  const frame=straightFrame(walls,next);
+  Object.assign(placement,{w:walls[next.wall],anchor:frame.at(frame.L/2,frame.W/2),side:next.side,
+    dirty:true,moved:true,turned:true,reverse:false,sideLocked:false,resizing:false,startEntered:false,clearanceEntered:false});
+  delete placement.aligned;delete placement.station;
+  if(next.fitWall){
+    delete placement.trimmed;
+    placement.station=next.run+next.span/2;
+    $('mode').value='full';
+  }
+  $('orient').value=next.rotation?'across':'wall';
+  put($('pos'),next.run);put($('clear'),next.gap);
+  refreshPlacement();
+}
+$('rotateObject').onclick=()=>turnPlacement();
+// Read every value in the old unit first. Keep the exact mm values in put()'s
+// cache, including inactive curve/offset fields, without simulating user edits.
+function switchUnits(picker,fields,error){
+  const before=unitName();
+  const inputs=Array.from(fields);
+  const readings=inputs.map(input=>input.value.trim()?inputMm(input):null);
+  const invalid=readings.findIndex(n=>n!==null&&!Number.isFinite(n));
+  const warning='Finish the current measurement before switching units.';
+  if(invalid!==-1){
+    picker.value=measureUnit;
+    error.textContent=warning;
+    const input=inputs[invalid];
+    const details=input.closest('details');
+    if(details)details.open=true;
+    input.focus();
+    return false;
+  }
+  if(error.textContent===warning)error.textContent='';
+  measureUnit=picker.value;
+  $('measureUnit').value=measureUnit;
   try{localStorage.setItem('field-measure-unit',measureUnit);}catch{}
   inputs.forEach((input,i)=>{
     put(input,readings[i]);
     const text=input.closest('label')?.firstChild;
     if(text?.nodeType===Node.TEXT_NODE)text.textContent=text.textContent.replace('('+before+')','('+unitName()+')');
+    setKeypad(input);
+    validateLength(input);
   });
+  return true;
+}
+$('measureUnit').onchange=()=>{
+  const inputs=placement?$('place').querySelectorAll('[data-length],#nearGap,#farGap,#pos'):[];
+  if(!switchUnits($('measureUnit'),inputs,$('placeError')))return;
   if(placement)refreshPlacement();else draw();
 };
 $('firstWall').onclick=()=>wallForm();
@@ -5569,11 +5679,12 @@ function suggestValues(input,options,estimate,caption='Same'){
   for(const [mm,uncertain,source] of options){
     if(!Number.isFinite(mm)||mm<=0||used.has(mm))continue;
     used.add(mm);
-    const b=choiceButton(caption+' '+(uncertain?'≈ ':'')+measure(mm),()=>{
+    const prefix=(source?source+' · ':caption+' ')+(uncertain?'≈ ':'');
+    const b=choiceButton(prefix+measure(mm),()=>{
       if(uncertain&&estimate)estimate.checked=true;
       put(input,mm);input.dispatchEvent(new Event('input',{bubbles:true}));
     });
-    if(source)b.textContent=source+' · '+(uncertain?'≈ ':'')+measure(mm);
+    b.dataset.caption=prefix;
     b.dataset.reuse=mm;wrap.append(b);
     if(used.size===8)break;
   }
@@ -5634,7 +5745,7 @@ function tapeMath(input){
       if(approx)$('approximate').checked=true;
       el.dispatchEvent(new Event('input',{bubbles:true}));
     });
-    b.dataset.part=v;choices.append(b);
+    b.dataset.caption=src+' · ';b.dataset.part=v;choices.append(b);
   }
   pair.after(choices);
   let stored;
@@ -6236,6 +6347,7 @@ function showTapSizes(){
     }
     if($('mode')){
       const fit=choiceButton('Auto-fit',()=>{
+        if(lastValid?.rotation===90&&lastValid.kind==='Beam')return turnPlacement(true);
         $('mode').value='full';$('orient').value='wall';
         $('mode').dispatchEvent(new Event('input',{bubbles:true}));
       });
