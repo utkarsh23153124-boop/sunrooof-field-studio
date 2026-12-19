@@ -1,33 +1,45 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fdfcff"><link rel="icon" href="field-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="field-180.png"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <header class="topbar">
-  <div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 23 16 4l12 19h-5L16 12l-7 11zm1 4h22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>Sunrooof</div>
+  <div class="brand"><svg viewBox="130 870 1760 235" role="img" aria-label="Sunrooof"><image href="brand/wordmark.png" width="2000" height="2000"/></svg></div>
   <span class="product">Field Studio</span>
-  <div class="device-status"><span id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></div>
+  <div class="device-status"><span title="Field Studio · 2026.12.15" id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></div>
 </header>
 <main>
   <div class="heading">
     <div class="survey-name"><p class="section-label">Site survey</p>
-      <div class="room-title"><h1><select id="rooms" aria-label="Current room"></select></h1><button id="newRoom" aria-label="Add room" title="Add room">＋</button></div>
+      <div class="room-title"><h1 class="room-picker"><span id="roomNameDisplay" aria-hidden="true"></span><select id="rooms" aria-label="Current room"></select></h1><button id="newRoom" aria-label="Add room" title="Add room">＋</button></div>
       <p id="siteSummary"></p>
     </div>
-    <div class="room-actions"><button id="roomDetails">Site details</button><button id="handoff" class="primary">Room handoff <span aria-hidden="true">↗</span></button><button id="layout" hidden>Preview Sunrooof ↗</button></div>
+    <div class="room-controls">
+      <details class="survey-menu" id="surveyMenu"><summary aria-label="Room settings"><span>Room settings</span><svg class="phone-settings" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></summary><div class="survey-menu-panel">
+        <label class="scope-pick">Survey area <select id="surveyScope"><option value="room">Whole room</option><option value="passage">Open passage / area</option><option value="wall">Single wall</option><option value="fragment">Partial measurement</option></select></label><button id="zones">Ceiling levels</button><button id="connections">Shared walls</button><button id="roomDetails">Site details</button><button id="linkPre" hidden>Match approved layout</button><button id="layout" hidden>Sunrooof preview ↗</button>
+      </div></details>
+      <button id="handoff" class="primary">Finish<span class="survey-word"> survey</span> <span id="finishCount" hidden></span></button>
+    </div>
   </div>
   <div class="workspace">
     <aside class="tools" aria-label="Drawing tools"><h2>Drawing tools</h2>
       <div id="primaryTools">
-        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Measured outline</button><button id="separateFace">Separate wall face</button></div></div>
-        <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div></div>
+        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Custom shape</button><button id="frontView" hidden>Wall front view</button><button id="separateFace">Separate wall face</button></div></div>
+        <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div><button id="routeTool" type="button">Duct / pipe route</button></div>
       </div>
-      <button id="more">All site objects <span aria-hidden="true">↗</span></button>
+      <button id="more">All objects <span aria-hidden="true">＋</span></button>
     </aside>
-    <section class="plan"><div class="panelhead plan-head"><div class="plan-name"><h2>Measured plan</h2><p id="counts"></p></div>
-      <div class="plan-actions"><button id="closeRoom" hidden>Close room</button><button id="undo">Undo</button><button id="print">Print</button><button id="dxf">DXF</button><button id="focusPlan" aria-pressed="false" aria-label="Expand drawing workspace" title="Expand drawing workspace">⛶</button></div>
+    <section class="plan" aria-label="Measured plan"><div class="panelhead plan-head">
+      <div id="desktopDrawing" class="desktop-drawing"><div id="drawModes" role="group" aria-label="Drawing mode"><button type="button" data-mode="select" title="Select (V)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M4 2l11 8-5 1-2 5z"/></svg>Select</button><button type="button" data-mode="wall" title="Draw wall (W)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M3 14 14 3m-12 9v3h3m6-13h3v3"/></svg>Draw wall</button><button type="button" data-mode="pan" title="Pan (H)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M4 9V6a1 1 0 0 1 2 0v3-6a1 1 0 0 1 2 0v6-7a1 1 0 0 1 2 0v7-5a1 1 0 0 1 2 0v5-2a1 1 0 0 1 2 0v5q-1 4-5 4H8q-2 0-3-2l-3-4q0-2 2-1l2 2"/></svg>Pan</button></div><button id="editWall" type="button" hidden>Edit wall</button></div><div class="plan-view-controls"><label class="scope-pick">Units <select id="measureUnit"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option><option value="ft-in">ft + in</option></select></label><div id="viewTools" class="view-tools" hidden><details class="layer-menu" id="layerMenu"><summary id="layerLabel">Layers · all</summary><div class="layer-panel"><fieldset id="layerFilter"><legend>Visible on plan</legend><label><input type="checkbox" value="Walls" checked> Walls and openings</label><label><input type="checkbox" value="Beams" checked> Beams and columns</label><label><input type="checkbox" value="AC" checked> AC and grilles</label><label><input type="checkbox" value="Pipes" checked> Pipes</label><label><input type="checkbox" value="Other" checked> Other objects</label></fieldset><label class="size-toggle phone-keyboard"><input type="checkbox" id="fullKeyboard"> Full keyboard for mixed units</label><label class="size-toggle"><input type="checkbox" id="smartSnap" checked> Snap to edges &amp; centres</label><label class="size-toggle"><input type="checkbox" id="showSizes"> Show object sizes</label><label class="size-toggle"><input type="checkbox" id="showGaps" checked> Show clear distances</label><label class="size-toggle"><input type="checkbox" id="allLabels"> All labels</label></div></details></div></div><div class="plan-actions"><button id="closeRoom" hidden>Close room</button><button id="undo" aria-label="Undo" title="Undo (Ctrl or ⌘ Z)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3-4 4 4 4M4 7h7a5 5 0 0 1 0 10H9"/></svg></button><button id="redo" aria-label="Redo" title="Redo (Ctrl or ⌘ Shift Z)" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 3 4 4-4 4m3-4H9a5 5 0 0 0 0 10h2"/></svg></button><button id="print">Print</button><button id="dxf">DXF</button><button id="canvasFinish" aria-pressed="false" aria-label="Blueprint canvas" title="Switch to blueprint canvas"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button><button id="focusPlan" aria-pressed="false" aria-label="Expand drawing workspace" title="Expand drawing workspace">⛶</button></div>
+    </div>
+    <div id="sketchBar">
+      <button type="button" id="sketchMode" aria-pressed="false">Sketch first</button>
+      <select id="sketchDirection" aria-label="Wall direction while sketching" hidden><option value="auto">Auto</option><option value="straight">Straight</option><option value="tilt">Tilted</option></select>
+      <div id="drawingKey" hidden></div>
+      <span id="sketchTip" aria-live="polite"></span>
+      <button id="markSpot" type="button" hidden>+ Mark</button>
     </div>
     <div class="canvas">
-      <svg id="board" aria-label="Room drawing pad" viewBox="-1500 -1500 3000 3000"></svg>
+      <div class="drawing-surface" data-finish="paper"><svg id="board" tabindex="0" aria-label="Room drawing pad" aria-describedby="planGestures" viewBox="-1500 -1500 3000 3000"></svg>
       <div id="startHint">
         <svg class="plan-icon" aria-hidden="true" viewBox="0 0 96 72" fill="none">
           <path d="M17 57V21h35V11h26v46H17Z" fill="#f0e9d9" stroke="#5b6660" stroke-width="2"/>
@@ -35,19 +47,117 @@
           <path d="M17 65h61m-61-4v8m61-8v8M8 21v36m-4-36h8m-8 36h8" stroke="#a56937"/>
         </svg>
         <h3>Draw your room</h3><p>Start with a rectangle or swipe to draw the first wall.</p>
-        <button id="box" class="primary">Rectangular room</button>
+        <button id="box" class="primary">Rectangular room</button><button id="firstWall" class="primary" hidden>Add first wall</button>
       </div>
-      <span class="scale">Plan <span> / </span> mm</span><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div>
+      <output id="snapHint" hidden></output><div class="scale" aria-label="Drawing scale"><span id="scaleRule"></span><b id="planUnit"></b></div><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><output id="zoomValue" aria-label="Plan zoom">100%</output><button id="fit" title="Fit drawing (0)">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div></div>
+      <nav id="quickTools" aria-label="Selected object tools" hidden>
+        <button id="cutRun" type="button" hidden>Cut / split</button>
+        <button id="addHead" type="button" hidden>+ Sprinkler</button>
+        <button id="addOutlet" type="button" hidden>+ Outlet</button>
+        <button data-do="editShape" type="button">Edit</button>
+        <button data-do="rotateObject" type="button">Rotate</button>
+        <button id="dragSize" type="button" aria-pressed="false">Resize</button>
+        <button data-do="copySize" type="button">Duplicate</button>
+        <button id="quickDelete" type="button">Delete</button>
+      </nav>
+      <aside id="dragLens" hidden aria-hidden="true"><svg><use/></svg></aside>
+      <section id="inkDock" hidden aria-label="Draw service on plan">
+        <div class="ink-head"><strong id="inkName"></strong><button id="inkUndo" aria-label="Undo last">Undo<span class="survey-word"> last</span></button><button id="inkCancel">Cancel</button><button class="primary" id="inkDone">Done</button></div>
+        <div id="inkGaps"></div>
+        <div id="inkLegs" aria-label="Edit distances"></div>
+        <form id="inkEntry" hidden>
+          <label><span id="inkLabel"></span><input id="inkNumber" type="text" autocomplete="off" data-length data-min-mm="0.01"></label>
+          <button id="inkApply" class="primary">Add</button><button type="button" id="inkBack" aria-label="Cancel distance">×</button>
+          <div class="ink-choices"><button type="button" id="inkSame"></button><button type="button" id="inkWall">To wall</button></div>
+        </form>
+        <p id="inkHint" role="status"></p>
+        <details id="inkStart" hidden><summary></summary><div class="pair"></div></details>
+      </section>
+      <section id="liveGaps" hidden aria-label="Distances to wall faces">
+        <section id="headDock" hidden aria-label="Sprinkler placement">
+          <div class="head-row"><strong id="headName"></strong><button id="headCancel" type="button">Cancel</button><button id="headSave" type="button" class="primary">Save</button></div>
+          <div id="headEnds" class="head-row"><button type="button" id="headStart"></button><button type="button" id="headEnd"></button></div>
+          <div id="headWalls"></div>
+          <div class="head-row"><button type="button" id="headDetails">Type &amp; height</button><button type="button" id="headFlip">Flip</button><button type="button" id="headRepeat">Repeat</button><button type="button" id="headRemove">Delete</button></div>
+          <div id="headSummary"></div>
+          <label class="inline-check"><input type="checkbox" id="headConfirmed"> Position checked on site</label>
+          <p id="headWarning" role="alert"></p>
+        </section>
+        <section id="outletDock" hidden aria-label="AC outlet placement">
+          <div class="outlet-row"><strong id="outletName"></strong><button id="cancelOutlet" type="button">Cancel</button><button id="saveOutlet" type="button" class="primary">Save</button></div>
+          <div class="outlet-row outlet-distances"><button id="outletStart" type="button"></button><button id="outletEnd" type="button"></button></div>
+          <div class="outlet-row outlet-tools"><button id="outletSize" type="button">Size &amp; type</button><button id="outletFace" type="button">Flip side</button><button id="outletCentre" type="button">Centre</button><button id="copyOutlet" type="button">Copy</button><button id="removeOutlet" type="button">Delete</button></div>
+          <div id="outletWalls" aria-label="Live wall gaps"><span>Walls</span><span></span><span></span><span></span><span></span></div>
+          <div id="outletInfo"></div>
+          <label class="inline-check"><input type="checkbox" id="outletCheck"> Position checked on site</label>
+          <p id="outletWarning" role="alert"></p>
+        </section>
+        <div class="commit-tools"><button id="saveOnPlan" class="primary" type="button" hidden>Save object</button><button id="cancelOnPlan" type="button" hidden>Cancel</button></div><label id="beamAxisLabel" hidden>Direction <select id="beamAxis"><option value="x">Left to right</option><option value="y">Top to bottom</option></select></label><div id="sideTools" hidden>
+        <span id="sideHint"></span><button type="button" id="rotateObject" hidden>Rotate 90°</button><button id="flipSide" type="button">Flip side</button><button id="flipRun" type="button">Reverse run</button>
+        </div><strong id="guideObject"></strong><div id="guideValues"></div><div id="tapSizes" hidden></div><p id="guideLevel"></p>
+        <div id="objectActions"><button type="button" id="fitBeam" hidden>Fit between walls</button><button id="stairSteps" type="button" hidden>Stair details</button><button type="button" id="connectRoute" hidden>Continue as route</button><button id="copySize" type="button" hidden>Copy size &amp; height</button><button id="repeatHere" type="button" hidden>Repeat</button><button type="button" id="anotherBeam" hidden>Place another beam</button><button type="button" id="tapeTool">Measure edge to wall</button><button type="button" id="heightTool">Measure height</button><button type="button" id="editShape" hidden>Edit shape</button><button type="button" id="nextSection" hidden>Continue / branch</button></div>
+        <button type="button" id="splitColumn" hidden>Split at column…</button>
+      </section>
     </div>
-<section id="liveGaps" hidden aria-label="Calculated distances to room boundary"><div id="guideValues"></div><p id="guideLevel"></p></section>
-<form hidden id="place"><div id="placeTitle"></div><div id="placeFields"></div><p id="placeError" role="alert"></p><div class="bar"><button type="button" id="stopPlace">Cancel</button><button class="primary" type="submit">Done</button></div></form><p id="status" role="status"></p><button hidden id="cancelPick">Cancel selection</button></section></div>
-<div class="registers"><details id="wallList"><summary>Wall measurements</summary><div id="wallRows"></div><button id="checkCorners">Check distance between corners</button><div id="checkRows"></div></details><details id="register"><summary>Object measurements</summary><div class="panelhead"><h2>Site objects</h2><span>Measurements in mm</span></div><div id="items"></div><button id="repeatObject" hidden>Repeat measured object</button></details>
-</div><p id="printReview"></p><section id="options"></section></main>
+
+<form hidden id="place"><div id="placeTitle"></div><output id="placeReadings" aria-live="off"></output><details id="placementDetails" open><summary>Size, height &amp; position</summary><div id="placeFields"></div></details><p id="placeError" role="alert"></p><div class="bar"><button type="button" id="stopPlace">Cancel</button><button class="primary" type="submit">Done</button></div></form><div class="plan-foot"><p id="counts"></p><p id="modeHint"></p></div><p id="planGestures">Pinch to zoom · Two fingers to pan · Press 0 to fit</p><p id="status" role="status"></p><button hidden id="cancelPick">Cancel selection</button></section></div>
+<div class="registers"><details id="wallList"><summary>Wall measurements</summary><div id="wallRows"></div><button id="checkCorners">Check distance between corners</button><div id="checkRows"></div></details><details id="register"><summary>Object measurements</summary><div class="panelhead"><h2>Site objects</h2><span id="registerUnit">Measurements in mm</span></div><div id="items"></div><button id="repeatObject" hidden>Repeat measured object</button></details>
+</div><section id="frontPrint"></section><p id="printReview"></p><section id="options"></section></main>
+<dialog id="preSheet"><form id="preForm">
+<h2>Match approved layout</h2><p>Choose the same area and a wall facing the same way as the top edge of the pre-layout. Face along the wall with the room on your right. Measure from the corner behind you.</p>
+<label>Approved handoff<input type="file" accept=".json,application/json" id="preFile"></label>
+<p id="preMessage" role="status"></p>
+<label>Approved room or area<select required id="preRoom"></select></label>
+<label>Matching top wall<select required id="preWall"></select></label>
+<p>Measure to the top-left corner of the approved area. Use zero if both corners coincide. Enter a unit or use the current survey unit.</p>
+<div class="pair"><label>Along wall<input id="preAlong" required></label><label>Into room<input id="preInset" required></label></div>
+<div class="bar"><button type="button" id="closePre">Cancel</button><button type="button" id="unlinkPre">Unlink</button><button class="primary">Match &amp; check</button></div>
+</form></dialog>
+<dialog id="pendingEdit" aria-labelledby="pendingTitle">
+<h2 id="pendingTitle">Save this measurement?</h2>
+<p id="pendingText"></p>
+<div class="bar"><button id="pendingStay" autofocus>Keep editing</button><button id="pendingDiscard">Discard</button><button class="primary" id="pendingSave">Save</button></div>
+</dialog>
+<dialog id="heightSheet"><form id="heightForm"><h2>Object height</h2><p hidden class="guide-warning" id="heightIssue"></p><div id="heightFields"></div><p role="alert" id="heightError"></p><div class="bar"><button type="button" id="heightCancel">Cancel</button><button class="primary">Apply height</button></div></form></dialog>
+<dialog id="gapSheet" aria-labelledby="gapTitle"><form id="gapForm">
+<h2 id="gapTitle"></h2><p id="gapReference" class="hint"></p>
+<button hidden type="button" id="gapObject"></button><label>Measured gap<input id="gapMm" placeholder="e.g. 20 cm or 6 in" required></label>
+<button id="flushGap" type="button">Touch wall · zero gap</button><p id="gapError" role="alert"></p><div class="bar"><button type="button" id="cancelGap">Cancel</button><button class="primary" type="submit">Apply gap</button></div>
+</form></dialog>
+<dialog id="trimSheet" aria-labelledby="trimTitle">
+  <form id="trimForm">
+    <h2 id="trimTitle">Cut or split</h2>
+    <p id="trimSummary" class="hint"></p>
+    <label>Cut at<select id="trimTarget"></select></label>
+    <div id="trimManual">
+      <label><span id="trimFrom"></span><input id="trimValue" autocomplete="off" data-length data-min-mm="0"></label>
+      <button type="button" id="trimPoint">Pick point on plan</button>
+    </div>
+    <p id="trimNote" class="hint"></p><p role="alert" id="trimError"></p>
+    <div id="trimChoices"></div><button type="button" id="trimCancel">Cancel</button>
+  </form>
+</dialog>
+<dialog id="cutSheet" aria-labelledby="cutTitle"><form method="dialog">
+<h2 id="cutTitle">Split at column</h2><label>Crossing<select id="cutTarget"></select></label>
+<p class="hint">The cut removes the full run width between the two column faces. The column stays in place.</p>
+<div id="cutChoices"></div><button value="cancel">Cancel</button></form></dialog>
 <dialog id="handoffSheet" aria-labelledby="handoffTitle">
-<div class="panelhead"><h2 id="handoffTitle">Room handoff</h2><button id="handoffClose" autofocus>Close</button></div>
-<p id="handoffInfo"></p><ul id="reviewItems"></ul>
+<div class="panelhead"><h2 id="handoffTitle">Finish survey</h2><button id="handoffClose" autofocus>Close</button></div>
+<div class="guide-summary" role="status"><strong id="finishStatus"></strong><p id="handoffInfo"></p></div>
+<div class="finish-actions"><button id="inventory">Confirm site inventory</button><button id="finishDiagonal">Check diagonal</button></div>
+<div class="guide-filter" hidden id="guideFilter"><label>Show<select id="guideSubset" aria-label="Filter checks"></select></label></div>
+<div id="reviewItems"></div>
+<h3 class="finish-files" id="fileTitle">Room files</h3>
 <div class="handoff-tools"><button id="backup" class="primary">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="handoffDxf">Download DXF</button><button id="restore">Open room file as a copy</button></div>
 <input hidden type="file" id="roomFile" accept=".json,application/json"><p id="fileMessage" role="status"></p></dialog>
 <dialog id="library" aria-labelledby="libraryTitle"><div class="panelhead"><h2 id="libraryTitle">All site objects</h2><button id="libraryClose">Close</button></div><input id="search" aria-label="Search site objects" placeholder="Search objects"><div id="catalog"></div></dialog>
+<dialog id="outletSheet" aria-labelledby="outletTitle">
+  <form id="outletForm">
+    <h2 id="outletTitle"></h2>
+    <div id="outletFields"></div>
+    <p id="outletError" role="alert"></p>
+    <div class="bar"><button type="button" id="dismissOutlet">Cancel</button><button class="primary" id="applyOutlet">Apply</button></div>
+  </form>
+</dialog>
 <dialog id="sheet" aria-labelledby="title"><form id="form"><h2 id="title"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="bar"><button type="button" id="remove" hidden>Remove</button><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
 <script type="module" src="app.js"></script></body></html>

@@ -4,24 +4,65 @@ Draw a measured room on site and export its editable geometry to DXF. The standa
 
 ## Run locally
 
-From this directory, run the following command and open [Field Studio](http://127.0.0.1:5081/).
+From this directory, run the following command and open [Field Studio](http://localhost:5098/field/).
 
 ```sh
-python3 -m http.server 5081 --bind 127.0.0.1
+python3 serve.py --port 5098
 ```
 
-Draw each wall in the intended direction and enter its measured length. Snap the last wall to the first point to calculate the closing length. For a door, enter the width, tap its wall, then set the distance from either end. Use the object palette for columns, beams, ducts, pipes and ceiling features. Enter measured depths and drops where applicable. Use **DXF** to download the plan or **Print** for a paper copy.
+Draw each wall in the intended direction and enter its measured length. Snap the last wall to the first point to calculate the closing length. For a door, enter the width, tap its wall, then set the distance from either end. Use the object palette for columns, beams, ducts, pipes and ceiling features. For overhead objects enter one reading to the bottom, from either the slab or the floor. Body thickness is a separate optional reading. Shaft, stair and pool depth checks still apply. Use **DXF** to download the plan or **Print** for a paper copy.
 
 Local storage is specific to the browser and site address. Export your drawing before clearing browser data.
 
+Tap a wall line or its measurement in **Draw wall** or **Select** to correct it. Enter the new length and press Enter or choose **Update wall**. For walls measured by offsets, correct the two distances instead.
+
 A length edit on a room created with **Rectangular room** also updates the opposite side. Individually measured walls retain their own lengths. Boundary checks include lines and circular arcs. Regular openings and wall-mounted objects use straight reference walls.
+
+## Using a phone
+
+On the local Wi-Fi, serve the measurement app with `python3 serve.py --bind <Mac-Wi-Fi-IP> --port 5098` and open `http://<Mac-Wi-Fi-IP>:5098/field/` on the phone. Keep the Mac running during this trial. Each browser and address has its own saved rooms. Use the editable room file in Room handoff to move a survey between devices.
+
+For home-screen installation and offline reopening on phones, serve the standalone app files from one stable HTTPS address. Keep the manifest, icons, service worker and JavaScript beside the index page. Open the app while online and wait for **Offline ready**. On iPhone use the browser’s Add to Home Screen action, then open the installed app once while connected. On Android use the browser’s install action when offered.
+
+While placing a standard footprint, tap a wall-gap number to type its measured distance. A full-wall run moves across its reference wall. A door slides along its host wall. Two-end runs and measured outlines use their endpoint and corner editors. On a phone, use **Size, height & position** below the plan to adjust other measurements, then tap **Done**.
+
+### Edit, fit and cut
+
+Tap an object in either drawing mode to edit its measurements. Tap a blank area to clear an unchanged selection. Save or cancel any changes before switching objects.
+
+- Use **Full wall** to follow the room as you drag a straight beam, pipe or duct. Where a straight end wall slopes, the preview shows the centre length and both edge lengths. Use two measured ends if the width straddles a step or curved boundary.
+- Type a length or drag an end handle to lock the length. Tap **Auto-fit** to follow the walls again. Check widths and beam drop against the site.
+- On a straight run choose **Cut / split**. Enter a distance from the indicated end, pick a point on the plan or select a crossing object. Keep both pieces or just one side. A picked point is approximate until measured. Move an attached outlet, sprinkler or branch before cutting through it.
+- Room files with fitted end profiles require a version 10 reader. Older room files still open.
+
+## Field team pilot
+
+**Sketch first** lets you start at any corner. Swipe once for each connected wall. Use Auto, Straight or Tilted. If the opposite wall should line up, swipe back to the first corner’s line. Tap **Close room** to calculate the last side. Tap a length to replace a rough value. Check that the assumed alignments match the site.
+
+After one straight wall, choose an object and drag across its footprint. Swipe along a wall for an opening. For a pipe or duct, enter its width or diameter and tap the turns. **Done** saves the route. Use the shared height option only when every listed section is at the same level. A sketched footprint can follow a resized wall until you edit or measure the object.
+
+For unknown details, tap **+ Mark**, place numbered pins and tap **Done** to leave the tool. Pins have no assumed size. Use **Finish → Site marks** or tap a pin to review it. A real obstacle needs a measured object before you clear its pin. Keep unfinished surveys as editable drafts. Files with marks or sketches need a version 7 compatible reader.
+
+On phones, pinch with two fingers to zoom and move the plan. Tap a wall length to edit it. Metric inputs open the decimal keypad. For mixed units, enable **Layers → Full keyboard** or select **ft + in**. Tap **Fit** to reset the view.
+
+When placing or moving an object, watch for alignment guides. Hold **Alt** while placing or turn off **Snap to edges & centres** under **Layers** to bypass suggestions. A snap is a sketch position until checked with a tape. Tap the gap you measured and enter it. **Copy size & height** starts a new placement with the same dimensions and levels. Confirm that these readings apply in the new position. **Rotate 90°** turns a rectangular object about its centre when there is space. Select **Edit details** to change or remove a saved object.
+
+1. Under **Room settings** select the survey area. Mark an unfinished section as **Partial measurement**. For a single straight wall, use **Draw front view**. Choose the raw or finished floor, measure from the marked wall start and add boxes or pipe endpoints. Record any missing measurements in the pending field.
+2. While placing an object, check the four gaps and the wall number beside each one. On a sloping boundary, a gap on the centreline can differ from the nearest corner clearance. Check the closest edge separately. Use **Flip side** or **Reverse run** if the arrows point the wrong way. Confirm actual tape distances before saving.
+3. For **AC pipe**, enter size and height once and choose **Draw on plan**. For other pipes, AC ducts, channels or cable trays choose **Draw with bends**. Tap the start and each new direction, or drag a stroke. Measure straight to the near edge of the next run, between facing edges, then from the last edge to the end. Use the straight sides as references, extended past the curves. A turn adds an estimated 90° bend. Use **Same** to repeat a gap, or drag to an aligned wall to attach the end. Tap a distance to correct it. Verify **Check start** before handoff. **Done** saves the whole route in one undo step.
+
+   **Duct / pipe route** also supports entering a whole run by numbers. **More route options → Use centre measurements** accepts older centre readings. Switch off auto bends for measured straight sections and inside radii. **To wall** keeps the end attached through edits. Type a length to detach it. For a straight duct or pipe, choose **Continue as route** to add connected lengths, turns, branches or width changes. **Repeat** copies eligible objects at measured gaps. **Stair details** supports equal treads. Use **Room settings → Ceiling levels** to record different measured areas with the same floor reference.
+4. Use **Room settings → Shared walls** when both rooms share a straight wall of the same length. The adjoining room starts with mirrored openings. Changes to the rooms are independent. Check both rooms after edits and save both editable files.
+5. Run **Finish survey → Confirm site inventory** against the room in person, including categories with zero objects. Edits can invalidate the check. Resolve outstanding items before using a drawing for decisions. Save an editable room backup and a DXF. Reopen the backup to check it. A draft can still be exported for review.
+
+See [pilot release checks](PILOT.md) for packaging, device tests and rollback.
 
 ## Field measurements
 
-- Swipe in the general wall direction and enter the measured length. The default direction snaps to horizontal or vertical. For a tilted edge choose a measured angle or enter signed horizontal and vertical offsets.
+- Swipe in the general wall direction and enter the measured length. The default direction snaps to horizontal or vertical. For a tilted edge choose a measured angle or choose left or right and up or down, then enter both distances as positive readings.
 - For a rectangular room with rounded corners, enter the overall inside dimensions and open **Rounded corners**. Each quarter-round takes its own inside radius. Where two straight faces meet at 90°, their tangent setback from the imaginary sharp corner equals the radius.
 - For a circular wall up to a semicircle, measure the straight chord between the two ends and the perpendicular gap from its midpoint to the curved face. Alternatively enter a known inside radius, chord and side. The app calculates the complementary measurement.
-- Use **Measured outline** for turning ducts, stepped beams and irregular ceiling areas. Enter perimeter corners in order as along/across offsets from one reference edge. Each outline has straight segments and one set of vertical readings. For a change of level, capture a separate portion. The object register includes the calculated shortest plan gap to the closest curved wall.
+- Use **Custom shape** for turning ducts, stepped beams and irregular ceiling areas. Tap the first corner, then enter each straight side’s direction on the plan and its measured length. The app shows the closing distance. A tapped position is provisional. Use **Distances from a wall** for surveyed corner positions and curved sides. Each outline has one set of vertical readings. For a change of level, capture a separate portion. The object register includes the calculated shortest plan gap to the closest curved wall.
 - For repeated parallel girders or columns, select **Object measurements → Repeat measured object** and enter the measured clear gaps in order. Copies keep their own measurements and can be edited individually.
 - **Wall measurements → Check distance between corners** compares an independent tape reading with the drawing. A beam can also carry a measured floor-to-underside height alongside its drop from the slab. Differences stay visible. The readings remain editable in the room file.
 
@@ -34,15 +75,23 @@ node --test test/*.mjs
 
 ## Optional planner integration
 
-The public app includes field capture and CAD export. A private installation with the existing Sunrooof planner can also enable rectangular-room placement previews. Set `data-planner-root="/planner/"` on the HTML root element to the same-origin directory containing the planner's `src/engine.js`, `src/quote.js`, `data/catalog.json` and `data/rules.json`. Include the trailing slash.
+The public app includes field capture and CAD export. A private installation with the existing Sunrooof planner can also preview closed rooms including sloping walls, steps and circular corners. Set `data-planner-root="/planner/"` on the HTML root element to the same-origin directory containing the planner's `src/engine.js`, `src/quote.js`, `data/catalog.json` and `data/rules.json`. Include the trailing slash. The local server below also serves the shared pre-layout validator and its dependencies.
 
 ## On site and at handoff
 
 Open the standalone app over HTTPS or localhost while connected. Wait for **Offline ready** before leaving coverage. The room editor then opens again on the same browser and address offline. The optional private planner needs its own connection.
 
-Use **Site details** for the site name and measured floor-to-slab height. **Room handoff** lists missing heights, open boundaries and object positions needing confirmation. Tap an item to return to the measurement. Pending items also appear on the DXF and printout. A calculated closing wall is labelled in the drawing.
+Record a positive height for **each room**. Choose what you measured from the floor to (slab, false ceiling or tin shed). Enter this when adding a room or starting the first wall or rectangle. For an older draft, update **Room settings → Site details** before final handoff. A measured floor-to-slab height is needed to calculate an AC drop from the slab. Use the local slab level where it changes. **Finish survey** lists missing heights, open boundaries and object positions needing confirmation. The badge counts individual pending fields. Tap a row to correct that reading. Saving or cancelling returns you to the updated list. On long lists, filter by category, missing readings, positions, estimates or blocking checks. Use **Check diagonal** for an optional independent site reading. Once recorded, a mismatch needs correction. After resolving the checks, select **Confirm site inventory** and check the room in person, including groups showing zero objects. A later measurement change requires a new confirmation. Pending items also appear on the DXF and printout. A calculated closing wall is labelled in the drawing.
 
-For a designer using ZWCAD, download the **DXF**. For a colleague who will continue the survey in Field Studio, use **Save editable room file**. On their device, **Room handoff → Open room file as a copy** restores that room, with its measurements and site details, under a separate local record. Save one file per room. Browser storage and offline cache are device-specific.
+For a designer using ZWCAD, download the **DXF**. For a colleague who will continue the survey in Field Studio, use **Save editable room file**. On their device, **Finish survey → Open room file as a copy** restores that room, with its measurements and site details, under a separate local record. Save one file per room. Browser storage and offline cache are device-specific.
+
+### Working with the CAD export
+
+Open the **DXF** in model space at **1:1 in millimetres**. Use Zoom Extents to see the plan and the measurement register. When inserting the drawing in another file, match the destination units and avoid non-uniform scaling. Changing the app's display units or zoom leaves CAD geometry unchanged.
+
+- The measured face defines the wall. No wall thickness is assumed. Native dimensions reference wall endpoints and opening jambs. **CH** means the straight chord between the ends of a curve. The register also gives the rise and radius. Dimension labels round to 0.001 mm for display.
+- Find a plan ID such as **B1** in the register for its dimensions, level and gaps. The register and beam drop labels capture the survey at export time. Export again after corrections in the app. **DRAFT** and **~** flag outstanding checks and approximate readings.
+- Keep the named object layers for editing. For geometry alone, freeze the annotation layers `Field_Dimensions`, `Field_Keys`, `Field_Leaders`, `Field_Symbols`, `Field_Shading`, `Field_Ruling`, `Field_Headings` and `Field_FieldNotes`. A crosshair indicates a point location. Its symbol size is for readability. **Post DXF** puts the proposed panels on `Field_Sunrooof`.
 
 ### On-site capture standard
 
@@ -58,3 +107,23 @@ To preview catalogue products inside the local field app, run the following with
 ```sh
 python3 serve.py --planner /path/to/Sunrooof-planner --port 5098
 ```
+
+
+### Review and matching an approved design
+
+- Open **Handoff** before leaving the site. Fix **Check now** items first. Warnings stay with drafts in print and CAD. Crossed boundaries can be opened for repair. A genuine column or service that crosses a wall can be documented with **Continues through wall**. Changing its shape or the boundary invalidates that exception. Its measurement remains subject to review.
+- Directional wall distances are measured through the middle. The nearest wall reading checks the full footprint. A negative guide indicates an overrun. For an editable gap, use **Touch wall** to bring it to zero when the geometry allows.
+- For a false ceiling, select **Height reference** or **Keep Sunrooof out**. Unclassified full-room ceilings are provisional height references. Confirm measured curves in **Site details**. Verify the independent floor-to-beam height against the slab minus the drop.
+- A pending object is recoverable on the same browser and address while the saved room revision matches. Use **Save editable room file** before moving devices. Separate dialogs and unfinished wall strokes do not have automatic recovery.
+- In the private local pre-planner, choose **Send to post studio**, record an existing approval and select **Download for Field Studio**. Open the measured room under the private planner-enabled server, then **Room settings → Match approved layout**. Pick the matching room, wall and two measured offsets to the area corner. When the room is on your right, measure along the wall from the corner behind you. The measured room file now includes the linked approval information. Only share it with its intended recipients.
+- **Sunrooof preview** checks the source product group in the measured room and can suggest moving the group without resizing it. A proposed shift requires fresh approval. Unlink to see fresh catalogue alternatives. The irregular-room search checks a limited set of positions. An unsuccessful search leaves manual review open.
+- **Print / PDF**, **Post DXF** and **Save post draft** export the selected draft. To continue editing, save the editable room separately. The price is a catalogue subtotal before tax, where available. These outputs require site and designer verification, including clearance for mounting and services. DXF dimensions are text labels.
+
+Run all standalone tests with `node --test test/*.mjs`.
+
+### Fewer readings to retype
+
+- Use **Use two measurements** for a wall or a beam gap. Add two spans or subtract a recess. Previous wall parts are available by tap. Confirm that the tape starts from the same face. **Align with first corner** keeps a different entered site length as a blocking check. Correct it under **Finish survey**.
+- On a local slab reading, tap **Save as Area 1**. Pick that area on other objects that share the same floor and slab. Use **Room settings → Ceiling levels** to correct the linked height together. An individual override separates that object. Independent underside checks remain unchanged.
+- Tap a previous size, drop, diameter or radius only after confirming the match. The ≈ symbol indicates an estimate. Tapping a gap offers the nearest eligible straight face on the guide. Check its object number. **Touch** sets zero gap. An object reference sets the position once. Check again if the reference moves.
+- Start a route near an open endpoint and tap **Continue** to link the next section. **To object** fits a straight section once to the nearest eligible flat face spanning its width. **To wall** keeps the last run linked. Both expect an axis-aligned square end. Check crossings and different service heights separately.

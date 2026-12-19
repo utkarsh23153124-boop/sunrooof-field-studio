@@ -1,5 +1,5 @@
 // Legacy surveys stored an action array. Newer surveys store actions plus undo snapshots.
-import {checkDistance,wallsFor, addFeature} from './model.js';
+import {syncRoomLevel,slabAreas,roomHeight,rebuildRoutes,checkDistance,wallsFor, addFeature} from './model.js';
 
 function validateActions(actions) {
   if (!Array.isArray(actions) || actions.some(a => !a || !['wall', 'feature', 'survey'].includes(a.type))) {
@@ -9,19 +9,48 @@ function validateActions(actions) {
   if(details.length>1 || details.some(d=>typeof d.site!=='string'|| d.site.length>100 ||
       /[\x00-\x1f]/.test(d.site) || (d.slab!=null && !(Number.isFinite(d.slab)&&d.slab>0))))
     throw Error('Invalid site name or floor-to-slab height.');
+  const survey=details[0];
+  validateDetails(survey);
+  if(survey?.approved!=null){
+    const {wall,along,inset,file}=survey.approved;
+    if(!Number.isInteger(wall)||wall<0||![along,inset].every(n=>Number.isFinite(n)&&n>=0)
+      ||file?.format!=='sunrooof-pre-post-v1'||file.units!=='mm'||!Array.isArray(file.rooms)||file.rooms.length!==1
+      ||typeof file.rooms[0]?.name!=='string'||!file.approval?.reference||typeof file.approval.reference!=='string'
+      ||typeof file.approval.recordedBy!=='string'||JSON.stringify(survey.approved).length>500000)
+      throw Error('Check the approved layout and its reference wall.');
+  }
+  if(survey?.surveyNotes!=null){
+    if(typeof survey.surveyNotes!=='string'||survey.surveyNotes.length>2000)throw Error('Invalid legacy notes.');
+    const old=survey.surveyNotes.trim();
+    if(old && typeof (survey.notes??'')==='string' && !survey.notes?.includes(old))
+      survey.notes=[survey.notes,old].filter(Boolean).join('\n');
+    delete survey.surveyNotes;
+  }
+  if(details[0]?.notes!=null&&(typeof details[0].notes!=='string'||details[0].notes.length>4096))throw Error('Invalid site notes.');
   for(const a of actions){
     if(a.type==='feature' && (!Number.isInteger(a.wall) || (a.name!=null &&
        (typeof a.name!=='string'||a.name.length>48||/[\x00-\x1f]/.test(a.name))))) throw Error('Invalid site object.');
+    if(a.type==='wall'&&a.siteLength!=null&&(!Number.isFinite(a.siteLength)||a.siteLength<=0))throw Error('Invalid site length.');
+    if(a.type==='wall'&&a.parts!=null&&(!Array.isArray(a.parts)||a.parts.length!==2||
+      !a.parts.every(v=>Number.isFinite(v)&&v>0)||![1,-1].includes(a.operator)||
+      Math.abs(a.parts[0]+a.parts[1]*a.operator-a.length)>.00001))throw Error('Check the wall measurements.');
     if(a.type==='wall' && (!Number.isFinite(a.angle)||!Number.isFinite(a.rise)||!(Number.isFinite(a.length)&&a.length>0)))
       throw Error('Invalid wall measurement.');
   }
   const walls = wallsFor(actions.filter(a => a.type === 'wall'));
+  if(details[0]?.scope!=null&&!['room','wall','passage','fragment'].includes(details[0].scope))throw Error('Unknown survey area.');
+  if(details[0]?.openSide!=null&&typeof details[0].openSide!=='boolean')throw Error('Invalid open side setting.');
+  if(details[0]?.passageWidth!=null&&!(Number.isFinite(details[0].passageWidth)&&details[0].passageWidth>0))throw Error('Invalid passage width.');
   if(details[0]?.checks!=null){
     if(!Array.isArray(details[0].checks))throw Error('Invalid corner checks.');
     for(const c of details[0].checks)checkDistance(walls,c);
   }
+  for(const a of actions)if(a.type==='feature'&&a.roomLevel)syncRoomLevel(a,survey);
+  const rebuilt=rebuildRoutes(actions.filter(a=>a.type==='feature'),walls);
+  slabAreas(rebuilt);
   const features = [];
-  for (const feature of actions.filter(a => a.type === 'feature')) {
+  for (const feature of rebuilt) {
+    if(feature.route)Object.assign(actions.find(a=>a.type==='feature'&&a.uid===feature.uid),feature);
     addFeature(walls, features, feature);
     features.push(feature);
   }
@@ -54,4 +83,45 @@ export function readRooms(raw, firstKey) {
   }
   const current = index.rooms.some(r => r.key === index.current) ? index.current : index.rooms[0].key;
   return {rooms: index.rooms, current};
+}
+
+// A front view is measured from the marked start of a straight wall and the floor.
+// It is deliberately separate from the plan footprints used by the planner.
+export function validateElevation(view){
+  const validLabel=s=>typeof s==='string'&&s.trim()&&s.length<=60&&!/[\x00-\x1f]/.test(s);
+  if(!view||(view.datum!=null&&!['raw','finished'].includes(view.datum))||
+     (view.pending!=null&&(typeof view.pending!=='string'||view.pending.length>300||/[\x00-\x1f]/.test(view.pending)))||
+     !Number.isInteger(view.wall)||view.wall<0||
+     ![view.height,view.length].every(x=>Number.isFinite(x)&&x>0)||
+     !Array.isArray(view.items)||view.items.length>300)throw Error('Check the wall and its measured height.');
+  for(const f of view.items){
+    if(!f||!validLabel(f.label)||!['box','run'].includes(f.shape)||
+      ![f.left,f.bottom,f.width,f.height].every(n=>Number.isFinite(n)&&n>=0))
+      throw Error('Enter the name and all front view measurements.');
+    const run=f.shape==='run';
+    if(run?f.left===f.width&&f.bottom===f.height:!f.width||!f.height)
+      throw Error(run?'Choose two different ends.':'Width and height must be positive.');
+    if(Math.max(f.left,run?f.width:f.left+f.width)>view.length+1e-6||
+       Math.max(f.bottom,run?f.height:f.bottom+f.height)>view.height+1e-6)
+      throw Error('This item extends beyond the measured wall.');
+  }
+  return view;
+}
+
+function validateDetails(s){
+  if(s?.marks!=null&&(!Array.isArray(s.marks)||s.marks.length>500||s.marks.some(p=>
+    !p||![p.x,p.y].every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||typeof p.label!=='string'||p.label.length>80)))
+    throw Error('Check the saved site marks.');
+  if(s?.overhead!=null&&(s.slab!=null||!roomHeight(s)))
+    throw Error('Check the room height and its reference.');
+  if(s?.elevations!=null){
+    if(!Array.isArray(s.elevations)||s.elevations.length>100)throw Error('Check the wall views.');
+    const ids=s.elevations.map(v=>validateElevation(v).wall);
+    if(new Set(ids).size!==ids.length)throw Error('Duplicate wall front view.');
+  }
+  if(s?.confirmed!=null&&typeof s.confirmed!=='string')throw Error('Check the survey review.');
+  if(s?.connections!=null&&(!Array.isArray(s.connections)||s.connections.some(c=>
+    !c||typeof c.room!=='string'||!c.room.trim()||c.room.length>64||/[\x00-\x1f]/.test(c.room)||
+    !Number.isInteger(c.wall)||c.wall<0||!Number.isFinite(c.length)||c.length<=0||
+    typeof c.openings!=='string'||typeof c.id!=='string'||!/^[a-f0-9]{32}$/.test(c.id))))throw Error('Check the shared walls.');
 }

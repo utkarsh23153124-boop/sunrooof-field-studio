@@ -1,7 +1,7 @@
 // Bump the revision whenever the standalone shell changes.
 const prefix='field-studio-shell:'+self.registration.scope+':';
-const cacheName=prefix+'2026-12-12.survey4';
-const assets=['index.html','style.css','app.js','survey-storage.js','model.js','curves.js','guides.js','handoff.js','dxf-template.js']
+const cacheName=prefix+'2026-12-19.survey83';
+const assets=['index.html','style.css','app.js','survey-storage.js','model.js','cad.js','placement.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
   .map(path=>new URL(path,self.registration.scope).href);
 const index=assets[0];
 
@@ -9,6 +9,7 @@ self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(cacheName);
     await cache.addAll(assets.map(url=>new Request(url,{cache:'reload'})));
+    await self.skipWaiting();
   })());
 });
 self.addEventListener('activate',event=>{
@@ -26,7 +27,19 @@ self.addEventListener('fetch',event=>{
   const entry=event.request.mode==='navigate'&&(path===self.registration.scope||path===index);
   if(!entry&&!assets.includes(event.request.url))return;
   event.respondWith((async()=>{
-    const cache=await caches.open(cacheName);
-    return (await cache.match(entry?index:event.request.url)) || fetch(event.request);
+    const key=entry?index:event.request.url;
+    // Local files change while the app is installed. Prefer the running
+    // server, and keep the installed shell available when it is offline.
+    if(self.navigator.onLine!==false&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)){
+      try{
+        const response=await fetch(event.request,{cache:'no-store'});
+        if(response.ok)return response;
+      }catch{/* The field app still opens without the local server. */}
+    }
+    try{
+      const cached=await (await caches.open(cacheName)).match(key);
+      if(cached)return cached;
+    }catch{/* Browser storage may be temporarily unavailable. */}
+    return fetch(event.request);
   })());
 });

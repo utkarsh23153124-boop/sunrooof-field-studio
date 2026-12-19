@@ -1,21 +1,216 @@
-import {ductLevel,commonDuctPlane} from './guides.js';
+import {placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
+import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
+import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
-import {obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, rectangularInput, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
-import {reviewRoom, roomDetails, roomFile, openRoomFile} from './handoff.js';
-import {decodeDraft, readRooms} from './survey-storage.js';
+import {roomOutline,syncRoomLevel,optionalLevel,planOnlyKinds,fullHeightKinds,flushKinds,routeKinds,equalGaps,slabAreas,resizeArea,nearestFace,faceLookup,wallEquivalent,routeStop,nearbyEnds,routeChain,snapPlacement,beamId,previewBeamId,commitBeamIds,roomHeight,measuredHeight,heightReferences,acDrop,tapeStillFits,savedBeamAxis,beamSpan,wallDirection,formatLength,parseLength,units,routePoint,routeLength,rebuildRoutes,shiftFootprint,closestFacePoint,resolvedDuct,bottomHeight,readingLabel,gapMovement,setWallGap,columnSplit,runKinds,obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {surveyGuide,surveyRevision,sharedOpenings,surveyChecks,frontPaths,appendFronts,boundaryKey,crossingKey,objectWarnings,roomDetails, roomFile, openRoomFile} from './handoff.js';
+import {validateElevation,decodeDraft, readRooms} from './survey-storage.js';
+import {sketchWall,followSketchAlignment,sketchFootprint,resizeSketch,adjacentSpan,routeHeightGroups} from './model.js';
 // A private installation can mount the planner at a same-origin URL.
 const plannerPath = document.documentElement.dataset.plannerRoot;
 const plannerRoot = plannerPath ? new URL(plannerPath, document.baseURI) : null;
 if (plannerRoot?.origin === location.origin) document.getElementById('layout').hidden = false;
 
 const $=id=>document.getElementById(id);
+let measureUnit='mm';
+try{const saved=localStorage.getItem('field-measure-unit');if(Object.hasOwn(units,saved))measureUnit=saved;}catch{}
+$('measureUnit').value=measureUnit;
+const unitName=()=>measureUnit==='ft-in'?'ft + in':measureUnit;
+const measure=mm=>formatLength(mm,measureUnit);
+const liveMeasure=mm=>measure(measureUnit==='mm'&&Math.abs(mm)>=1?Number(mm.toFixed(1)):mm);
+const snapTargets=()=>features().filter(o=>visibleLayer(o.kind));
+const measureLabel=text=>text.replace(/\bmm\b/g,unitName());
+const distanceInput=text=>clearanceMm(text,measureUnit);
+const prefilled=new WeakMap();
+const directionControls=new WeakMap();
+// Tape distances stay positive. Each nearby selector names the physical direction.
+function directed(el,positive,negative){
+  const previous=inputMm(el);
+  const control=document.createElement('select');
+  control.className='direction-select';
+  control.setAttribute('aria-label','Direction for '+el.parentElement.firstChild.textContent);
+  control.add(new Option(positive,'1'));control.add(new Option(negative,'-1'));
+  directionControls.set(el,control);el.before(control);
+  if(Number.isFinite(previous))put(el,previous);
+  el.addEventListener('input',()=>{
+    // Preserve pasted signed legacy measurements, including in mixed units.
+    if(el.value.trim().startsWith('-')){
+      control.value='-1';el.value=el.value.trim().slice(1);
+    }
+  });
+}
+function wallDirections(w){
+  const axis=['Right →','Down ↓','Left ←','Up ↑'];
+  const d=(Math.round(w.angle/90)%4+4)%4;
+  if(Math.abs(w.angle/90-Math.round(w.angle/90))>.001)return [['Along wall','Before start'],['Right of wall','Left of wall']];
+  return [[axis[d],axis[(d+2)%4]],[axis[(d+1)%4],axis[(d+3)%4]]];
+}
+function put(input,mm,digits=8){
+  if(!input)return;
+  if(directionControls.has(input)&&Number.isFinite(mm)){
+    directionControls.get(input).value=mm<0?'-1':'1';mm=Math.abs(mm);
+  }
+  if(input.type==='number'||input instanceof HTMLSelectElement){input.value=mm??'';return;}
+  const text=mm==null||mm===''?'':measureUnit==='mm'?String(Number(Number(mm).toFixed(digits))):formatLength(mm,measureUnit,digits);
+  input.value=text;prefilled.set(input,{text,mm});input.setCustomValidity('');
+}
+function inputMm(el){
+  if(!el||!el.value.trim())return NaN;
+  if(el.type==='number')return el.valueAsNumber;
+  const sign=Number(directionControls.get(el)?.value||1);
+  const cached=prefilled.get(el);
+  if(cached?.text===el.value&&Number.isFinite(cached.mm))return sign*cached.mm;
+  try{return sign*parseLength(el.value,measureUnit);}catch{return NaN;}
+}
+function measuredGap(el){
+  const value=inputMm(el);
+  if(!Number.isFinite(value)||value<0)throw Error('Enter a distance of zero or more, for example 20 cm or 6 in.');
+  return value;
+}
+function validateLength(el){
+  if(!el.matches('input[data-length]'))return;
+  const mm=inputMm(el);
+  el.setCustomValidity(!el.value.trim()?'':!Number.isFinite(mm)?'Enter a length, for example 150 mm or 5 ft 6 in.':
+    el.dataset.minMm!==undefined&&mm<Number(el.dataset.minMm)?'Minimum length: '+measure(Number(el.dataset.minMm)):'');
+}
+document.addEventListener('input',e=>{if(e.target instanceof HTMLInputElement)validateLength(e.target);},true);
+// Model and DXF notes are expressed in mm. Translate measurement tokens in generated display text.
+function displayMeasures(text){
+  if(measureUnit==='mm')return text;
+  return text.replace(/(-?\d+(?:\.\d+)?) × (?=-?\d+(?:\.\d+)? mm)/g,(_,n)=>measure(Number(n))+' × ')
+    .replace(/(-?\d+(?:\.\d+)?) (calculated )?mm\b/g,(_,n,derived)=>measure(Number(n))+(derived?' calculated':''));
+}
 const board=$('board'), sheet=$('sheet');
-const firstKey='sunrooof-field-v1', roomsKey='sunrooof-survey-rooms-v1';
+try{$('smartSnap').checked=localStorage.getItem('field-smart-snap')!=='off';}catch{}
+$('smartSnap').onchange=()=>{
+  try{localStorage.setItem('field-smart-snap',$('smartSnap').checked?'on':'off');}catch{}
+  alignment=[];draw();
+};
+let alignment=[];
+try{$('fullKeyboard').checked=localStorage.getItem('field-keyboard')==='full';}catch{}
+$('fullKeyboard').onchange=()=>{
+  try{localStorage.setItem('field-keyboard',$('fullKeyboard').checked?'full':'decimal');}catch{}
+};
+// Keep a full keyboard available for signs, fractions and feet + inches.
+function setKeypad(input){
+  if(input?.matches('input[data-min-mm],.height-mm,#nearGap,#farGap,#gapMm,#inkNumber,.direction-select + input[data-length]')){
+    input.inputMode=!$('fullKeyboard').checked&&['mm','cm','m'].includes(measureUnit)?'decimal':'text';
+  }
+}
+for(const event of ['pointerdown','focus'])document.addEventListener(event,e=>setKeypad(e.target),true);
+const surface=board.closest('.drawing-surface');
+$('objectActions').before($('quickTools'));
+document.body.append($('dragLens'));
+function setCanvasFinish(finish){
+  surface.dataset.finish=finish;
+  $('canvasFinish').setAttribute('aria-pressed',String(finish==='blueprint'));
+  $('canvasFinish').title=finish==='blueprint'?'Switch to paper canvas':'Switch to blueprint canvas';
+}
+try{if(localStorage.getItem('field-canvas-finish')==='blueprint')setCanvasFinish('blueprint');}catch{}
+
+// Keep one set of tool buttons, including their selection state, across layouts.
+const narrowWorkspace=matchMedia('(max-width:760px), (max-width:950px) and (max-height:500px)');
+const toolPalette=document.querySelector('.tools');
+const workspace=document.querySelector('.workspace');
+const planHead=workspace.querySelector('.plan-head'),layerPanel=$('layerMenu').querySelector('.layer-panel');
+function positionToolPalette(){
+  if(narrowWorkspace.matches){
+    surface.after(toolPalette);
+    surface.append($('closeRoom'));
+    layerPanel.append($('canvasFinish'),$('desktopDrawing'));
+  }else{
+    workspace.prepend(toolPalette);
+    planHead.prepend($('desktopDrawing'));
+    $('undo').before($('closeRoom'));
+    $('focusPlan').before($('canvasFinish'));
+  }
+}
+positionToolPalette();
+narrowWorkspace.addEventListener('change',positionToolPalette);
+// Mobile browsers can move the visual viewport without resizing the page.
+// Limit sheets to the visible part above the keyboard, including on iOS.
+function syncPhoneViewport(){
+  const viewport=window.visualViewport,root=document.documentElement;
+  const height=viewport?.height??innerHeight;
+  const hidden=Math.max(0,innerHeight-height-(viewport?.offsetTop??0));
+  const raised=!!viewport&&viewport.scale===1&&innerHeight-height>90;
+  root.style.setProperty('--phone-height',raised?height+'px':'100dvh');
+  root.style.setProperty('--phone-inset',raised?hidden+'px':'0px');
+  root.classList.toggle('keyboard-open',raised);
+  if(!raised||!narrowWorkspace.matches)return;
+  const input=document.activeElement;
+  if(!input?.matches('input,textarea'))return;
+  const area=input.closest('#fields,#inkDock,dialog');
+  if(!area)return;
+  const rect=input.getBoundingClientRect(),bounds=area.getBoundingClientRect();
+  if(rect.bottom>Math.min(bounds.bottom,viewport.offsetTop+height)||rect.top<Math.max(bounds.top,viewport.offsetTop))
+    input.scrollIntoView({block:'nearest',behavior:'instant'});
+}
+window.visualViewport?.addEventListener('resize',syncPhoneViewport);
+window.visualViewport?.addEventListener('scroll',syncPhoneViewport);
+syncPhoneViewport();
+$('canvasFinish').onclick=()=>{
+  const finish=surface.dataset.finish==='blueprint'?'paper':'blueprint';
+  setCanvasFinish(finish);
+  try{localStorage.setItem('field-canvas-finish',finish);}catch{}
+};
+function drawScale(pxPerMm){
+  const unit=units[measureUnit];
+  const available=76/(pxPerMm*unit);
+  const decade=10**Math.floor(Math.log10(available));
+  const length=(available>=5*decade?5:available>=2*decade?2:1)*decade*unit;
+  $('scaleRule').style.width=(length*pxPerMm)+'px';
+  $('planUnit').textContent=measure(length);
+}
+// Local training link uses its own room index so trying the example cannot replace a survey.
+const localDemo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo');
+const suffix=localDemo==='outlets'?'-outlet-demo':localDemo==='sprinklers'?'-sprinkler-demo-v2':'';
+const firstKey='sunrooof-field-v1'+suffix, roomsKey='sunrooof-survey-rooms-v1'+suffix;
+function exampleSprinklers(){
+  const common={type:'feature',wall:0,side:1,positionSource:'measured offsets'};
+  const head=(type,level,other)=>({type,level,branch:0,offset:0,facing:1,checked:true,...other});
+  const single=(type,level,wall,run,gap)=>({...common,kind:'Sprinkler',pointOnly:true,span:0,width:0,wall,run,gap,sprinklers:[head(type,level)]});
+  return [{type:'survey',site:'Sprinkler demo',slab:3400},...rectangleWalls(6000,5000),
+    {...common,kind:'Beam',gap:0,width:420,run:0,span:5500,drop:350,heightReading:{from:'slab',mm:350},
+      sprinklers:[head('sidewall',2900,{station:1600,fromEnd:false,branch:1,offset:180})]},
+    {...common,kind:'Column',run:5500,span:500,width:650,gap:0,roomLevel:'full',height:3400},
+    {...common,kind:'Beam',gap:2350,width:350,run:0,span:6000,fitWall:true,clearanceMeasured:true,drop:400,heightReading:{from:'slab',mm:400}},
+    {...common,kind:'FirePipe',run:0,span:6000,width:100,gap:3820,drop:400,heightReading:{from:'slab',mm:400},
+      sprinklers:[head('pendent',2850,{station:1000,fromEnd:false}),head('pendent',2800,{station:1200,fromEnd:true,branch:1,offset:640})]},
+    single('sidewall',2650,1,1600,0)];
+}
+const productNote='Hanging sprinkler · Classical Sunrooof only · Review before installation';
+const headLabel=h=>({pendent:'Hanging',sidewall:'Side'})[h.type]||headNames[h.type];
+
+function exampleOutlets(){
+  const common={type:'feature',wall:0,side:1,positionSource:'measured offsets'};
+  return [{type:'survey',site:'Outlet demo',slab:3200},...rectangleWalls(6200,4200),
+    {...common,kind:'Duct',section:'rect',run:400,span:5400,width:750,gap:1300,drop:400,heightReading:{from:'slab',mm:400},
+      outlets:[
+        {face:'a',length:900,depth:350,drop:0,fromEnd:false,across:null,offset:650,checked:true},
+        {face:'bottom',length:1000,depth:500,drop:100,fromEnd:true,across:null,offset:700,checked:true}
+      ]},
+    {...common,kind:'Column',run:0,span:500,width:500,gap:3700,roomLevel:'full',height:3200},
+    {...common,kind:'Beam',gap:2950,width:300,run:0,span:6200,drop:350,heightReading:{from:'slab',mm:350}}];
+}
 let rooms=[{key:firstKey,name:'Room 1'}],key=firstKey;
 let actions=[], saveProblem='', activeForm, drag, preview, pickAnchor;
+const desktopPointer=matchMedia('(any-pointer:fine)');
+let preferredMode='auto',selectedWall=null,spacePan=false;
+let sketching=false,sketchKind=null,sketchPress=null;
+let wallPreview=null,lastWallClick=null,ink=null;
+const redoHistory=[];
+function checkpoint(snapshot){history.push(snapshot);redoHistory.length=0;}
+let outletEdit=null,outletPress=null,headEdit=null,headPress=null;
+function changedPlacement(){return placement&&(!placement.original||placement.dirty||placement.moved||'measuredHeight' in placement);}
+function drawingMode(closed){return preferredMode==='auto'||preferredMode==='wall'&&closed?(closed?'select':'wall'):preferredMode;}
 let zoom=1, pan={x:0,y:0}, panStart, history=[];
 let savedRaw=null, roomReadable=false, unsaved=false;
 try {
+  if(suffix&&localStorage.getItem(firstKey)===null&&localStorage.getItem(roomsKey)===null){
+    localStorage.setItem(firstKey,JSON.stringify({actions:localDemo==='sprinklers'?exampleSprinklers():exampleOutlets(),history:[]}));
+    localStorage.setItem(roomsKey,JSON.stringify({current:firstKey,rooms:[{key:firstKey,name:localDemo==='sprinklers'?'Sprinkler demo':'Outlet demo'}]}));
+  }
   const index=readRooms(localStorage.getItem(roomsKey), firstKey);
   rooms=index.rooms;key=index.current;
   savedRaw=localStorage.getItem(key);
@@ -26,8 +221,18 @@ try {
 }
 const steps=()=>actions.filter(a=>a.type==='wall');
 const features=()=>actions.filter(a=>a.type==='feature');
-let pickingRun=null;
+let pickMessage='',beamPicking=false;
+let pickingRun=null, inspected=null, hovering=null, hoverIssue='';
 let sizes=null, tool=null, placement=null, move=null, lastValid=null;
+let tape=null,resizeDrag=null;
+const hiddenLayers=new Set();
+const activeObject=()=>placement?lastValid:inspected;
+const layerFor=k=>k==='Wall'||k==='WallFace'||gapTypes.has(k)?'Walls':['Beam','Girder','Column'].includes(k)?'Beams':['Duct','AC','Grille','ACPipe'].includes(k)?'AC':pipeKinds.has(k)?'Pipes':'Other';
+const visibleLayer=k=>printView || !hiddenLayers.has(layerFor(k));
+function showLayers(){
+  for(const box of $('layerFilter').querySelectorAll('input'))box.checked=!hiddenLayers.has(box.value);
+  $('layerLabel').textContent=hiddenLayers.size?'Layers ('+(5-hiddenLayers.size)+'/5)':'Layers';
+}
 const getScene=()=>geometry(steps(),features(),roomDetails(actions).slab);
 function displayedScene(){
   if(!placement || !lastValid)return getScene();
@@ -37,65 +242,356 @@ function displayedScene(){
 const svg=(name,attrs,text)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
   for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
-  if(text!=null) el.textContent=text;
+  if(text!=null) el.textContent=typeof text==='string'?displayMeasures(text):text;
   board.append(el);
   return el;
 };
+function scenePath(p){
+  const [a,b]=p.points;
+  let path='M '+a.x+' '+a.y;
+  if(p.bulges){
+    for(let i=0;i<p.points.length;i++){
+      const a=p.points[i], b=p.points[(i+1)%p.points.length], bulge=p.bulges[i];
+      if(bulge){
+        const r=distance(a,b)*(1+bulge**2)/(4*Math.abs(bulge));
+        path+=' A '+r+' '+r+' 0 0 '+(bulge<0?1:0)+' '+b.x+' '+b.y;
+      }else path+=' L '+b.x+' '+b.y;
+    }
+    path+=' Z';
+  }else if(p.bulge){
+    const r=distance(a,b)*(1+p.bulge**2)/(4*Math.abs(p.bulge));
+    path+=' A '+r+' '+r+' 0 0 '+(p.bulge<0?1:0)+' '+b.x+' '+b.y;
+  }else path+=p.points.slice(1).map(q=>' L '+q.x+' '+q.y).join('')+(p.closed?' Z':'');
+  return path;
+}
+// The extra wall line is ink only. All offsets and wall edits use the measured face.
+function wallBand(paths,closed,scale){
+  const pieces=paths.filter(p=>p.layer==='Wall'&&p.wallIndex!=null);
+  const d=pieces.map(scenePath).join(' ');
+  if(!d)return;
+  for(const [width,color] of [[closed?12:7,'#262e30'],[closed?9:4,'#faf8f2']]){
+    svg('path',{d,fill:'none',stroke:color,'stroke-width':width/scale,
+      class:'wall-band','stroke-linecap':'square','pointer-events':'none'});
+  }
+}
+function wallDimension(n,w,sign,scale,font,boxes,editable){
+  const length=w.length*scale;
+  const text=svg('text',{'data-wall':w.index,'font-size':font,'font-weight':600,
+    'text-anchor':'middle',fill:'#35454a',stroke:'#fffefa','paint-order':'stroke','stroke-width':3/scale,
+    y:font*.34,x:0},n.text.replace(' calculated',' calc.'));
+  const width=labelWidth(text);
+  if(length<width*scale+14){text.remove();return false;}
+  const a=w.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),offset=20/scale;
+  const x=n.p.x+sign*s*offset,y=n.p.y-sign*c*offset;
+  const dx=(Math.abs(c)*width+Math.abs(s)*font)/2+3/scale,dy=(Math.abs(s)*width+Math.abs(c)*font)/2+3/scale;
+  const group=svg('g',{transform:'translate('+x+' '+y+') rotate('+(w.angle+(c<-.00001||Math.abs(c)<.00001&&s>0?180:0))+')',
+    ...(editable?{class:'wall-measure','data-edit-wall':w.index,role:'button',tabindex:0,'aria-label':'Edit wall measurement '+text.textContent}:{})});
+  const r=w.length/2,t=4/scale,g=width/2+5/scale;
+  const d='M'+(-r)+' 0H'+(-g)+' M'+g+' 0H'+r+' M'+(-r-t)+' '+t+'l'+(2*t)+' '+(-2*t)+' M'+(r-t)+' '+t+'l'+(2*t)+' '+(-2*t);
+  group.append(svg('path',{d,fill:'none',stroke:'#748182','stroke-width':1/scale,'pointer-events':'none'}));
+  if(editable)group.append(svg('rect',{x:-g,y:-15/scale,width:g*2,height:30/scale,fill:'transparent'}));
+  group.append(text);
+  boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
+  return true;
+}
+function beamCaption(f,frame,scale,font,boxes,target){
+  const drop=measuredBeamDrop(f,roomDetails(actions).slab,features());
+  const title=(f.approximate?'≈ ':'')+'Beam drop '+(drop==null?'pending':measure(drop));
+  const el=svg('text',{...target,class:'beam-caption',x:0,y:font*.34,'font-size':font,
+    'text-anchor':'middle','font-weight':650,fill:'#135337',stroke:'#e2f7de','stroke-width':2/scale,'paint-order':'stroke'},
+    title+'  ·  Width '+measure(frame.W));
+  if(frame.L<frame.W){
+    // A cross-wall measurement can store the long side across its host wall.
+    // Orient the caption along the drawn beam without inferring a new width.
+    const {at,L,W}=frame;
+    frame={L:W,W:L,at:(x,y)=>at(y,x)};
+    el.textContent=title;
+  }
+  const start=frame.at(0,0),end=frame.at(frame.L,0);
+  const c=(end.x-start.x)/frame.L,s=(end.y-start.y)/frame.L;
+  const angle=Math.atan2(s,c)*180/Math.PI;
+  for(const [caption,padding] of [[el.textContent,2],[title,1],[title,-1]]){
+    el.textContent=caption;
+    const len=labelWidth(el);
+    if(len>frame.L*.96)continue;
+    const dx=(Math.abs(c)*len+Math.abs(s)*font)/2+padding/scale;
+    const dy=(Math.abs(s)*len+Math.abs(c)*font)/2+padding/scale;
+    for(const frac of [.5,.37,.63,.25,.75]){
+      if(Math.min(frac,1-frac)*frame.L<len/2+2/scale)continue;
+      const {x,y}=frame.at(frac*frame.L,frame.W/2+(padding<0?-2/scale:0));
+      if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
+      el.setAttribute('transform','translate('+x+' '+y+') rotate('+(angle+(angle>90||angle<=-90?180:0))+')');
+      boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
+      return true;
+    }
+  }
+  el.remove();return false;
+}
+// Label compact solids from the room side. Never move the surveyed footprint.
+function callout(n,f,scale,font,boxes,target,walls){
+  const column=f.kind==='Column',ink=column?'#16191a':'#aa1f2c';
+  // An outline's extent is not a measured pipe diameter. A drawn route
+  // stores its diameter separately, even for vertical segments.
+  const diameter=f.route?.width??(!f.outline&&f.span>=f.width?f.width:null);
+  const label=column?featureName(f)+' · '+sizeText(f):
+    (f.approximate?'≈ ':'')+'Fire pipe'+(diameter!=null?' Ø '+measure(diameter):'')+(f.drop!=null?' · Drop '+measure(f.drop):'');
+  const el=svg('text',{...target,'text-anchor':'middle','font-size':font,'font-weight':600,
+    class:'object-callout',fill:ink,stroke:'white','stroke-width':3/scale,'paint-order':'stroke'},label);
+  const half=labelWidth(el)/2,pt=n.p,pts=footprint(walls[f.wall],f);
+  const dx=Math.max(...pts.map(q=>Math.abs(q.x-pt.x))),dy=Math.max(...pts.map(q=>Math.abs(q.y-pt.y)));
+  const view=board.viewBox.baseVal,dir=pt.x>view.x+view.width/2?-1:1,vert=pt.y>view.y+view.height/2?-1:1;
+  const candidates=[];
+  if(!column&&dx>dy)candidates.push([0,-dy-font*1.5],[0,dy+font*1.5]);
+  for(const v of [vert,-vert])for(const d of [dir,-dir])
+    for(const step of [1.5,3.4,4.25,5]){
+      candidates.push([d*(half+font*1.7),v*(dy+font*step)]);
+      if(step>3)candidates.push([d*(half+font*4.1),v*(dy+font*step)]);
+    }
+  candidates.push([dir*(half+dx+font),0],[0,vert*(dy+font*1.7)]);
+  for(const [u,v] of candidates){
+    const x=pt.x+u,y=pt.y+v,left=x-half,right=x+half,top=y-font*.65,bottom=y+font*.65;
+    if(left<view.x||right>view.x+view.width||top<view.y||bottom>view.y+view.height||
+      boxes.some(b=>left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top))continue;
+    el.setAttribute('x',x);el.setAttribute('y',y+font*.35);
+    const endX=x-Math.sign(u)*(half+font*.25),endY=y-Math.sign(v)*(u?0:font*.7);
+    const leader=svg('path',{d:'M'+pt.x+' '+pt.y+' L'+endX+' '+endY,fill:'none',stroke:ink,'stroke-width':1/scale,'pointer-events':'none'});
+    el.before(leader);boxes.push({left,right,top,bottom});return true;
+  }
+  el.remove();return false;
+}
+// One dimension per visible span, from the object edge toward the next
+// face. Full precision and crowded measurements stay in the register.
+// These are saved-plan readings only. Draft guides and interactive gap edits
+// always use the current object, including at every move and resize.
+let savedGaps;
+function planGaps(walls,objects,f){
+  if(!savedGaps||savedGaps.actions!==actions)savedGaps={actions,readings:new Map()};
+  const map=savedGaps.readings;
+  if(!map.has(f))map.set(f,obstacleClearances(walls,objects,f));
+  return map.get(f);
+}
+function dimensionGaps(walls,objects,boxes,scale){
+  const visible=objects.filter(f=>visibleLayer(f.kind)),seen=new Set();
+  const lookup=faceLookup(walls,visible);
+  for(const f of visible){
+    if(!['Beam','Column','Duct','FirePipe'].includes(f.kind)||f.route?.turn)continue;
+    const frame=straightFrame(walls,f);
+    if(!frame)continue;
+    const {gaps,fit}=planGaps(walls,objects,f);
+    if(fit?.outside)continue;
+    for(const g of gaps){
+      if(!g.end||g.mm<=0)continue;
+      const neighbor=lookup(g,f);
+      const pair=neighbor&&[visible.indexOf(f),neighbor.index].sort().join('/');
+      if(pair&&seen.has(pair))continue;
+      const {end,mm}=neighbor??g;
+      const vertical=g.side==='Top'||g.side==='Bottom',span=mm*scale;
+      if(span<48)continue;
+      const text=measure(Number(mm.toFixed(2)));
+      const need=text.length*6+12;
+      if(span<need)continue;
+      const x=(end.x+g.start.x)/2,y=(end.y+g.start.y)/2;
+      const dx=(vertical?7:span/2-3)/scale,dy=(vertical?span/2-3:7)/scale;
+      if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
+      const r=span/2,k=need/2-2;
+      if(pair)seen.add(pair);
+      const group=svg('g',{class:'sheet-gap','pointer-events':'none',
+        transform:'translate('+x+' '+y+') rotate('+(vertical?-90:0)+') scale('+(1/scale)+')'});
+      const d='M'+(-r)+' 0H'+(-k)+' M'+k+' 0H'+r+' M'+(-r-2)+' 2l4 -4 M'+(r-2)+' 2l4 -4';
+      group.append(svg('path',{d,stroke:'#68847b','stroke-width':1,fill:'none'}),
+        svg('text',{x:0,y:3.8,'text-anchor':'middle','font-size':11,fill:'#346156','font-weight':550,stroke:'white','stroke-width':2,'paint-order':'stroke'},text));
+      boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
+    }
+  }
+}
+let camera=null,settleView=0,registerSnapshot=null;
+function positionViewport(){
+  const w=camera.width/zoom,h=camera.height/zoom;
+  board.setAttribute('viewBox',[camera.x+pan.x-w/2,camera.y+pan.y-h/2,w,h].join(' '));
+}
+// Keep the same SVG nodes throughout trackpad, pan and pinch gestures.
+// Reflow labels at the final zoom, not on every event.
+function moveViewport(){
+  if(!camera||printView||resizeDrag||move)return;
+  positionViewport();
+  if(camera.zoom!==zoom){
+    camera.zoom=zoom;
+    $('minus').disabled=zoom<=.25;
+    $('plus').disabled=zoom>=12;
+    $('zoomValue').textContent=Math.round(zoom*100)+'%';
+    drawScale(camera.scale*zoom);
+    clearTimeout(settleView);
+    settleView=setTimeout(()=>{if(!move&&!resizeDrag&&!drag&&!printView)draw();},145);
+  }
+}
+// Avoid forcing an SVG layout after every new label. Only the label collision
+// boxes use these estimates. Coordinates and export dimensions stay in mm.
+const ruler=document.createElement('canvas').getContext('2d');
+const labelWidths=new Map();
+function labelWidth(el){
+  const font=(el.getAttribute('font-weight')||400)+' 100px '+drawingFont;
+  const id=font+'|'+el.textContent;
+  if(!labelWidths.has(id)){
+    if(labelWidths.size>=1200)labelWidths.clear();
+    if(!ruler)return el.getComputedTextLength();
+    ruler.font=font;
+    labelWidths.set(id,ruler.measureText(el.textContent).width/100);
+  }
+  return labelWidths.get(id)*Number(el.getAttribute('font-size'));
+}
+const drawingFont=getComputedStyle(board).fontFamily;
+// Look for a free part of the duct before moving its caption to another row.
+// Check all four corners in the duct's own frame, including rotated sections.
+function ductLabelShift(frame,boxes,left,right,top,bottom,pad){
+  if(!frame)return 0;
+  const row=boxes.filter(b=>top<b.bottom+pad&&bottom>b.top-pad);
+  if(!row.some(b=>left<b.right+pad&&right>b.left-pad))return 0;
+  const fits=x=>[left+x,right+x].every(u=>[top,bottom].every(v=>{
+    const p=frame.project({x:u,y:v});
+    return p.x>=pad&&p.x<=frame.L-pad&&p.y>=pad&&p.y<=frame.W-pad;
+  }));
+  const shifts=row.flatMap(b=>[b.left-right-pad,b.right-left+pad]).sort((a,b)=>Math.abs(a)-Math.abs(b));
+  return shifts.find(x=>fits(x)&&!row.some(b=>left+x<b.right+pad-1e-6&&right+x>b.left-pad+1e-6))??0;
+}
 function draw(){
+  clearTimeout(settleView);
   const {walls,paths,notes}=displayedScene();
-  board.replaceChildren();
+  $('options').hidden=!!(placement||pickingRun||tool);
+  const selected=printView?null:pickingRun?.preview || (placement ? lastValid : tool ? hovering : features().includes(inspected) ? inspected : null);
+  clearWallPreview();board.replaceChildren();
+  $('snapHint').hidden=true;
   const end=walls.at(-1)?.end||origin;
   const points=[origin,...walls.flatMap(arcExtrema),...paths.flatMap(p=>p.points.concat(p.extrema||[])),...notes.map(n=>n.p)];
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
   const extent=Math.max(2000,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
-  const pad=extent*.20, fs=extent*.030;
-  const width=(Math.max(...xs)-Math.min(...xs)+2*pad)/zoom;
-  const height=(Math.max(...ys)-Math.min(...ys)+2*pad)/zoom;
-  if(!move)board.setAttribute('viewBox',walls.length?[(Math.min(...xs)+Math.max(...xs)-width)/2+pan.x,(Math.min(...ys)+Math.max(...ys)-height)/2+pan.y,width,height].join(' '):'-1500 -1500 3000 3000');
-  for (const p of paths){
-    const [a,b]=p.points;
-    let path='M '+a.x+' '+a.y;
-    if(p.bulges){
-      for(let i=0;i<p.points.length;i++){
-        const a=p.points[i], b=p.points[(i+1)%p.points.length], bulge=p.bulges[i];
-        if(bulge){
-          const r=distance(a,b)*(1+bulge**2)/(4*Math.abs(bulge));
-          path+=' A '+r+' '+r+' 0 0 '+(bulge<0?1:0)+' '+b.x+' '+b.y;
-        }else path+=' L '+b.x+' '+b.y;
-      }
-      path+=' Z';
-    }else if(p.bulge){
-      const r=distance(a,b)*(1+p.bulge**2)/(4*Math.abs(p.bulge));
-      path+=' A '+r+' '+r+' 0 0 '+(p.bulge<0?1:0)+' '+b.x+' '+b.y;
-    }else path+=p.points.slice(1).map(q=>' L '+q.x+' '+q.y).join('')+(p.closed?' Z':'');
-    const colour=({Structure:'#735031',Services:'#176c80',Ceiling:'#725685'})[catalogue[p.layer]?.group]||'#283e46';
-    const style={...(p.feature?{'data-object':p.feature===lastValid?'draft':features().indexOf(p.feature)}:{}),fill:p.closed?colour:'none','fill-opacity':.16,stroke:colour,'stroke-width':p.closed?2:3,'vector-effect':'non-scaling-stroke'};
-    if(p.center)svg('circle',{cx:p.center.x,cy:p.center.y,r:p.feature?.pointOnly?5/(board.getScreenCTM()?.a||1):p.radius,...style});
-    else svg('path',{d:path,...style});
+  const compactFit=narrowWorkspace.matches&&!printView&&board.clientWidth>=370;
+  const pad=extent*(compactFit ? .165 : .20), fs=extent*.030;
+  if(!move&&!resizeDrag){
+    camera=walls.length?{x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2,
+      width:Math.max(...xs)-Math.min(...xs)+2*pad,height:Math.max(...ys)-Math.min(...ys)+2*pad,zoom}:null;
+    if(camera)positionViewport();else board.setAttribute('viewBox','-1500 -1500 3000 3000');
   }
-  const scale = board.getScreenCTM()?.a || 1;
-  const labelSize = Math.max(fs, 11 / scale);
-  const labelBoxes = [];
+  const view=board.getBoundingClientRect(),matrix=board.getScreenCTM();
+  const scale=matrix?.a||1;
+  if(camera)camera.scale=scale/zoom;
+  const closedPlan=walls.length>=2&&distance(end,origin)<1e-6;
+  const winding=Math.sign(walls.reduce((s,w)=>s+w.start.x*w.end.y-w.end.x*w.start.y,0))||1;
+  if(visibleLayer('Wall'))wallBand(paths,closedPlan,scale);
+  if(closedPlan && visibleLayer('Wall')){
+    const boundary={points:walls.map(w=>w.start),bulges:walls.map(w=>2*w.rise/w.length)};
+    svg('path',{class:'room-paper',d:scenePath(boundary),'pointer-events':'none','aria-hidden':'true'});
+  }
+  // Put generous touch targets underneath the real linework. A direct hit
+  // on a neighbouring pipe must win over another object's invisible padding.
+  const touchTargets=narrowWorkspace.matches&&!printView&&!ink&&!tool&&!pickingRun&&!placement
+    ?svg('g',{'aria-hidden':'true',fill:'none',stroke:'transparent','stroke-width':22,'pointer-events':'stroke'}):null;
+  for (const p of paths){
+    if(p.headIndex!=null)continue;
+    if(!visibleLayer(p.layer)&&p.feature!==selected&&!tape&& !beamPicking)continue;
+    const path=scenePath(p);
+    const colour=({Structure:'#735031',Services:'#176c80',Ceiling:'#725685'})[catalogue[p.layer]?.group]||'#283e46';
+    const style={'data-ink':p.layer,'data-plan-layer':layerFor(p.layer),...(p.feature?{'data-object':p.feature===lastValid?'draft':features().indexOf(p.feature)}:{}),opacity:selected&&p.feature!==selected&&!printView ? .42:1,fill:p.closed?colour:'none','fill-opacity':.16,stroke:colour,'stroke-width':p.closed?2:3,'vector-effect':'non-scaling-stroke'};
+    if(p.layer==='Wall')Object.assign(style,{stroke:'#252f30','stroke-width':closedPlan?1.7:10,...(!closedPlan?{'stroke-opacity':0}:{})});
+    if(p.layer==='Column')Object.assign(style,{stroke:'#111315',fill:'#111315','fill-opacity':1});
+    if(p.layer==='Beam')Object.assign(style,{stroke:'#439166',fill:'#bdebc7','fill-opacity':.92,'stroke-width':1.5});
+    if(p.layer==='FirePipe')Object.assign(style,{stroke:'#c52133',fill:'#ef4854','fill-opacity':.95,'stroke-width':2});
+    if(p.outletIndex!=null){
+      if(!printView&&outletEdit?.host===p.feature&&outletEdit.index===p.outletIndex)continue;
+      style['data-outlet']=p.outletIndex;
+      style.stroke='#075d60';style['stroke-width']=p.closed?2:1.25;
+      if(p.closed){style.fill='#a1e6de';style['fill-opacity']=1;}
+    }
+    if(p.wallIndex!=null){
+      style['data-wall']=p.wallIndex;
+      if(selectedWall===p.wallIndex&&!printView){style.stroke='#147562';style.class='selected-wall';}
+      if(!printView)svg('path',{d:path,'data-wall':p.wallIndex,fill:'none',stroke:'transparent','stroke-width':desktopPointer.matches?14:24,'vector-effect':'non-scaling-stroke'});
+    }
+    const element=p.center?'circle':'path';
+    const shape=p.center?{cx:p.center.x,cy:p.center.y,r:p.feature?.pointOnly?5/scale:p.radius}:{d:path};
+    if(touchTargets&&p.feature)touchTargets.append(svg(element,{...shape,...(p.outletIndex!=null?{'data-outlet':p.outletIndex}:{}),'data-object':style['data-object'],'vector-effect':'non-scaling-stroke'}));
+    svg(element,{...shape,...style});
+  }
+  const labelSize = printView?fs:Math.min(16/scale,Math.max(fs,12/scale));
+  const pins=(!printView&&!ink&&!tool&&!placement&&!pickAnchor&&!pickingRun&&roomDetails(actions).marks)||[];
+  const padPin=14/scale;
+  const labelBoxes=pins.map(({x,y})=>({left:x-padPin,right:x+padPin,top:y-padPin,bottom:y+padPin}));
+  // Keep the duct label and wall dimensions clear of small, tappable grilles.
+  for(const p of paths)if(p.closed&&p.outletIndex!=null&&visibleLayer(p.layer)){
+    const xs=p.points.map(q=>q.x),ys=p.points.map(q=>q.y);
+    labelBoxes.push({left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)});
+  }
+  for(const path of paths)if(path.headPoint&&visibleLayer(path.feature.kind)){
+    const p=path.center,r=11.5/scale;
+    labelBoxes.push({left:p.x-r,right:p.x+r,top:p.y-r,bottom:p.y+r});
+    if(path.facing!=null){
+      const angle=path.facing*Math.PI/180,x=p.x+30*Math.cos(angle)/scale,y=p.y+30*Math.sin(angle)/scale;
+      labelBoxes.push({left:Math.min(x,p.x)-5/scale,right:Math.max(x,p.x)+5/scale,top:Math.min(y,p.y)-5/scale,bottom:Math.max(y,p.y)+5/scale});
+    }
+  }
+  const editableLabels=!printView&&!ink&&!tool&&!placement&&!pickAnchor&&!pickingRun&&
+    drawingMode(walls.length>0&&distance(end,origin)<1e-6)!=='pan';
+  // At overview scale, leave the routing visible. Zooming in or choosing
+  // All labels restores the service annotations. Every object stays tappable.
+  const compactNotes=!printView&&narrowWorkspace.matches&&zoom<1.65&&features().length>12&&!$('allLabels').checked;
+  const captioned=new Set();
+  if((printView||$('showSizes').checked)&&!headEdit&&!outletEdit){
+    for(const n of notes){
+      const f=n.feature;
+      if(!f||f.kind!=='Beam'||n.headIndex!=null||selected&&selected!==f||!visibleLayer(f.kind))continue;
+      const frame=straightFrame(walls,f);
+      if(frame&&beamCaption(f,frame,scale,compactNotes?11/scale:labelSize,labelBoxes,{'data-object':f===lastValid?'draft':features().indexOf(f)}))captioned.add(f);
+    }
+  }
   for(const n of notes){
+    if(captioned.has(n.feature))continue;
+    if(n.headIndex!=null||n.outletIndex!=null||headEdit&&!printView)continue;
+    if(!visibleLayer(n.feature?.kind||'Wall')&&n.feature!==selected)continue;
     const ref=n.feature===lastValid?'draft':features().indexOf(n.feature);
-    const target=n.feature?{'data-object':ref}:{};
+    const target=n.feature?{'data-object':ref}:n.wallIndex!=null?{'data-wall':n.wallIndex}:{};
     if(n.feature && gapTypes.has(n.feature.kind)){
       const f=n.feature,w=walls[f.wall],a=along(w,f.run),b=along(w,f.run+f.span);
       svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'transparent','stroke-linecap':'round','stroke-width':20,'vector-effect':'non-scaling-stroke',...target});
-      for(const pt of [a,b])svg('circle',{cx:pt.x,cy:pt.y,r:fs*.17,fill:'#18746a',...target});
+      for(const pt of [a,b])svg('circle',{cx:pt.x,cy:pt.y,class:'jamb',r:fs*.17,fill:'#18746a',...target});
     }
-    if(placement || pickingRun)continue;
-    const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text;
+    if(selected || placement || pickingRun || (!printView && !$('showSizes').checked && n.feature))continue;
+    if(n.wallIndex!=null&&closedPlan&&!walls[n.wallIndex].rise&&
+       wallDimension(n,walls[n.wallIndex],winding,scale,labelSize,labelBoxes,editableLabels))continue;
+    if(compactNotes&&n.feature&&!['Beam','Column','FirePipe'].includes(n.feature.kind))continue;
+    if(compactNotes&&n.feature?.kind==='FirePipe'){
+      const f=n.feature;
+      if(f.outline||f.route?.parent||f.span<f.width||f.span*scale<70)continue;
+    }
+    if(['Column','FirePipe'].includes(n.feature?.kind)&&!n.feature.route?.turn&&
+       callout(n,n.feature,scale,labelSize,labelBoxes,target,walls))continue;
+    if(compactNotes&&n.feature?.kind==='FirePipe')continue;
+    const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text.replace(/([\d.]+) chord, rise ([\d.-]+), R /, '$1 mm chord, rise $2 mm, R ');
     const primaryLabel=svg('text',{...target,x:n.p.x,y:n.p.y-labelSize*.25,'font-size':labelSize,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},label);
+    if(n.feature?.route&&editableLabels)primaryLabel.setAttribute('data-route-label',ref);
     const labels=[primaryLabel];
-    if(!placement && n.feature && (n.feature.drop!=null || n.feature.underside!=null)) labels.push(svg('text',{...target,x:n.p.x,y:n.p.y+labelSize*.86,'font-size':labelSize*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},(['Beam','Girder'].includes(n.feature.kind)&&n.feature.drop!=null?'↓ '+n.feature.drop+' mm below slab':n.feature.drop!=null?'↓ '+n.feature.drop+' mm below slab':'Underside '+n.feature.underside+' mm above floor')));
-    const bounds=labels.map(label=>label.getBBox());
+    if(n.feature){
+      const f=n.feature;
+      const drop=f.kind==='Beam'?measuredBeamDrop(f,roomDetails(actions).slab,features()):f.kind==='AC'&&f.heightReading&&f.heightReading.from!=='slab'
+        ?acDrop(f,roomDetails(actions).slab,features()):f.drop;
+      const line=f.kind==='Beam'?'Beam drop '+(drop==null?'pending':measure(drop)):drop!=null?'↓ '+Number(drop.toFixed(3))+' mm below slab':
+        f.underside!=null?'Underside '+f.underside+' mm above floor':
+        f.kind==='AC'&&f.heightReading?.from==='floor'?f.heightReading.mm+' mm above floor':'';
+      if(line)labels.push(svg('text',{...target,x:n.p.x,y:n.p.y+labelSize*.86,'font-size':labelSize*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},line));
+    }
+    const bounds=labels.map(label=>{
+      // Small optical font sizes can be wider than the cached 100px estimate.
+      const width=labelWidth(label)*(n.feature?.outlets?.length?1.12:1),height=Number(label.getAttribute('font-size'))*1.16;
+      return {x:Number(label.getAttribute('x'))-width/2,y:Number(label.getAttribute('y'))-height*.8,width,height};
+    });
     let left=Math.min(...bounds.map(b=>b.x)), right=Math.max(...bounds.map(b=>b.x+b.width));
     const top=bounds[0].y, bottom=bounds.at(-1).y+bounds.at(-1).height;
-    const view=board.getBoundingClientRect(), matrix=board.getScreenCTM();
+
     const xmin=(view.left-matrix.e+3)/scale,xmax=(view.right-matrix.e-3)/scale;
     const ymin=(view.top-matrix.f+4)/scale,ymax=(view.bottom-matrix.f-4)/scale;
-    const dx=zoom===1?Math.min(Math.max(0,xmin-left),xmax-right):0;
+    let dx=zoom===1?Math.min(Math.max(0,xmin-left),xmax-right):0;
+    if(n.feature?.outlets?.length&&!dx){
+      const shift=ductLabelShift(ductFrame(walls,n.feature),labelBoxes,left,right,top,bottom,3/scale);
+      if(left+shift>=xmin&&right+shift<=xmax)dx=shift;
+    }
     left+=dx;right+=dx;
     let dy=0;
     // Keep adjacent wall and opening measurements legible without moving the survey geometry.
@@ -105,80 +601,276 @@ function draw(){
       dy=(lane%2?-1:1)*Math.ceil(lane/2)*(bottom-top+labelSize*.5);
     }
     if(zoom===1)dy=Math.max(ymin-top,Math.min(ymax-bottom,dy));
+    const crowded=labelBoxes.some(b=>left<b.right&&right>b.left&&top+dy<b.bottom&&bottom+dy>b.top);
+    if(!printView&&!$('allLabels').checked&&(crowded||Math.abs(dy)>labelSize*1.8||right-left>xmax-xmin)){
+      labels.forEach(el=>el.remove());continue;
+    }
     for(const label of labels)if(dx||dy)label.setAttribute('transform','translate('+dx+' '+dy+')');
+    if(editableLabels&&n.wallIndex!=null){
+      // Keep the tap target centred on the displayed label even after collision adjustment.
+      const padY=Math.max(2/scale,((desktopPointer.matches?24:36)/scale-(bottom-top))/2);
+      const button=svg('g',{class:'wall-measure','data-edit-wall':n.wallIndex,role:'button',
+        tabindex:0,'aria-label':'Edit wall measurement '+primaryLabel.textContent});
+      const hit=svg('rect',{x:left-4/scale,y:top+dy-padY,width:right-left+8/scale,
+        height:bottom-top+2*padY,rx:5/scale,fill:'transparent'});
+      button.append(hit,primaryLabel);
+    }
     labelBoxes.push({left,right,top:top+dy-labelSize*.14,bottom:bottom+dy+labelSize*.14});
   }
-  const selected=pickingRun?.preview || (placement && lastValid);
-  $('liveGaps').hidden=!selected;
-  if(selected){
-    const {profile,gaps}=obstacleClearances(walls,features(),selected,placement?.original);
-    if(pickingRun?.preview)svg('polygon',{points:profile.points.map(p=>p.x+','+p.y).join(' '),fill:'#16756d','fill-opacity':.15,stroke:'#16756d','vector-effect':'non-scaling-stroke','pointer-events':'none'});
+  if(closedPlan&&visibleLayer('Wall')&&!selected&&!placement&&!ink&&!pickingRun&&!headEdit&&!outletEdit&&
+      !tool&&!pickAnchor&&$('showGaps').checked)dimensionGaps(walls,features(),labelBoxes,scale);
+  if(pickingRun?.start&&!pickingRun.preview){
+    svg('circle',{cx:pickingRun.start.x,cy:pickingRun.start.y,r:5/scale,fill:'#147467',stroke:'white','stroke-width':1.5,'vector-effect':'non-scaling-stroke','pointer-events':'none'});
+  }
+  $('splitColumn').hidden=!selected || !!tool || !!pickingRun || !crossingsFor(walls,selected).length;
+  $('guideObject').textContent=selected?featureName(selected)+(selected.pointOnly?' · centre to wall':' · wall gaps'):'';
+  const actual=activeObject();
+  showTapSizes();
+  $('cutRun').hidden=!canTrim(actual)||!!tool||!!pickingRun;
+  $('stairSteps').hidden=!!changedPlacement()||actual?.kind!=='Stair';
+  $('connectRoute').hidden=!!changedPlacement()||!actual||actual.sprinklers?.length||actual.outlets?.length||actual.route||actual.outline&&!actual.freeRun||!routeKinds.has(actual.kind);
+  $('repeatHere').hidden=!!changedPlacement()||!actual||actual.kind==='WallFace'||!!actual.pointOnly||!!actual.rotation||!!actual.outline;
+  $('sideTools').hidden=!placement||placement.gap;
+  if(placement&&!placement.gap){
+    const {w,side}=placement;
+    const a=w.angle*Math.PI/180;
+    const dir=['below','left of','above','right of'][((Math.round(w.angle/90)+(side<0?2:0))%4+4)%4];
+    $('sideHint').textContent='W'+(w.index+1)+' · '+(Math.abs(w.angle%90)>.001?(side===1?'Right of arrow':'Left of arrow'):dir+' wall');
+    $('flipRun').hidden=placement.round||$('mode')?.value==='full'||!$('orient')||$('orient').value==='wall';
+    const mid=along(w,w.length/2),point=along(w,w.length/2,side*24/scale);
+    const arrow=(from,to,dx,dy,color)=>{
+      const at=(x,y)=>[to.x+(dx*x-dy*y)/scale,to.y+(dy*x+dx*y)/scale].join(',');
+      svg('path',{d:'M'+from.x+','+from.y+' L'+at(0,0)+' M'+at(-6,-4)+' L'+at(0,0)+' '+at(-6,4),fill:'none',stroke:color,'stroke-width':2.5,'vector-effect':'non-scaling-stroke','pointer-events':'none'});
+    };
+    if(Math.abs(w.angle%90)>.001)arrow(along(w,w.length/2-15/scale),along(w,w.length/2+15/scale),Math.cos(a),Math.sin(a),'#be6826');
+    arrow(mid,point,-side*Math.sin(a),side*Math.cos(a),'#be6826');
+    if(lastValid&&!placement.round){
+      const [s,t]=footprint(w,lastValid),d=distance(s,t);
+      if(d*scale>18)arrow(s,t,(t.x-s.x)/d,(t.y-s.y)/d,'#007668');
+    }
+  }
+  $('beamAxisLabel').hidden=!pickingRun?.between;
+  $('fitBeam').hidden=true;
+  $('anotherBeam').hidden=actual?.kind!=='Beam'||!!placement;
+  $('objectActions').hidden=!actual||!!pickingRun||!!tool;
+  $('nextSection').hidden=!actual?.route;
+  $('editShape').hidden=!actual||!!changedPlacement();
+  $('editShape').textContent=actual?.outline||actual?.kind==='WallFace'?'Edit shape':'Edit details';
+  $('copySize').hidden=!actual||!!changedPlacement()||!!actual.outline||actual.kind==='WallFace'||!!actual.stairs;
+  $('rotateObject').hidden=!lastValid||!placement||placement.gap||placement.round||lastValid.fitWall||
+    ![0,90].includes(lastValid.rotation)||lastValid.span===lastValid.width;
+  $('addHead').hidden=!['FirePipe','Beam'].includes(actual?.kind)||!!changedPlacement()||!(placement?.original||inspected);
+  $('addOutlet').hidden=actual?.kind!=='Duct'||!!changedPlacement()||!(placement?.original||inspected);
+  const quick=$('quickTools');
+  quick.hidden=printView||!!ink||!!pickingRun||!!pickAnchor||!actual||!selected;
+  if(!quick.hidden){
+    for(const b of quick.querySelectorAll('[data-do]'))b.hidden=$(b.dataset.do).hidden;
+    $('quickDelete').hidden=!!changedPlacement()||!(placement?.original||inspected);
+    $('dragSize').hidden=!placement||actual.pointOnly;
+    const ends=placement&&canTrim(actual);
+
+    $('dragSize').setAttribute('aria-pressed',String(!!placement?.resizing));
+    if(placement?.resizing&&!ends&&!$('dragSize').hidden){
+      const w=placement.w;
+      const corner=placement.gap?along(w,actual.run+actual.span):footprint(w,actual)[2];
+      svg('circle',{cx:corner.x,cy:corner.y,r:7/scale,fill:'#147467',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'});
+    }
+    quick.hidden=![...quick.children].some(b=>!b.hidden);
+  }
+  $('heightTool').hidden=!actual||!verticalFields(actual.kind).some(([k])=>k==='drop');
+  $('viewTools').hidden=!walls.length;
+  $('routeTool').hidden=!walls.length;
+  $('surveyScope').value=roomDetails(actions).scope??'room';
+  const awaitingPosition=!!tool || !!pickingRun || !!placement;
+  $('liveGaps').hidden=!headEdit&&!selected && !awaitingPosition;
+  document.body.classList.toggle('placing-object',awaitingPosition||!!outletEdit||!!headEdit);
+  if(!selected && awaitingPosition){
+    const kind=placement?.kind || pickingRun?.kind || tool;
+    $('guideObject').textContent=(catalogue[kind]?.label || 'Object')+' · wall gaps';
+    $('guideValues').textContent=placement?($('placeError').textContent||'Check the dimensions below to calculate gaps.'):
+      hoverIssue?hoverIssue:
+      pickingRun?.between?(pickingRun.message||'Swipe along the span or tap to use the selected direction.') :pickingRun?'Swipe or tap both ends. Touch a wall to fit.':'Move over the plan or touch it to see distances.';
+    $('guideLevel').textContent='';
+  }
+  if(selected&&!outletEdit&&!headEdit){
+    const {profile,gaps,fit}=obstacleClearances(walls,features(),selected,placement?.original);
+    {
+      const paint={class:'selection-shape',fill:'#16756d','fill-opacity':.15,stroke:'#16756d','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'};
+      if(profile.center)svg('circle',{...paint,cx:profile.center.x,cy:profile.center.y,r:profile.radius||3/scale});
+      else if(!profile.edges?.some(edge=>edge.rise))svg(profile.openingWall||selected.kind==='WallFace'?'polyline':'polygon',{...paint,points:profile.points.map(p=>p.x+','+p.y).join(' ')});
+    }
     const values=$('guideValues');values.replaceChildren();
     for(const g of gaps){
-      const label=document.createElement('span');
-      const value=Number.isFinite(g.mm)?Number(g.mm.toFixed(1))+' mm':'Open';
-      label.textContent=g.side+' '+value;values.append(label);
+      const editable=g.end&&!g.outside&&((placement&&selected===lastValid&&gapMovement(selected,walls[selected.wall],g.side))||
+        (selected===inspected&&editableSurveyGap(walls,selected,g.side)));
+      const label=document.createElement(editable?'button':'span');
+      if(editable){
+        label.type='button';label.dataset.side=g.side;
+        label.setAttribute('aria-label','Edit '+g.side.toLowerCase()+' wall gap, '+Number(g.mm.toFixed(1))+' mm');
+      }
+      const value=Number.isFinite(g.mm)?gapReading(g.mm):fit?.closed?'Check':'Open';
+      const side=document.createElement('small'),reading=document.createElement('strong'),face=document.createElement('em');
+      side.textContent=g.side+' ';reading.textContent=value;
+      face.textContent=g.wall!=null?(g.onWall?' · on W':' · W')+(g.wall+1):g.end?' · face':'';
+      label.className=g.outside?'gap-cell outside':'gap-cell';label.append(side,reading,face);values.append(label);
       if(!g.end)continue;
-      const attrs={'pointer-events':'none',stroke:'#16756d','vector-effect':'non-scaling-stroke'};
+      const attrs={class:'dimension-guide','pointer-events':'none',stroke:'#16756d','vector-effect':'non-scaling-stroke'};
       svg('line',{...attrs,x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,'stroke-width':1.4,'stroke-dasharray':'5 3'});
-      svg('circle',{cx:g.end.x,cy:g.end.y,r:2.3/scale,fill:'#16756d','pointer-events':'none'});
-      if(g.mm*scale>58)svg('text',{x:(g.end.x+g.start.x)/2,y:(g.end.y+g.start.y)/2-5/scale,'text-anchor':'middle','font-size':12/scale,fill:'#14564c',stroke:'white','stroke-width':4/scale,'paint-order':'stroke','pointer-events':'none'},value);
+      svg('circle',{cx:g.start.x,cy:g.start.y,class:'dimension-dot',r:2.5/scale,fill:'#16756d','pointer-events':'none'});
+      svg('circle',{cx:g.end.x,cy:g.end.y,class:'dimension-dot',r:2.3/scale,fill:'#16756d','pointer-events':'none'});
+      if(g.mm*scale>58){
+        const x=(g.end.x+g.start.x)/2,y=(g.end.y+g.start.y)/2-5/scale;
+        if(editable)svg('rect',{x:x-29/scale,y:y-21/scale,width:58/scale,height:32/scale,rx:8/scale,fill:'transparent','data-gap':g.side,'pointer-events':'all'});
+        svg('text',{class:'dimension-value',x,y,'text-anchor':'middle','font-size':12/scale,fill:'#14564c',stroke:'white','stroke-width':4/scale,'paint-order':'stroke','pointer-events':'none'},value);
+      }
     }
-    $('guideLevel').textContent=selected.kind==='Duct'?ductLevel(selected,roomDetails(actions).slab):selected.drop!=null?'Underside · '+selected.drop+' mm below slab':'';
+    if(alignment.length&&(hovering||placement)&&!printView){
+      $('snapHint').hidden=false;
+      $('snapHint').textContent=[...new Set(alignment.map(g=>g.label))].join(' · ');
+      for(const {a,b} of alignment){
+        svg('line',{class:'snap-line',x1:a.x,y1:a.y,x2:b.x,y2:b.y,'pointer-events':'none',
+          stroke:'#ac651b','stroke-width':1.6,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
+      }
+    }
+    const slab=roomDetails(actions).slab;
+    let level=levels(selected,slab,features());
+    if(narrowWorkspace.matches&&['Beam','Girder'].includes(selected.kind)){
+      const h=bottomHeight(selected,slab,features()),base=selected.localSlab??slab;
+      if(Number.isFinite(h)&&base>=h)level='Floor to beam '+liveMeasure(h)+' · Drop '+liveMeasure(base-h)+
+        (selected.localSlab!=null?' · Local slab '+liveMeasure(base):'');
+    }
+    const tapeHint=selected.tapeReading&&!tapeStillFits(selected,walls,features())?'Recheck the edge-to-wall tape reading.':'';
+    const warnings=objectWarnings(walls,features(),selected,roomDetails(actions),fit);
+    const closest=fit && !fit.outside && Number.isFinite(fit.mm)&&
+      !gaps.some(g=>g.wall===fit.wall&&Math.abs(g.mm-fit.mm)<.001)?'Nearest wall · W'+(fit.wall+1)+' · '+liveMeasure(fit.mm):'';
+    const state=warnings.length||fit?.outside?'conflict':selected.approximate||selected.positionSource==='placed on plan'||!selected.positionSource||
+      selected.fitWall&&!selected.clearanceMeasured?'pending':selected.route?.parent||selected.route?.toWall||selected.fitWall?'calculated':'measured';
+    const badge=document.createElement('small');
+    badge.className='position-state '+state;
+    badge.textContent={conflict:'Check conflict',pending:'Check position',calculated:'Calculated',measured:'Measured position'}[state];
+    $('guideObject').append(badge);
+    $('guideLevel').classList.toggle('needs-check',!!warnings.length);
+    const angled=selected.kind==='Beam'&&selected.fitWall&&Math.abs(selected.span-walls[selected.wall].length)>.001;
+    const fitLabel=selected.fitWall&&selected.followFaces?
+      'Auto · '+measure(selected.span)+(selected.mitres?.some(Boolean)?' centre · '+measure(selected.span+selected.mitres[0]-selected.mitres[1])+' / '+measure(selected.span-selected.mitres[0]+selected.mitres[1])+' edges':''):angled&&!fit?.outside?'Fitted length '+measure(Number(selected.span.toFixed(2)))+' · Corner touches wall · Gaps at midpoints':'';
+    $('fitBeam').hidden=!(placement&&selected.kind==='Beam'&&!selected.fitWall&&!selected.rotation&&fit?.outside);
+    const sizing=placement?.resizing&&canTrim(selected)?'Drag either end or type a length to lock it':placement?.resizing?'Drag the green corner · '+sizeText(selected):'';
+    $('guideLevel').textContent=displayMeasures([sizing,fitLabel,pickingRun?.message,...warnings,closest,level,tapeHint].filter(Boolean).join(' · '));
   }
+  $('placeReadings').textContent=placement && selected
+    ? [...$('guideValues').children].map(el=>el.textContent).concat($('guideLevel').textContent).filter(Boolean).join(' · ')
+    : '';
   if(placement){
     const w=placement.w;
     svg('line',{x1:w.start.x,y1:w.start.y,x2:w.end.x,y2:w.end.y,stroke:'#18746a','stroke-dasharray':'3 6','stroke-opacity':.4,'stroke-width':1.5,'pointer-events':'none','vector-effect':'non-scaling-stroke'});
   }
   if(placement && !lastValid){const p=placement.anchor;svg('circle',{cx:p.x,cy:p.y,r:fs*.45,fill:'#da8835'});}
-  if(preview && !placement) for(const u of preview.units) svg('rect',{x:preview.x+u.x,y:preview.y+u.y,width:u.w,height:u.h,'pointer-events':'none',fill:'#ecc575','fill-opacity':.65,stroke:'#926419','stroke-width':2,'vector-effect':'non-scaling-stroke'});
-  if(walls.length)svg('circle',{cx:end.x,cy:end.y,r:fs*.45,fill:'#ad6636'});
+  if(preview && !$('options').hidden) for(const polygon of preview.polygons) svg('polygon',{points:polygon.map(p=>p.x+','+p.y).join(' '),'pointer-events':'none',fill:'#ecc575','fill-opacity':.65,stroke:'#926419','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+  if(walls.length||desktopPointer.matches)svg('circle',{cx:end.x,cy:end.y,class:'wall-end',r:fs*.45,fill:'#ad6636'});
   const gap=distance(end,origin);
-  const canClose=walls.length>=2 && gap>1e-6 && walls.some(w=>Math.abs(w.start.x*w.end.y-w.start.y*w.end.x)>1e-6);
-  $('closeRoom').hidden=!canClose||!!placement||!!tool;
-  if(canClose && !placement && !tool){
-    svg('circle',{cx:0,cy:0,r:Math.max(fs*.7,15/board.getScreenCTM().a),fill:'transparent','data-close':'1'});
+  const canClose=(roomDetails(actions).scope??'room')==='room' && walls.length>=2 && gap>1e-6 && walls.some(w=>Math.abs(w.start.x*w.end.y-w.start.y*w.end.x)>1e-6);
+  const closed=walls.length>0&&gap<1e-6,mode=drawingMode(closed),busy=!!(headEdit||outletEdit||ink||pickAnchor||pickingRun||placement||tool);
+  board.dataset.mode=spacePan?'pan':busy?'object':mode;
+  for(const btn of $('drawModes').querySelectorAll('button')){
+    btn.setAttribute('aria-pressed',String(!busy&&mode===btn.dataset.mode));
+    btn.disabled=!!(ink||pickAnchor||pickingRun||tool||changedPlacement())||btn.dataset.mode==='wall'&&closed;
+  }
+  $('saveOnPlan').hidden=!placement;
+  $('cancelOnPlan').hidden=!placement&&!tool&&!(narrowWorkspace.matches&&inspected&&selected&&!pickingRun);
+  $('cancelOnPlan').textContent=placement||tool?'Cancel':'Close';
+  $('saveOnPlan').disabled=!lastValid;
+  const draftOnly=!!placement&&!!lastValid&&$('guideLevel').classList.contains('needs-check');
+  $('saveOnPlan').textContent=draftOnly?'Save draft':'Save object';
+  $('place').querySelector('[type=submit]').textContent=draftOnly?'Save draft':'Done';
+  $('editWall').hidden=busy||mode!=='select'||!walls[selectedWall];
+  if(!$('editWall').hidden)$('editWall').textContent='Edit W'+(selectedWall+1);
+  $('modeHint').textContent=narrowWorkspace.matches?(busy?
+    (placement?'Drag to move · Tap a gap to set it':pickMessage||'Tap to place · Pinch to zoom'):
+    mode==='wall'?'Swipe to draw · Tap a length to edit':'Tap to edit · Two fingers to zoom or pan'):busy?(placement?'Drag the object · Enter to save · Esc to cancel':pickMessage||'Place on the plan · Esc to cancel'):
+    mode==='wall'?'Click to draw · Click a wall measurement to edit · Shift locks straight':
+    mode==='pan'?'Drag the plan. Press V to select.':'Click any wall or object to edit';
+  $('closeRoom').hidden=!canClose||busy;
+  if(canClose && !placement && !tool && (!desktopPointer.matches||mode==='wall')){
+    svg('circle',{cx:0,cy:0,r:Math.max(fs*.7,15/scale),fill:'transparent','data-close':'1'});
     svg('circle',{cx:0,cy:0,r:fs*.65,fill:'white',stroke:'#18746a','stroke-width':2,'vector-effect':'non-scaling-stroke','data-close':'1'});
   }
   $('status').textContent=(walls.length?(gap<1e-6?'Boundary closed.':'Continue from the orange dot · '+Number(gap.toFixed(1))+' mm to start.'):'Enter site measurements in millimetres.')+' '+saveProblem;
-  if(zoom>1)$('status').textContent='Drag to pan · Fit to resume drawing walls.';
+  if(!selected && !placement && features().length && gap<1e-6)$('status').textContent+=' Tap an object for wall gaps and height.';
+  if(zoom>1&&!desktopPointer.matches)$('status').textContent='Use two fingers to pan or zoom.';
   if(canClose && !placement && !tool)$('status').textContent='Continue drawing or join the first corner · closing wall '+Number(gap.toFixed(2))+' mm.';
   if(tool)$('status').textContent='Tap '+(gapTypes.has(tool)||tool==='Duct'?'a wall':'the plan')+' to place '+catalogue[tool].label.toLowerCase()+(sizes?.pointOnly?' · centre only':sizes?' · '+sizes.width+' mm':'')+'.';
-  if(placement)$('status').textContent=lastValid?.pointOnly?'Distances from fixture centre · diameter unmeasured':lastValid?'Drag to move · W'+(placement.w.index+1)+' · '+Number(lastValid.run.toFixed(1))+' mm from start':'Enter the measured size below the plan.';
+  if(placement)$('status').textContent=lastValid?.pointOnly?'Distances from fixture centre · diameter unmeasured':lastValid?'Drag to move · W'+(placement.w.index+1)+' · '+(lastValid.fitWall?'Wall to wall · '+measure(lastValid.span):measure(Math.abs(lastValid.run))+(lastValid.run<0?' before wall start':' from start')):'Enter the measured size below the plan.';
   $('box').hidden=walls.length>0;
   const referenceAvailable=walls.some(w=>!w.rise);
   $('outlineTool').disabled=!walls.length;
   $('separateFace').disabled=!referenceAvailable;
   $('more').disabled=!referenceAvailable;
   for(const button of $('primaryTools').querySelectorAll('[data-kind]:not([data-kind=Wall])'))button.disabled=!referenceAvailable;
-  $('startHint').hidden=walls.length>0;
+  const scope=roomDetails(actions).scope??'room';
+  $('startHint').hidden=walls.length>0||sketching;
+  $('startHint').querySelector('h3').textContent=scope==='room'?'Draw your room':scope==='wall'?'Measure one wall':'Draw the passage';
+  $('startHint').querySelector('p').textContent=scope==='room'?(narrowWorkspace.matches?'Choose a starting shape or swipe on the plan to draw a wall.':desktopPointer.matches?'Start with a rectangle, or point from the orange dot and click.':'Start with a rectangle or swipe to draw the first wall.'):'Draw the wall you measured. You can leave the outline open.';
+  if(scope==='fragment')$('startHint').querySelector('h3').textContent='Measure a section';
+  $('frontView').disabled=busy||!referenceAvailable;
+  $('connections').disabled=$('zones').disabled=busy||!referenceAvailable;
+  $('frontView').hidden=!walls.length;
+  $('frontView').textContent=scope==='wall'?'Draw front view':'Wall front view';
+  $('box').hidden=!!walls.length||scope!=='room';
+  $('firstWall').hidden=!!walls.length||scope==='room'&&!narrowWorkspace.matches;
+  $('firstWall').textContent=scope==='room'?'Draw wall by wall':'Add first wall';
   document.body.classList.toggle('empty-plan',!walls.length);
-  document.body.classList.toggle('closed-plan',walls.length>0 && gap<1e-6);
+  if(closed!==document.body.classList.contains('closed-plan')&&narrowWorkspace.matches)
+    requestAnimationFrame(()=>$('primaryTools').scrollLeft=0);
+  document.body.classList.toggle('closed-plan',closed);
 
   for(const btn of document.querySelectorAll('#primaryTools [data-kind]')){const active=btn.dataset.kind===(placement?.kind||tool);btn.classList.toggle('current',active);btn.setAttribute('aria-pressed',String(active));}
-  $('dxf').disabled=!walls.length||!!placement;
-  $('layout').disabled=!!placement||!!pickingRun;
+  $('dxf').disabled=!walls.length||busy;
+  $('dxf').title=busy?'Finish the current edit before exporting':'Measured CAD drawing, 1:1 in mm';
+  $('layout').disabled=!!placement||!!pickingRun||!!tool;
+  $('linkPre').disabled=busy||!referenceAvailable;
+  $('surveyScope').disabled=busy;
   $('print').disabled=!!placement;
   const details=roomDetails(actions);
-  $('siteSummary').textContent=[details.site,details.slab!=null?'Floor to slab '+details.slab+' mm':''].filter(Boolean).join(' · ');
-  $('handoff').disabled=!!placement||!!tool||!!pickingRun;
+  $('siteSummary').textContent=[details.site,details.scope==='passage'?(details.openSide?'Open on one side':details.passageWidth?'Passage width '+measure(details.passageWidth):'Passage'):details.scope==='wall'?'Single wall':'',roomHeight(details)||walls.length?heightSummary(details):''].filter(Boolean).join(' · ');
+  drawSketchTools(walls,details,busy,closed,scale);
+  $('handoff').disabled=busy;
   $('roomDetails').disabled=!!placement||!!tool;
-  $('counts').textContent=walls.length+' walls · '+features().length+' site object'+(features().length===1?'':'s');
-  $('saved').textContent=saveProblem?'Check local save':actions.length?'Saved on device':'Local workspace';
+  const heads=features().reduce((n,f)=>n+(f.sprinklers?.length||0),0);
+  const keyLine=$('drawingKey'),types=new Set(features().filter(f=>visibleLayer(f.kind)).flatMap(f=>f.sprinklers?.map(h=>h.type)??[]));
+  keyLine.hidden=!!sketching||!!selected||!!tool||!!headEdit||!!ink||!!outletEdit||!!pickAnchor||!$('showSizes').checked||!heads;
+  keyLine.textContent=[types.has('sidewall')?'S → Side':'',types.has('pendent')?'H · Hanging · Classical only':''].filter(Boolean).join('     ');
+  const outlets=features().reduce((n,f)=>n+(f.outlets?.length||0),0);
+  $('counts').textContent=walls.length+' walls · '+features().length+' site object'+(features().length===1?'':'s')+
+    (heads?' · '+heads+' sprinkler'+(heads===1?'':'s'):'')+(outlets?' · '+outlets+' outlet'+(outlets===1?'':'s'):'');
+  if(details.approved)$('siteSummary').textContent+=' · Linked to '+details.approved.file.rooms[0].name;
+  $('saved').textContent=saveProblem?'Check local save':headEdit?'Editing sprinkler':outletEdit?'Editing outlet':ink?'Unsaved route':placement?'Editing object':actions.length?'Saved on device':'Local workspace';
   $('saved').title=saveProblem;
   $('saved').classList.toggle('save-error',!!saveProblem);
-  if(pickingRun)$('status').textContent=pickingRun.start?'Tap the other end of the centreline.':'Tap the first end of the centreline.';
+  if(pickingRun)$('status').textContent=pickingRun.between?'Length is calculated between the walls.':pickingRun.start?'Tap the other end.':'Start at the centre of the first end.';
+  if(!tool&&!placement&&!pickingRun&&roomDetails(actions).scope==='wall')$('status').textContent='Wall survey · add the fittings measured on this face.';
+  if(!tool&&!placement&&!pickingRun&&roomDetails(actions).scope==='passage')$('status').textContent='Open area · add the measured wall faces.';
+  if(pickMessage)$('status').textContent=pickMessage;
+  if(tape?.start)paintTape(scale);
   if(saveProblem)$('status').textContent=saveProblem;
+  $('status').textContent=displayMeasures($('status').textContent).replace('in millimetres','in '+unitName());
+  drawScale(scale);
+  $('registerUnit').textContent='Measurements in '+unitName();
   $('primaryTools').querySelector('[data-kind=Wall]').disabled=walls.length>0 && gap<1e-6;
-  $('undo').disabled=!history.length;
-  $('minus').disabled=zoom<=1;
-  $('plus').disabled=zoom>=4 || !walls.length;
-  renderRegister(notes);
+  $('undo').disabled=!history.length||busy;
+  $('redo').disabled=!redoHistory.length||busy;
+  $('minus').disabled=zoom<=0.25||!walls.length;
+  $('zoomValue').textContent=Math.round(zoom*100)+'%';
+  $('plus').disabled=zoom>=12 || !walls.length;
+  // Only saved edits affect the register. Moving a draft never changes its rows.
+  if(printView||!registerSnapshot||registerSnapshot.actions!==actions||registerSnapshot.unit!==measureUnit){
+    renderRegister(notes);
+    registerSnapshot=printView?null:{actions,unit:measureUnit};
+  }
   $('repeatObject').hidden=!features().some(f=>f.kind!=='WallFace'&&!f.pointOnly&&!f.rotation&&!f.outline);
   $('checkCorners').disabled=walls.length<1||!!placement||!!tool;
   const checkRows=$('checkRows');checkRows.replaceChildren();
   for(const [index,check] of (details.checks||[]).entries()){
-    const btn=document.createElement('button');btn.textContent=checkDistance(walls,check).text;
+    const btn=document.createElement('button');btn.textContent=displayMeasures(checkDistance(walls,check).text);
     btn.onclick=()=>cornerCheckForm(index);checkRows.append(btn);
   }
   const rows=$('wallRows');rows.replaceChildren();
@@ -186,10 +878,24 @@ function draw(){
   for(const w of walls){
     const btn=document.createElement('button');
     btn.textContent='W'+(w.index+1)+' · C'+(w.index+1)+' to C'+(w.index===walls.length-1 && gap<1e-6?1:w.index+2)+' · '+Number(w.length.toFixed(2))+' mm'+(w.rise?' chord · R '+Number(radiusFromRise(w.length,w.rise).toFixed(2))+' mm':'');
-    btn.onclick=()=>wallForm(w.angle,steps()[w.index],w);rows.append(btn);
+    btn.textContent=displayMeasures(btn.textContent);btn.onclick=()=>wallForm(w.angle,steps()[w.index],w);rows.append(btn);
   }
+  for(const part of paths)if(part.headPoint&&(visibleLayer(part.feature.kind)||part.feature===selected)){
+    const host=part.feature,index=part.headIndex;
+    if(headEdit&&!printView&&host===headEdit.host&&index===headEdit.index)continue;
+    const mark=sprinklerMark(walls,host,host.sprinklers[index]);
+    drawHeadSymbol(board,mark,host.sprinklers[index],scale,host===lastValid?'draft':features().indexOf(host),index);
+  }
+  if(placement&&canTrim(actual)&&!pickAnchor&&!printView)drawRunHandles(walls,actual,scale);
+  if(headEdit&&!printView)paintHead();
+  if(ink&&!printView)paintInk();
+  if(outletEdit&&!printView)paintOutlet();
 }
 function persist(){
+  registerSnapshot=null;savedGaps=null;
+  const details=roomDetails(actions);
+  for(const f of features())if(f.roomLevel)syncRoomLevel(f,details);
+  commitBeamIds(features());
   history=history.slice(-12);
   unsaved=true;
   try {
@@ -203,26 +909,54 @@ function persist(){
   }
   preview=null;
   $('options').replaceChildren();
-  draw();
+  draw();scheduleSurveyCheck();
 }
-window.addEventListener('beforeunload',e=>{if(unsaved){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(unsaved||headEdit||outletEdit||changedPlacement()||ink?.start){e.preventDefault();e.returnValue='';}});
 function openForm(title,html,save){
   resetPlacement();draw();
   $('sheet').querySelector('[type=submit]').textContent='Save';
   $('title').textContent=title;
+  $('form').querySelector('.route-next')?.remove();
   $('fields').oninput=null;
   $('fields').innerHTML=html;
   $('error').textContent='';
   $('remove').hidden=true;
   activeForm=save;
+  if($('fields').querySelector('[data-length]')){
+    const hint=document.createElement('p');hint.className='hint unit-hint';
+    hint.textContent=narrowWorkspace.matches&&['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'Enter values in '+unitName()+'. For mixed units, choose Full keyboard in Layers.':(measureUnit==='ft-in'?'Bare numbers are feet.':'Bare numbers use '+unitName()+'.')+' You can also type 5 ft 6 in, 20 cm or 150 mm.';
+    $('fields').append(hint);
+  }
+  $('fields').querySelectorAll('input').forEach(setKeypad);
+  $('fields').scrollTop=0;
   sheet.showModal();
   $('fields').querySelector('input,select')?.focus();
 }
-const number=(id,label,min=0,required=true)=>'<label>'+label+'<input id="'+id+'" type="number" step="any" min="'+min+'" inputmode="decimal" '+(required?'required':'')+'></label>';
-const val=id=>$(id).valueAsNumber;
-const signedInput=(id,label)=>'<label>'+label+'<input id="'+id+'" type="number" step="any"></label>';
-function wallForm(angle=0,original,display=original){
-  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints (mm)',0.01)+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal offset (mm; right +, left −)')+signedInput('offsetY','Vertical offset (mm; down +, up −)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
+const angleField=id=>['rotation','deg','routeAngle'].includes(id);
+function number(id,label,min=0,required=true){
+  const attrs=angleField(id)?'type="number" step="any" min="'+min+'"':'type="text" data-length data-min-mm="'+min+'"';
+  return '<label>'+measureLabel(label)+'<input id="'+id+'" '+attrs+' '+(required?'required':'')+' autocomplete="off"></label>';
+}
+const val=id=>inputMm($(id));
+const signedInput=(id,label)=>'<label>'+measureLabel(label)+'<input id="'+id+'" '+(angleField(id)?'type="number" step="any"':'type="text" data-length')+'></label>';
+function heightFields(details={}){
+  const current=roomHeight(details);
+  const options=Object.entries(heightReferences).map(([ref,name])=>
+    '<option value="'+ref+'" '+(ref===current?.ref?'selected':'')+'>'+name+'</option>').join('');
+  return '<div class="pair room-height-fields"><label>From floor to<select required id="heightRef"><option value="">Choose surface</option>'+options+'</select></label>'+
+    number('slab','Room height (mm)',.01)+'</div>';
+}
+function readRoomHeight(){
+  return measuredHeight($('heightRef').value,val('slab'));
+}
+function heightSummary(details){
+  const h=roomHeight(details);
+  return h?'Floor to '+heightReferences[h.ref].toLowerCase()+' '+measure(h.mm):'Room height required';
+}
+function wallForm(angle=0,original,display=original,drawn=false){
+  const needHeight=!sketching&&!steps().length&&!roomHeight(roomDetails(actions));
+  clearWallPreview();
+  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints (mm)',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal distance (mm)')+signedInput('offsetY','Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
     const dir=$('dir').value;
     const xy=dir==='xy', curved=$('shape').selectedIndex!==0;
     const length=xy?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
@@ -231,8 +965,17 @@ function wallForm(angle=0,original,display=original){
     const rise=curved?(byRadius?riseFromRadius(length,val('radius')):val('rise')):0;
     if(curved && !(rise>0))throw Error('Enter the measured midpoint gap or radius.');
     const step={type:'wall',length,angle:(heading%360+360)%360,rise:$('shape').selectedIndex===2?-rise:rise};
+    if(!xy&&parts())Object.assign(step,parts());
+    else if(!xy&&original?.parts&&length===original.length)Object.assign(step,{parts:original.parts,operator:original.operator});
+    if(!xy&&siteLength!=null&&Math.abs(siteLength-length)>.005){
+      step.siteLength=siteLength;step.approximate=true;
+    }
     if(xy)Object.assign(step,{offsetX:val('offsetX'),offsetY:val('offsetY')});
     if($('approximate').checked)step.approximate=true;
+    if(original?.sketched&&step.approximate){
+      step.sketched=true;
+      if(original.alignFirst&&length===original.length&&step.angle===original.angle&&!curved)step.alignFirst=true;
+    }
     if(byRadius)Object.assign(step,{curveMethod:'radius',measuredRadius:val('radius')});
     if(original){
       const previous=steps();
@@ -244,23 +987,59 @@ function wallForm(angle=0,original,display=original){
         if(resizeBox && i===opposite)return [w,{...w,length:step.length}];
         return [w,isBox && !resizeBox?{...w,rectangle:false}:w];
       }));
-      const revised=wallsFor(previous.map(w=>replacements.get(w)));
+      const adjusted=followSketchAlignment(previous.map(w=>replacements.get(w)));
+      previous.forEach((w,i)=>replacements.set(w,adjusted[i]));
+      const prior=wallsFor(previous),revised=wallsFor(adjusted);
       checkStraightBoundary(revised);
-      const updated=features().map(f=>{
+      const updated=rebuildRoutes(features().map(f=>{
         const length=revised[f.wall].length;
-        if(f.fitWall)return {...f,span:length};
+        if(f.wholeCeiling&&f.kind==='Ceiling')return {...f,...roomOutline(revised),approximate:!!f.approximate||revised.some(w=>w.approximate)};
+        if(f.fitWall)return fitBeamToWalls(revised,{...f,run:0,span:length});
         if(f.anchorEnd==='end')return {...f,run:length-f.span-f.anchorDistance};
-        return f;
-      });
+        return resizeSketch(f,prior,revised);
+      }),revised);
       for(const f of updated)addFeature(revised,updated.filter(o=>o!==f),f);
       let featureIndex=0;
       actions=actions.map(a=>a.type==='wall'?replacements.get(a):a.type==='feature'?updated[featureIndex++]:a);
     } else {
       checkStraightBoundary(wallsFor([...steps(),step]));
+      if(needHeight)updateSurvey(readRoomHeight());
       actions.push(step);
     }
   });
   $('fields').insertAdjacentHTML('beforeend',estimateField);$('approximate').checked=!!original?.approximate;
+  const parts=tapeMath($('mm'));
+  if(original?.sketched){
+    const hint=words('p',original.alignFirst?'Aligned to the first corner. Enter a different length to break alignment.':'Rough sketch. Enter the measured length to replace it.');
+    hint.className='hint';$('fields').prepend(hint);
+    $('mm').addEventListener('input',()=>{
+      if($('dir').value!=='custom'&&$('shape').selectedIndex===0)$('approximate').checked=false;
+    });
+  }
+  let siteLength=original?.siteLength;
+  const align=choiceButton('',()=>{
+    const mm=val('mm'),length=Number(align.dataset.length);
+    put($('mm'),length);$('mm').dispatchEvent(new Event('input',{bubbles:true}));
+    if(mm>0&&Math.abs(mm-length)>.005)siteLength=mm;
+    $('approximate').checked=true;showAlignment();
+  });
+  align.id='alignFirst';
+  const mismatch=words('p','');mismatch.className='guide-warning';
+  $('mm').closest('label').after(align,mismatch);
+  $('mm').addEventListener('input',()=>{siteLength=undefined;});
+  const showAlignment=()=>{
+    align.hidden=true;
+    mismatch.hidden=siteLength==null;
+    if(!mismatch.hidden)mismatch.textContent='On site '+measure(siteLength)+' · plan '+measure(val('mm'))+'. Enter a checked length to replace both.';
+    const dir=Number($('dir').value);
+    $('fields').querySelector('.tape-math').hidden=$('dir').value==='xy';
+    if(original||steps().length<2||!Number.isFinite(dir)||$('shape').selectedIndex)return;
+    const p=wallsFor(steps()).at(-1).end;
+    const length=Math.round([ -p.x,-p.y,p.x,p.y ][dir/90]*1e6)/1e6;
+    if(!(length>0)||Math.abs(length-val('mm'))<.000001)return;
+    align.hidden=false;align.dataset.length=length;align.textContent='Align with first corner · '+measure(length);
+  };
+  if(original)$('form').querySelector('[type=submit]').textContent='Update wall';
   if(original?.rectangle){
     const hint=document.createElement('p');
     hint.className='hint';
@@ -268,20 +1047,27 @@ function wallForm(angle=0,original,display=original){
     $('fields').prepend(hint);
   }
   const cardinal=Math.round(angle/90)*90;
-  const snapped=!original || angle%90===0;
+  const snapped=angle%90===0;
   $('dir').value=snapped?String((cardinal+360)%360):'custom';
   $('angleBox').hidden=snapped;
-  $('deg').value=original?angle:'';
+  $('deg').value=original||!snapped?angle:'';
+  if(drawn&&!snapped){
+    $('approximate').checked=true;
+    const hint=document.createElement('p');hint.className='hint';hint.textContent='Angle estimated from your pointer. Enter the site angle to confirm.';$('angleBox').append(hint);
+    $('deg').addEventListener('input',()=>{$('approximate').checked=false;},{once:true});
+    $('dir').addEventListener('change',()=>{$('approximate').checked=false;},{once:true});
+  }
   if(original){
-    $('mm').value=display.length;
-    if(original.offsetX!=null){$('dir').value='xy';$('offsetX').value=original.offsetX;$('offsetY').value=original.offsetY;}
-    if(original.curveMethod==='radius'){$('curveMethod').value='radius';$('radius').value=original.measuredRadius;}
+    put($('mm'),display.length);
+    if(original.offsetX!=null){$('dir').value='xy';put($('offsetX'),original.offsetX);put($('offsetY'),original.offsetY);}
+    if(original.curveMethod==='radius'){$('curveMethod').value='radius';put($('radius'),original.measuredRadius);}
     $('deg').value=angle;
     $('shape').selectedIndex=original.rise===0?0:original.rise>0?1:2;
     $('riseBox').hidden=!original.rise;
-    if(original.rise)$('rise').value=Math.abs(original.rise);
+    if(original.rise)put($('rise'),Math.abs(original.rise));
   }
   const update=()=>{
+    showAlignment();
     const dir=$('dir').value,curved=$('shape').selectedIndex!==0,byRadius=$('curveMethod').value==='radius';
     $('angleBox').hidden=dir!=='custom';$('deg').disabled=dir!=='custom';$('deg').required=dir==='custom';
     $('offsetBox').hidden=dir!=='xy';
@@ -297,14 +1083,19 @@ function wallForm(angle=0,original,display=original){
       if(byRadius && val('radius')>=chord/2)result='Calculated midpoint gap '+Number(riseFromRadius(chord,val('radius')).toFixed(2))+' mm';
       if(!byRadius && val('rise')>0 && val('rise')<=chord/2)result='Calculated radius '+Number(radiusFromRise(chord,val('rise')).toFixed(2))+' mm';
     }
-    $('curveReadout').textContent=result;
+    $('curveReadout').textContent=displayMeasures(result);
   };
   $('fields').oninput=update;update();
+  directed($('offsetX'),'Right →','Left ←');directed($('offsetY'),'Down ↓','Up ↑');
+  if(!$('mm').disabled){$('mm').focus();$('mm').select();}
 }
 function renderRooms(){
   $('rooms').replaceChildren(...rooms.map(r=>new Option(r.name,r.key,false,r.key===key)));
+  $('roomNameDisplay').textContent=$('rooms').selectedOptions[0]?.textContent||'';
 }
 function switchRoom(next){
+  if(pickAnchor)pickAnchor(null);
+  hiddenLayers.clear();showLayers();
   if (unsaved) {
     persist();
     if (unsaved) throw Error(saveProblem);
@@ -317,32 +1108,50 @@ function switchRoom(next){
   localStorage.setItem(roomsKey,JSON.stringify({current:next,rooms:index.rooms}));
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
-  actions=draft.actions;history=draft.history;key=next;saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
-  $('options').replaceChildren();renderRooms();draw();
+  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
+  $('options').replaceChildren();renderRooms();draw();scheduleSurveyCheck();
 }
-$('rooms').onchange=()=>{try{switchRoom($('rooms').value);}catch(err){renderRooms();$('status').textContent='Room could not be opened. '+err.message;}};
+$('rooms').onchange=()=>{
+  const next=$('rooms').value;renderRooms();
+  confirmChange(()=>{try{switchRoom(next);recoverObject();}catch(err){renderRooms();$('status').textContent='Room could not be opened. '+err.message;}});
+};
 $('newRoom').onclick=()=>{
-  openForm('New room','<label>Room name<input id="roomName" maxlength="64" required placeholder="e.g. Reception"></label>',()=>{
+  openForm('New room','<label>Room name<input id="roomName" maxlength="64" required placeholder="e.g. Reception"></label>'+heightFields(),()=>{
+    const height=readRoomHeight();
     const name=$('roomName').value.trim();
     if(!name)throw Error('Enter a room name.');
     const id=Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,'0')).join('');
     const next={key:'field-room-'+id,name};
     rooms.push(next);
     try{switchRoom(next.key);}catch(err){rooms.pop();throw err;}
+    updateSurvey(height);
   });
 };
 renderRooms();
 const estimateField='<label class="inline-check"><input type="checkbox" id="approximate"> Approximate size or position</label>';
 const toolIcons={Wall:'M3 17L17 3',Column:'M4 4h12v12H4z',Beam:'M2 8h16v4H2z',Duct:'M2 15V6h15v4H6v5z',Door:'M2 17V3a14 14 0 0 1 14 14',Pipe:'M3 15L15 3m-9 14L18 5',Window:'M2 7h16v6H2zM10 7v6',Grille:'M2 5h16v10H2zM5 8h10M5 12h10'};
-const quickTools=['Wall','Column','Beam','Duct','Door','Window','Pipe','Grille'];
+const quickTools=['Wall','Beam','Column','Duct','AC','ACPipe','Door','Window','Pipe','Grille','FirePipe','Sprinkler'];
+const libraryIcons={
+  WallFace:'M4 5v10m4-10v10',Girder:'M2 6h16v8H2zM2 8h16m-16 4h16',Lintel:'M2 6h16v3H2zM4 9v7m12-7v7',
+  Partition:'M4 3v14m4-14v4m0 2v3m0 2v3',Wardrobe:'M3 3h14v14H3zM10 3v14M7 9v2m6-2v2',
+  Lift:'M3 2h14v16H3zM7 12V6m-2 2 2-2 2 2m4 0v6m-2-2 2 2 2-2',Stair:'M2 16h4v-4h4V8h4V4h4',
+  Opening:'M2 6v8m16-8v8M2 10h4m8 0h4',SlidingTrack:'M2 6h16M2 14h16M6 8h8v4H6z',
+  AC:'M2 4h16v10H2zM5 11h10m-9 5v2m4-2v2m4-2v2',CableTray:'M3 3v14m14-14v14M3 6h14m-14 4h14m-14 4h14',
+  Sprinkler:'M6 3h8m-4 0v6m-4 1h8m-7 3-2 3m5-3v4m3-4 2 3',Detector:'M3 11a7 7 0 0 1 14 0zm1 3h12m-8 2h4',
+  Fan:'M10 10Q5 9 5 5q4-4 5 5zm0 0q2-5 6-3 2 4-6 3zm0 0q4 4 1 7-5 0-1-7z',
+  Ceiling:'M2 4h16v12H2zM5 7h10v6H5z',Cove:'M3 16V4h14v3H6v9z',
+  Trapdoor:'M3 3h14v14H3zM5 15 15 5',Channel:'M3 4v12h14V4m-3 0v9H6V4',
+  Pool:'M2 8q2-3 5 0t5 0 6 0M2 13q2-3 5 0t5 0 6 0',Other:'M6 3h8l4 7-4 7H6l-4-7z'
+};
+toolIcons.ACPipe='M2 3h8a7 7 0 0 1 7 7v8h-5v-8a2 2 0 0 0-2-2H2zM6 3v5m6 6h5';
 function makeTool(kind){
   const button=document.createElement('button');
   button.className='tool';
   button.dataset.kind=kind;
   button.dataset.group=catalogue[kind]?.group||'Boundary';
   const badge=document.createElement('b');
-  if(toolIcons[kind])badge.innerHTML='<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+toolIcons[kind]+'"/></svg>';
-  else badge.textContent='＋';
+  const icon=toolIcons[kind]||libraryIcons[kind]||(pipeKinds.has(kind)?toolIcons.Pipe:libraryIcons.Other);
+  badge.innerHTML='<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+icon+'"/></svg>';
   badge.setAttribute('aria-hidden','true');
   button.append(badge,kind==='Wall'?'Wall':catalogue[kind].label);
   button.onclick=()=>{
@@ -353,6 +1162,12 @@ function makeTool(kind){
     if(!wallsFor(steps()).some(w=>!w.rise)){
       $('status').textContent='Draw one straight reference wall to position the '+catalogue[kind].label.toLowerCase()+'.';
       return;
+    }
+    if(kind==='Sprinkler'){
+      hiddenLayers.delete(layerFor(kind));showLayers();headForm(null);return;
+    }
+    if(sketching&&kind!=='Beam'&&!routeKinds.has(kind)){
+      sketchKind=kind;draw();return;
     }
     prepareObject(kind);
   };
@@ -370,78 +1185,171 @@ function renderLibrary(){
   }
   if(!kinds.length)list.textContent='No matching objects.';
 }
+$('register').addEventListener('toggle',()=>{if($('register').open)renderRegister(getScene().notes);});
 function renderRegister(notes){
   const list=$('items');list.replaceChildren();
   if(!features().length){
     const msg=document.createElement('p');msg.className='empty';
     msg.textContent='Added openings, structure and services appear here.';list.append(msg);
   }
-  for(const f of features()){
+  const objects=features(),walls=wallsFor(steps());
+  const lookup=(printView||$('register').open)?faceLookup(walls,objects):null;
+  for(const f of objects){
     const row=document.createElement('button');
     row.className='item';
-    for(const value of [featureName(f),referenceText(f)+(notes.find(n=>n.feature===f)?.gapText||''),sizeText(f),levels(f,roomDetails(actions).slab)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
-      const el=document.createElement(row.childNodes.length?'span':'strong');el.textContent=value;row.append(el);
+    for(const value of [featureName(f),referenceText(f,walls,objects)+(notes.find(n=>n.feature===f)?.gapText||''),sizeText(f),levels(f,roomDetails(actions).slab,objects)+(f.positionSource==='placed on plan'?' · position by tap':'')]){
+      const el=document.createElement(row.childNodes.length?'span':'strong');el.textContent=row.childNodes.length?displayMeasures(value):value;row.append(el);
+    }
+    if(lookup&&f.kind!=='WallFace'&&f.kind!=='Sprinkler'){
+      const {gaps}=planGaps(walls,objects,f);
+      const distances=document.createElement('span');distances.className='register-gaps';
+      distances.textContent='Wall gaps at midpoints · '+gaps.map(g=>g.side+' '+(g.end?gapReading(g.mm)+(g.wall!=null?' (W'+(g.wall+1)+')':''):'—')).join(' · ');
+      const nearby=gaps.flatMap(g=>{
+        const near=lookup(g,f);
+        return near?[g.side+' to '+featureName(near.object)+' · '+measure(Number(near.mm.toFixed(2)))]:[];
+      });
+      if(nearby.length)distances.textContent+=' / '+nearby.join(' · ');
+      row.append(distances);
     }
     row.title='Edit '+featureName(f);
     row.onclick=()=>{resetPlacement();featureForm(f.kind,f);};list.append(row);
+    if(f.kind==='Sprinkler'&&f.sprinklers?.length){
+      row.textContent=displayMeasures(sprinklerText(wallsFor(steps()),f,f.sprinklers[0]));
+      continue;
+    }
+    for(const [index,h] of (f.sprinklers||[]).entries()){
+      const btn=document.createElement('button');btn.className='item outlet-item';
+      btn.textContent=displayMeasures(sprinklerText(wallsFor(steps()),f,h));
+      btn.onclick=()=>{if(!changedPlacement())editHead(f,index);};
+      list.append(btn);
+    }
+    for(const n of notes.filter(n=>n.feature===f&&n.outletIndex!=null)){
+      const btn=document.createElement('button');btn.className='item outlet-item';
+      btn.textContent=displayMeasures(n.text);
+      btn.onclick=()=>{if(!changedPlacement())editOutlet(f,n.outletIndex);};
+      list.append(btn);
+    }
   }
 }
+$('repeatHere').onclick=()=>$('repeatObject').click();
 $('repeatObject').onclick=()=>{
+  const chosen=placement?.original||activeObject();
   const objects=features().filter(f=>f.kind!=='WallFace'&&!f.pointOnly&&!f.rotation&&!f.outline);
   openForm('Repeat measured object','<label>Copy dimensions and levels from<select id="repeatSource"></select></label>'+
+    '<p class="hint" id="repeatFixtureHint" hidden></p>'+
     '<label>Place copies<select id="repeatAxis"><option value="along">Along the reference wall</option><option value="across">Farther from the reference wall</option></select></label>'+
-    '<label>Clear gap to each next copy (mm)<input id="repeatGaps" required placeholder="e.g. 1060, 880, 1105"></label><p class="hint">Measure edge to edge in sequence. Each gap adds one copy. You can edit each copy afterwards.</p>',()=>{
+    '<label class="inline-check"><input type="checkbox" id="equalSpacing"> Equal spacing</label><label hidden>Additional copies<input type="number" inputmode="numeric" id="copyCount" min="1" max="100" value="1"></label>'+
+    '<label>Clear gap to each next copy ('+unitName()+')<input id="repeatGaps" required placeholder="e.g. 1060, 880, 1105"></label><p class="hint">Measure edge to edge in sequence. Each gap adds one copy. You can edit each copy afterwards.</p>',()=>{
     const source=objects[Number($('repeatSource').value)];
-    const gaps=$('repeatGaps').value.split(',').map(s=>clearanceMm(s));
+    const gaps=$('equalSpacing').checked?equalGaps(distanceInput($('repeatGaps').value),$('copyCount').valueAsNumber):$('repeatGaps').value.split(',').map(s=>distanceInput(s));
+    requireBeamDrop(source,roomDetails(actions).slab,features());
     const copies=repeatFeature(wallsFor(steps()),features(),source,gaps,$('repeatAxis').value==='across');
     actions.push(...copies);
   });
+  $('equalSpacing').onchange=()=>{
+    const equal=$('equalSpacing').checked;
+    $('copyCount').parentElement.hidden=$('copyCount').disabled=!equal;
+    $('repeatGaps').placeholder=equal?'One gap for all copies':'e.g. 1060, 880, 1105';
+    $('repeatGaps').parentElement.nextElementSibling.hidden=equal;
+  };
   objects.forEach((f,i)=>$('repeatSource').add(new Option(featureName(f)+' · W'+(f.wall+1)+' · '+f.run+' mm',String(i))));
   const update=()=>{
     const source=objects[Number($('repeatSource').value)];
+    const hint=$('repeatFixtureHint');
+    hint.hidden=!(source.outlets?.length||source.sprinklers?.length);
+    hint.textContent=source.outlets?.length?'Add outlets separately on each new duct.':'Add sprinklers separately on each new beam or pipe.';
     $('repeatAxis').options[1].disabled=gapTypes.has(source.kind);
     $('repeatAxis').value=source.fitWall?'across':'along';
   };
+  if(objects.includes(chosen))$('repeatSource').value=String(objects.indexOf(chosen));
   $('repeatSource').onchange=update;update();
 };
+function heightDependants(object){
+  return object.uid?features().filter(f=>f.heightReading?.from==='beam'&&f.heightReading.beam===object.uid):[];
+}
+function removeSiteObject(original){
+  const linked=heightDependants(original);
+  if(linked.length){
+    $('error').textContent='Change the height reference on '+linked.map(featureName).join(', ')+' before removing this beam.';
+    return;
+  }
+  if(original.uid&&features().some(f=>f.route?.parent===original.uid)){
+    $('error').textContent='Remove the connected branches or end sections first.';return;
+  }
+  const next=actions.filter(a=>a!==original);
+  const updated=original.route?rebuildActions(next):next;
+  checkpoint(structuredClone(actions));actions=updated;sheet.close();persist();
+}
+function keepFixtureCentre(f,original){
+  if(!original||!roundKinds.has(f.kind)||original.wall!==f.wall||original.side!==f.side)return;
+  const shift=(original.width-f.width)/2;
+  if(Math.abs(f.run-original.run)<0.001)f.run=original.run+shift;
+  if(Math.abs(f.gap-original.gap)<0.001)f.gap=original.gap+shift;
+}
+function ceilingField(kind,original){
+  if(kind!=='Ceiling')return '';
+  const role=original?.ceilingRole;
+  return '<label>Ceiling use<select id="ceilingRole"><option value="">Review automatically</option><option value="level" '+(role==='level'?'selected':'')+'>Height reference</option><option value="exclude" '+(role==='exclude'?'selected':'')+'>Keep Sunrooof out</option></select></label>';
+}
 function featureForm(kind,original){
+  if(kind==='Sprinkler'&&original?.sprinklers?.length){editHead(original,0);return;}
+  if(original?.route){routeForm(null,original);return;}
   if(original?.kind==='WallFace'){runForm({kind,wall:original.wall,width:0,vertical:{},verified:original.positionSource==='measured offsets',approximate:original.approximate},...original.ends,original);return;}
   if(original?.freeRun){editRun(original);return;}
   if(original?.outline){outlineForm(original);return;}
   const walls=wallsFor(steps()), gap=gapTypes.has(kind), circle=roundKinds.has(kind);
   const isRound=()=>circle || (kind==='Column' && $('columnShape')?.value==='round');
-  const label=catalogue[kind].label, vertical=verticalFields(kind);
-  const dims=vertical.map(([key,title])=>number(key,title+' (mm)',0,false)).join('');
+  const label=catalogue[kind].label;
+  const fromEnd=gap && original?.anchorEnd==='end' && Number.isFinite(original.anchorDistance);
+  const startOffset=()=>fromEnd?walls[Number($('ref').value)].length-val('span')-val('run'):val('run');
+  const acFloor=kind==='AC'&&(!original?.heightReading&&!Number.isFinite(original?.drop)||original?.heightReading?.from==='floor');
+  const vertical=acFloor?[]:verticalFields(kind);
+  const optional=vertical.filter(([k])=>optionalLevel(kind,k));
+  const dimension=([key,title])=>number(key,(key==='depth'&&!planOnlyKinds.has(kind)?'Body thickness':title)+' (mm)',0,false);
+  const dims=acFloor?number('acBottom','Floor to bottom of AC (mm)',.01,false):
+    vertical.filter(row=>!optional.includes(row)).map(dimension).join('')+
+    (optional.length?'<details><summary>Extra measurements</summary>'+optional.map(dimension).join('')+'</details>':'');
   const across=pipeKinds.has(kind)||circle||original?.section==='round'?'Diameter (mm)':kind==='Column'?'Plan depth across wall (mm)':'Plan width (mm)';
   const references=walls.filter(w=>!w.rise).map(w=>'<option value="'+w.index+'">W'+(w.index+1)+' · '+Number(w.length.toFixed(2))+' mm</option>').join('');
   openForm((original?'Edit ':'Add ')+label.toLowerCase(),
     '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><p id="formGuides" class="hint"></p><div id="refHint" class="hint"></div><div class="pair">'+
-    number('run','Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
+    number('run',fromEnd?'Gap from wall end (mm)':'Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
     (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">Right of arrow</option><option value="-1">Left of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
-    '<h3>Vertical measurements</h3><p class="hint">Leave unmeasured values blank.</p><div class="pair">'+dims+'</div>',()=>{
-      const f={type:'feature',kind,...(original?.section?{section:original.section}:{}),name:$('name').value.trim(),wall:Number($('ref').value),run:val('run'),span:isRound()?val('width'):val('span')};
+    ceilingField(kind,original)+'<h3>Vertical measurements</h3><p class="hint">Leave unmeasured values blank.</p><div class="pair">'+dims+'</div>',()=>{
+      const f={type:'feature',kind,...identityFields(original),...(original?.section?{section:original.section}:{}),name:$('name').value.trim(),wall:Number($('ref').value),run:startOffset(),span:isRound()?val('width'):val('span')};
       if(circle && !$('width').value){f.pointOnly=true;f.span=0;}
       if($('approximate').checked)f.approximate=true;
       if(!f.name)throw Error('Enter an object name.');
       if(!gap) Object.assign(f,{gap:val('gap'),width:f.pointOnly?0:val('width'),side:Number($('side').value)});
-      if(original?.pointOnly && !f.pointOnly && original.wall===f.wall && f.run===original.run && f.gap===original.gap){
-        f.run-=f.width/2;f.gap-=f.width/2;
-      }
+      keepFixtureCentre(f,original);
       if(kind==='Column')f.shape=$('columnShape').value;
       if($('rotation')?.value && !isRound())f.rotation=val('rotation');
       for(const [k] of vertical) f[k]=$(k).value?val(k):null;
+      if(kind==='Ceiling')f.ceilingRole=$('ceilingRole').value;
+      reconcileHeightEdit(f,original);
+      readFullHeight(f,'height');
+      if(kind==='AC'&&original?.depth!=null)f.depth=original.depth; // Preserve historical room files.
+      if(acFloor){
+        f.heightReading=$('acBottom').value.trim()?{from:'floor',mm:val('acBottom')}:null;
+        if(f.heightReading?.mm!==original?.heightReading?.mm)delete f.roomLevel;
+      }
       if(original?.drop!=null && !vertical.some(([k])=>k==='drop'))f.drop=original.drop;
-      if(gap && original?.anchorEnd && original.wall===f.wall && original.run===f.run){
-        f.anchorEnd=original.anchorEnd;
-        f.anchorDistance=f.anchorEnd==='end'?walls[f.wall].length-f.span-f.run:f.run;
+      if(gap && original && f.wall===original.wall && (original.anchorEnd || f.run!==original.run)){
+        f.anchorEnd=fromEnd?'end':'start';
+        f.anchorDistance=val('run');
       }
       if(original)f.positionSource=original.positionSource;
       if(gap && original && f.wall===original.wall && f.run!==original.run)f.positionSource='measured offsets';
       if(original && f.wall!==original.wall)f.positionSource='placed on plan';
-      if(original?.fitWall && f.run===0 && f.span===walls[f.wall].length && !f.rotation)f.fitWall=true;
+      if(original?.mitres&&!original.fitWall&&!f.rotation)f.mitres=original.mitres;
+      if(original?.fitWall && f.wall===original.wall && f.run===original.run && f.span===original.span && !f.rotation){
+        f.fitWall=true;f.followFaces=true;
+        Object.assign(f,fitBeamToWalls(walls,f));
+      }
       if((original?.clearanceMeasured && original.wall===f.wall) || $('verifiedPosition')?.checked || (!gap && original && f.gap!==original.gap))f.clearanceMeasured=true;
       if($('verifiedPosition')?.checked)f.positionSource=f.fitWall?'wall extent':'measured offsets';
       if(f.section==='round')f.depth=f.width;
+      requireBeamDrop(f,roomDetails(actions).slab,features());
       addFeature(walls,features().filter(o=>o!==original),f);
       if(original)actions[actions.indexOf(original)]=f;
       else actions.push(f);
@@ -451,18 +1359,20 @@ function featureForm(kind,original){
   while(features().some(f=>featureName(f)===label+' '+idx))idx++;
   $('name').value=original?featureName(original):label+' '+idx;
   if(original){
+    if(acFloor)put($('acBottom'),original.heightReading?.mm);
     if(kind==='Column')$('columnShape').value=original.shape||'rect';
-    for(const k of ['run','span','width','side','gap','rotation',...vertical.map(([k])=>k)])if($(k)&&original[k]!=null)$(k).value=original[k];
+    for(const k of ['run','span','width','side','gap','rotation',...vertical.map(([k])=>k)])if($(k)&&original[k]!=null)put($(k),original[k]);
+    if(fromEnd)put($('run'),original.anchorDistance);
     if(original.pointOnly)$('width').value='';
     $('ref').value=original.wall;
     $('remove').hidden=false;
-    $('remove').onclick=()=>{history.push(structuredClone(actions));actions.splice(actions.indexOf(original),1);sheet.close();persist();};
+    $('remove').onclick=()=>removeSiteObject(original);
   }
   const showReference=()=>{
     const w=walls[Number($('ref').value)];
     const direction=((w.angle%360)+360)%360;
     const arrow=({0:'→',90:'↓',180:'←',270:'↑'})[direction]||direction+'° clockwise';
-    $('refHint').textContent='Measure from the start of W'+(w.index+1)+' in this direction '+arrow+'. Offsets locate the nearest edge.';
+    $('refHint').textContent=fromEnd?'Measure back from the marked end of W'+(w.index+1)+'. This gap stays fixed when the width changes.':'Measure from the start of W'+(w.index+1)+' in this direction '+arrow+'. Offsets locate the nearest edge.';
   };
   const drawLocator=()=>{
     showReference();
@@ -477,11 +1387,13 @@ function featureForm(kind,original){
     const points=walls.flatMap(edge=>[edge.start,edge.end,along(edge,edge.length/2,edge.rise)]);
     const pointOnly=circle && !$('width').value;
     const width=gap||pointOnly?0:val('width');
-    const f={kind,wall:w.index,shape:isRound()?'round':'rect',pointOnly,run:val('run'),gap:gap?0:val('gap'),span:isRound()?width:val('span'),side:gap?1:Number($('side').value),width,rotation:isRound()?0:valOrZero('rotation'),drop:$('drop')?.valueAsNumber,localSlab:$('localSlab')?.valueAsNumber};
-    if(!Number.isFinite(f.localSlab))delete f.localSlab;
-    if(original?.pointOnly && !pointOnly && f.wall===original.wall && f.run===original.run && f.gap===original.gap){
-      f.run-=width/2;f.gap-=width/2;
-    }
+    const f={kind,wall:w.index,shape:isRound()?'round':'rect',pointOnly,run:startOffset(),gap:gap?0:val('gap'),span:isRound()?width:val('span'),side:gap?1:Number($('side').value),width,rotation:isRound()?0:valOrZero('rotation'),drop:val('drop'),localSlab:val('localSlab')};
+    for(const [k] of vertical)f[k]=$(k)?.value?val(k):null;
+    if(original?.heightReading)f.heightReading=original.heightReading;
+    reconcileHeightEdit(f,original);
+    if(acFloor)f.heightReading=$('acBottom').value.trim()?{from:'floor',mm:val('acBottom')}:null;
+    if(original?.section==='round')f.depth=width;
+    keepFixtureCentre(f,original);
     const {profile,gaps}=obstacleClearances(walls,features(),f,original);
     const corners=profile.points;
     const located=corners.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
@@ -495,7 +1407,7 @@ function featureForm(kind,original){
       const cmd=radius?'A '+radius+' '+radius+' 0 0 '+(edge.rise<0?1:0):'L';
       line('path',{d:'M '+a.x+' '+a.y+' '+cmd+' '+b.x+' '+b.y,fill:'none',stroke:edge===w?'#166a70':'#b9c6c9','stroke-width':edge===w?4:2,'vector-effect':'non-scaling-stroke'});
     }
-    line('circle',{cx:w.start.x,cy:w.start.y,r:pad*.22,fill:'#d37937'});
+    line('circle',{cx:fromEnd?w.end.x:w.start.x,cy:fromEnd?w.end.y:w.start.y,r:pad*.22,fill:'#d37937'});
     $('formGuides').textContent=located?guideText(gaps,f):'';
     if(located){
       for(const g of gaps)if(g.end)line('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#16756d','stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
@@ -504,18 +1416,24 @@ function featureForm(kind,original){
       else line(gap?'polyline':'polygon',{points:corners.map(p=>p.x+','+p.y).join(' '),...style});
     }
   };
-  function valOrZero(id){return $(id)?.valueAsNumber||0;}
+  function valOrZero(id){return val(id)||0;}
   if(original && (original.positionSource!=='measured offsets'||original.fitWall)){
     const check=document.createElement('input');check.type='checkbox';check.id='verifiedPosition';
     check.style.width='auto';
-    const label=document.createElement('label');label.append(check,' I measured these wall offsets on site.');
+    const label=document.createElement('label');label.className='inline-check';label.append(check,' I measured these wall offsets on site.');
     $('fields').append(label);
+    if(original.sketched&&original.approximate&&original.positionSource==='placed on plan'){
+      label.lastChild.textContent=' Size and position checked on site';
+      $('approximate').closest('label').hidden=true;
+      check.onchange=()=>{$('approximate').checked=!check.checked;};
+    }
   }
+  offerFullHeight($('height'),kind,original);
   if(original?.section==='round')$('depth').closest('label').hidden=true;
   function refreshLocator(){
     if(kind==='Column'){
       $('span').disabled=isRound();$('span').closest('label').hidden=isRound();
-      $('width').closest('label').firstChild.textContent=isRound()?'Diameter (mm)':'Plan depth across wall (mm)';
+      $('width').closest('label').firstChild.textContent=measureLabel(isRound()?'Diameter (mm)':'Plan depth across wall (mm)');
       $('rotation').closest('details').hidden=isRound();
     }
     drawLocator();
@@ -543,15 +1461,40 @@ function featureForm(kind,original){
     };
   };
   $('fields').oninput=refreshLocator;
+  if(acFloor)showAcDrop($('acBottom'),original);
   refreshLocator();
   $('run').focus();
 }
+// A phone keyboard's Next key steps through only the fields in the open
+// section. Do not submit a half-complete size or open optional details.
+function phoneEntries(){
+  return [...$('fields').querySelectorAll('input:not(:disabled):is([data-min-mm],.height-mm,#roomName,#beamGap),select:required:invalid')]
+    .filter(input=>input.getClientRects().length&&!input.readOnly);
+}
+$('fields').addEventListener('focusin',e=>{
+  if(!narrowWorkspace.matches)return;
+  const entries=phoneEntries(),index=entries.indexOf(e.target);
+  if(index>=0&&e.target.matches('input'))e.target.enterKeyHint=index<entries.length-1?'next':'done';
+});
+$('fields').addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||e.defaultPrevented||!narrowWorkspace.matches||!e.target.matches('input'))return;
+  const entries=phoneEntries(),index=entries.indexOf(e.target);
+  if(index<0||!entries[index+1])return;
+  e.preventDefault();
+  if(e.target.reportValidity()){entries[index+1].focus();entries[index+1].select?.();}
+});
 $('form').onsubmit=e=>{
-  e.preventDefault();const before=structuredClone(actions),previousRoom=key;
-  try{const prepared=activeForm()===false;if(prepared){sheet.close();draw();board.scrollIntoView({block:'nearest'});return;}if(previousRoom===key)history.push(before);sheet.close();persist();}catch(err){$('error').textContent=err.message;}
+  e.preventDefault();
+  const maths=$('fields').querySelector('.tape-math:not([hidden])');
+  if(maths&&($('partA').value||$('partB').value)){
+    maths.open=true;maths.querySelector('output').textContent='Tap Add, Subtract or Clear before saving.';maths.scrollIntoView({block:'nearest'});return;
+  }
+  const existing=new Set(features()),before=structuredClone(actions),previousRoom=key;
+  try{const prepared=activeForm()===false;if(prepared){sheet.close();draw();board.scrollIntoView({block:'nearest'});return;}if(previousRoom===key){checkpoint(before);inspected=features().find(f=>!existing.has(f))??null;}sheet.close();persist();}catch(err){$('error').textContent=err.message;}
 };
 $('cancel').onclick=()=>sheet.close();
-$('undo').onclick=()=>{resetPlacement();if(history.length){actions=history.pop();persist();}};
+$('undo').onclick=()=>{if(!history.length)return;resetPlacement();selectedWall=null;redoHistory.push(structuredClone(actions));actions=history.pop();persist();};
+$('redo').onclick=()=>{if(!redoHistory.length)return;resetPlacement();selectedWall=null;history.push(structuredClone(actions));actions=redoHistory.pop();persist();};
 $('boundaryTools').prepend(makeTool('Wall'));
 $('objectTools').append(...quickTools.filter(k=>k!=='Wall').map(makeTool));
 $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showModal();};
@@ -561,9 +1504,62 @@ let registerWasOpen, printView;
 window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines().join('\n');registerWasOpen=$('register').open;$('register').open=true;});
 window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan}=printView);printView=null;draw();$('register').open=registerWasOpen;});
 $('print').onclick=()=>window.print();
-$('plus').onclick=()=>{zoom=Math.min(4,zoom*1.5);draw();};
-$('minus').onclick=()=>{zoom=Math.max(1,zoom/1.5);if(zoom===1)pan={x:0,y:0};draw();};
-$('fit').onclick=()=>{zoom=1;pan={x:0,y:0};draw();};
+function zoomAt(next,clientX,clientY){
+  if(!camera||move||resizeDrag||drag||printView)return;
+  next=Math.max(.25,Math.min(12,next));
+  if(!Number.isFinite(next)||next===zoom)return;
+  const view=board.viewBox.baseVal;
+  if(Number.isFinite(clientX)&&Number.isFinite(clientY)){
+    const p=new DOMPoint(clientX,clientY).matrixTransform(board.getScreenCTM().inverse());
+    const factor=1-zoom/next;
+    pan={x:pan.x+(p.x-view.x-view.width/2)*factor,y:pan.y+(p.y-view.y-view.height/2)*factor};
+  }
+  zoom=next;moveViewport();
+}
+function fitPlan(){zoom=1;pan={x:0,y:0};draw();}
+$('plus').onclick=()=>zoomAt(zoom*1.5);
+$('minus').onclick=()=>zoomAt(zoom/1.5);
+$('fit').onclick=fitPlan;
+let safariScale=null,gestureTimer;
+function endGesture(){
+  clearTimeout(gestureTimer);
+  safariScale=null;
+}
+function renewGesture(){
+  clearTimeout(gestureTimer);
+  gestureTimer=setTimeout(endGesture,750);
+}
+board.addEventListener('wheel',e=>{
+  if(!camera||move||resizeDrag||drag||printView)return;
+  e.preventDefault();
+  if(safariScale!==null)return;
+  const unit=e.deltaMode===1?16:e.deltaMode===2?board.clientHeight:1;
+  if(e.ctrlKey||e.metaKey){
+    zoomAt(zoom*Math.exp(-Math.max(-160,Math.min(160,e.deltaY*unit))*.012),e.clientX,e.clientY);
+  }else{
+    const scale=camera.scale*zoom;
+    pan={x:pan.x+e.deltaX*unit/scale,y:pan.y+e.deltaY*unit/scale};moveViewport();
+  }
+},{passive:false});
+board.addEventListener('gesturestart',e=>{
+  if(touches.size){e.preventDefault();return;}
+  if(!steps().length||move||drag)return;
+  e.preventDefault();safariScale=zoom;renewGesture();
+},{passive:false});
+board.addEventListener('gesturechange',e=>{
+  if(touches.size||safariScale===null)return;
+  e.preventDefault();renewGesture();zoomAt(safariScale*e.scale,e.clientX,e.clientY);
+},{passive:false});
+board.addEventListener('gestureend',e=>{if(safariScale!==null)e.preventDefault();endGesture();},{passive:false});
+board.addEventListener('gesturecancel',endGesture);
+board.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(['+','='].includes(e.key))zoomAt(zoom*1.5);
+  else if(e.key==='-')zoomAt(zoom/1.5);
+  else if(e.key==='0')fitPlan();
+  else return;
+  e.preventDefault();
+});
 $('cancelPick').onclick=()=>{if(pickingRun){resetPlacement();draw();}else pickAnchor?.(null);};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickAnchor)pickAnchor(null);});
 function setFocusMode(expanded){
@@ -580,18 +1576,188 @@ $('focusPlan').onclick=()=>setFocusMode(!document.body.classList.contains('focus
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape' && !document.querySelector('dialog[open]') && document.body.classList.contains('focus-mode'))setFocusMode(false);
 });
+// Keep a pending object separate from the saved room. Never replay it over
+// a different revision or overwrite another tab's room.
+const recoveryKey=()=>key+'-pending-object';
+function rememberObject(){
+  if(!changedPlacement()||unsaved)return;
+  const inputs=Object.fromEntries([...$('placeFields').querySelectorAll('input,select')].map(el=>[el.id,el.type==='checkbox'?el.checked:el.value]));
+  const {w,original,...state}=placement;
+  try{
+    localStorage.setItem(recoveryKey(),JSON.stringify({base:savedRaw,unit:measureUnit,
+      index:original?features().indexOf(original):-1,wall:w.index,state,inputs,sizes,
+      beamIds:features().map(f=>f.uid?null:beamId(f))}));
+  }catch{$('saved').textContent='Save before leaving';}
+}
+function recoverObject(){
+  if(!roomReadable)return;
+  try{
+    const copy=JSON.parse(localStorage.getItem(recoveryKey()));
+    if(!copy||copy.base!==savedRaw)return;
+    const original=features()[copy.index]||null;
+    const w=wallsFor(steps())[copy.wall];
+    if(!w||!Object.hasOwn(catalogue,copy.state.kind)||!Object.hasOwn(units,copy.unit))return;
+    features().forEach((f,i)=>{
+      const id=copy.beamIds?.[i];
+      if(['Beam','Girder'].includes(f.kind)&&typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))previewBeamId(f,id);
+    });
+    sizes=copy.sizes;measureUnit=copy.unit;$('measureUnit').value=measureUnit;
+    startPlacement(copy.state.kind,copy.state.anchor,original);
+    Object.assign(placement,copy.state,{w,original});
+    for(const el of $('placeFields').querySelectorAll('input,select'))
+      if(Object.hasOwn(copy.inputs,el.id)){
+        if(el.type==='checkbox'){
+          el.checked=copy.inputs[el.id]===true;
+          if(el.id==='p_heightFull')el.dispatchEvent(new Event('input'));
+        }else el.value=copy.inputs[el.id];
+      }
+    refreshPlacement();$('status').textContent='Recovered an unfinished measurement. Check it before saving.';
+  }catch{$('status').textContent='Could not restore the unfinished edit. Check the saved drawing.';}
+}
+window.addEventListener('pagehide',rememberObject);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberObject();});
+function confirmChange(resume){
+  if(!changedPlacement()){resume();return;}
+  const dialog=$('pendingEdit');
+  $('pendingText').textContent=(catalogue[placement.kind]?.label||'Object')+' · '+(lastValid?sizeText(lastValid):'Finish the measurements before saving.');
+  $('pendingSave').disabled=!lastValid;
+  $('pendingStay').onclick=()=>dialog.close();
+  $('pendingDiscard').onclick=()=>{dialog.close();resetPlacement();draw();resume();};
+  $('pendingSave').onclick=()=>{
+    dialog.close();$('place').requestSubmit();
+    if(!placement&&!unsaved)resume();
+  };
+  dialog.showModal();
+}
+document.addEventListener('click',e=>{
+  if(!changedPlacement())return;
+  const btn=e.target.closest('#primaryTools button,#more,#newRoom,#repeatObject,#wallRows button,#items button,#checkRows button,#undo,#redo,#editShape,#nextSection,#anotherBeam,#splitColumn');
+  if(!btn)return;
+  e.stopImmediatePropagation();e.preventDefault();
+  // Register rows are rebuilt on every canvas refresh.
+  const parent=btn.parentElement,index=[...parent.children].indexOf(btn);
+  confirmChange(()=>{(btn.isConnected?btn:parent.children[index])?.click();});
+},true);
+// Keep paper sketches and unclassified site marks distinct. A mark has no
+// physical size and must be reviewed before planner handoff.
+function drawSketchTools(walls,details,busy,closed,scale){
+  $('sketchBar').hidden=!!printView||busy;
+  $('sketchMode').setAttribute('aria-pressed',String(sketching));
+  $('sketchMode').textContent=sketching?'✓ Sketching':'Sketch first';
+  $('sketchDirection').hidden=!sketching||closed||!!sketchKind;
+  $('markSpot').hidden=!walls.length;
+  $('markSpot').textContent=sketchKind==='pin'?'Done':sketchKind?'Cancel':'+ Mark';
+  $('sketchTip').textContent=sketchKind==='pin'?'Tap to mark unknown items. Finish to review.':
+    sketchKind?catalogue[sketchKind].label+' · '+(gapTypes.has(sketchKind)?'Swipe along the wall':'Drag corner to corner')+' or tap for sizes':
+    sketching?(closed?'Tap to edit · Drag to move':walls.length?'Swipe to add walls':'Swipe your first wall'):
+    !walls.length?'Measure as you go or add lengths later':details.marks?.length?details.marks.length+' unreviewed marks':'';
+  if(sketchKind){
+    for(const btn of $('primaryTools').querySelectorAll('[data-kind]')){
+      const active=btn.dataset.kind===sketchKind;
+      btn.classList.toggle('current',active);btn.setAttribute('aria-pressed',String(active));
+    }
+  }
+  if(printView||busy)return;
+  for(const [i,p] of (details.marks||[]).entries()){
+    const g=svg('g',{'data-pin':i,transform:'translate('+p.x+' '+p.y+') scale('+(1/scale)+')','aria-label':'Pending mark '+(i+1)});
+    g.append(svg('circle',{r:12,fill:'#fff3cf',stroke:'#965207','stroke-width':1.6}),
+      svg('text',{x:0,y:4,'font-size':12,'font-weight':700,'text-anchor':'middle',fill:'#734200'},String(i+1)));
+  }
+}
+$('sketchMode').onclick=()=>{
+  resetPlacement();sketching=!sketching;preferredMode='auto';
+  document.body.classList.toggle('sketching',sketching);
+  draw();board.focus({preventScroll:true});
+};
+$('markSpot').onclick=()=>{
+  const cancel=!!sketchKind;resetPlacement();
+  if(!cancel)sketchKind='pin';
+  draw();
+};
+function editMark(index){
+  const details=roomDetails(actions),pin=details.marks[index];
+  const objects=features();
+  const walls=wallsFor(steps());
+  const distanceTo=o=>gapTypes.has(o.kind)?distance(along(walls[o.wall],o.run+o.span/2),pin):
+    Math.min(...footprint(walls[o.wall],o).map(p=>distance(p,pin)));
+  const options=objects.map((o,i)=>({o,i,d:distanceTo(o)})).sort((a,b)=>a.d-b.d);
+  openForm('Mark '+(index+1),' <div id="pinFormList"><label>Site note<input id="pinNote" maxlength="80" placeholder="What is here?"></label>'+
+    '<label>Review<select id="pinAction"><option value="pending">Keep for later</option><option value="note">Note only · no separate obstacle</option><option value="drop">Remove accidental mark</option></select></label></div>',()=>{
+    const label=$('pinNote').value.trim(),mode=$('pinAction').value;
+    const marks=details.marks.slice(),change={marks};
+    if(mode==='pending')marks[index]={...pin,label};
+    else{
+      if(mode==='note'&&!label)throw Error('Add a short note before clearing the mark.');
+      if(mode!=='drop'){
+        const note=[mode==='note'?'Site note':'Covered by '+$('pinAction').selectedOptions[0].textContent,label].filter(Boolean).join(' · ');
+        change.notes=[details.notes,note].filter(Boolean).join('\n');
+        if(change.notes.length>4096)throw Error('Shorten the site notes before saving.');
+      }
+      marks.splice(index,1);
+    }
+    updateSurvey(change);
+  });
+  $('pinNote').value=pin.label;
+  for(const {o,i} of options)$('pinAction').add(new Option('Already recorded · '+featureName(o)+' #'+(i+1),String(i)));
+  const locate=document.createElement('button');
+  locate.type='button';locate.textContent='Show on drawing';
+  locate.onclick=()=>{
+    guideReturn=null;sheet.close();resetPlacement();draw();
+    const v=board.viewBox.baseVal;
+    pan.x+=pin.x-v.x-v.width/2;pan.y+=pin.y-v.y-v.height/2;
+    zoom=Math.max(zoom,1.65);draw();board.scrollIntoView({block:'center'});
+  };
+  $('pinFormList').append(locate);
+}
+function drawFootprintStroke(e,release){
+  const {pt,kind,existing}=sketchPress,end=point(e),scale=board.getScreenCTM().a;
+  clearWallPreview();
+  if(release)sketchPress=null;
+  if(kind==='pin'){
+    if(!release)return;
+    const marks=roomDetails(actions).marks||[];
+    if(marks.length>=500){$('sketchTip').textContent='Review existing marks first.';return;}
+    checkpoint(structuredClone(actions));
+    updateSurvey({marks:marks.concat({x:end.x,y:end.y,label:''})});persist();return;
+  }
+  if(distance(pt,end)*scale<7){
+    if(release){sketchKind=null;if(!existing)prepareObject(kind);else if(existing.outline||existing.kind==='WallFace')openTappedFeature(existing);else startPlacement(existing.kind,pt,existing);}
+    return;
+  }
+  try{
+    const walls=wallsFor(steps());
+    const item=sketchFootprint(walls,features(),kind,pt,end,Math.min(100,wallSnapDistance(e)));
+    if(kind==='Column')item.roomLevel='full';
+    if(kind==='Ceiling')item.ceilingRole='level';
+    if(!release){
+      const w=walls[item.wall],pts=gapTypes.has(kind)?[along(w,item.run),along(w,item.run+item.span)]:footprint(w,item);
+      wallPreview=svg('path',{d:scenePath({points:pts,closed:!gapTypes.has(kind)}),fill:'#11756324',stroke:'#116652','stroke-width':3/scale,'pointer-events':'none'});
+      $('sketchTip').textContent='≈ '+liveMeasure(item.span)+(item.width?' × '+liveMeasure(item.width):'');
+      return;
+    }
+    checkpoint(structuredClone(actions));actions.push(item);sketchKind=null;persist();
+  }catch(err){$('sketchTip').textContent=err.message;}
+}
+board.addEventListener('pointercancel',()=>{sketchPress=null;});
 function resetPlacement(){
+  sketchKind=null;sketchPress=null;
+  endResize(false);$('dragLens').hidden=true;
+  if(placement)try{localStorage.removeItem(recoveryKey());}catch{}
+
+  selectedWall=null;clearWallPreview();inspected=null;hovering=null;hoverIssue='';alignment=[];
   sizes=null;tool=null;placement=null;lastValid=null;move=null;pickingRun=null;if(!pickAnchor)$('cancelPick').hidden=true;
   $('place').hidden=true;
 }
 $('box').onclick=()=>{
   const corners=['Top left','Top right','Bottom right','Bottom left'];
   const fields=corners.map((label,i)=>number('corner'+i,label+' radius (mm)',0,false)).join('');
-  openForm('Rectangular room',number('boxWidth','Overall inside width (mm)',.01)+number('boxLength','Overall inside length (mm)',.01)+
+  const needHeight=!sketching&&!roomHeight(roomDetails(actions));
+  openForm('Rectangular room',number('boxWidth','Overall inside width (mm)',.01)+number('boxLength','Overall inside length (mm)',.01)+(needHeight?heightFields():'')+
     '<details><summary>Rounded corners</summary><p class="hint">For a quarter-round, extend the two straight faces to their imaginary corner. Measure from that corner to where the curve starts. The setback on each face equals the radius. Leave sharp corners blank.</p>'+fields+'</details>',()=>{
     const radii=corners.map((_,i)=>$('corner'+i).value?val('corner'+i):0);
     const boundary=rectangleWalls(val('boxWidth'),val('boxLength'),radii);
     checkStraightBoundary(wallsFor(boundary));
+    if(needHeight)updateSurvey(readRoomHeight());
     actions.push(...boundary);
   });
 };
@@ -600,43 +1766,138 @@ function closeBoundary(){
   const closing=closingWall(wallsFor(steps()).at(-1).end);
   try { checkStraightBoundary(wallsFor([...steps(),closing])); }
   catch(err){$('status').textContent=err.message;return;}
-  history.push(structuredClone(actions));
+  checkpoint(structuredClone(actions));
   actions.push(closing);
   persist();
 }
 $('closeRoom').onclick=closeBoundary;
+function readLevels(kind,prefix){
+  return Object.fromEntries(verticalFields(kind).map(([k])=>[k,!$(prefix+k)?.disabled&&$(prefix+k)?.value?val(prefix+k):null]));
+}
+function gapReading(mm){return mm<0?liveMeasure(-mm)+' outside':liveMeasure(mm);}
 function guideText(gaps,f){
-  const text=gaps.map(g=>g.side+' '+(g.mm==null?'Open':Number(g.mm.toFixed(1))+' mm')).join(' · ');
-  return [f.pointOnly?'From centre':'',text,ductLevel(f,roomDetails(actions).slab)].filter(Boolean).join(' / ');
+  const text=gaps.map(g=>g.side+' '+(g.mm==null?'Open':gapReading(g.mm)+(g.wall==null?' to separate face':' to W'+(g.wall+1)))).join(' · ');
+  const ws=wallsFor(steps()),objects=features(),fit=obstacleClearances(ws,objects,f).fit;
+  const closest=fit&&!fit.outside&&Number.isFinite(fit.mm)?'Nearest W'+(fit.wall+1)+' · '+measure(fit.mm):'';
+  return displayMeasures([...objectWarnings(ws,objects,f,roomDetails(actions),fit),closest,f.pointOnly?'From centre':'',text,levels(f,roomDetails(actions).slab,features())].filter(Boolean).join(' / '));
+}
+const clearancePreview='<figure class="clearance-preview"><svg id="clearanceMap" role="img" aria-label="Selected section, its wall faces and edge gaps"></svg><svg id="bendDetail" hidden role="img" aria-label="Zoomed bend"></svg><output id="mapReadings"></output><figcaption>Dashed lines measure from the outside edge to the wall face.</figcaption></figure>';
+function renderClearanceMap(f,original,gaps,chain=[]){
+  const map=$('clearanceMap');if(!map)return;
+  const scene=geometry(steps(),features().filter(o=>o!==original).concat(chain,f),roomDetails(actions).slab);
+  const pts=scene.walls.flatMap(arcExtrema).concat(scene.paths.flatMap(p=>p.points.concat(p.extrema||[])));
+  const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);
+  const dx=Math.max(...xs)-x,dy=Math.max(...ys)-y,pad=Math.max(dx,dy,1)*.075;
+  map.replaceChildren();map.setAttribute('viewBox',[x-pad,y-pad,dx+2*pad,dy+2*pad].join(' '));
+  function mark(tag,attrs,text){const e=document.createElementNS(map.namespaceURI,tag);
+    for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(text)e.textContent=text;map.append(e);}
+  for(const p of scene.paths){
+    const active=p.feature===f,stroke=active?'#a24d1a':chain.includes(p.feature)?'#097569':p.feature?'#a9b7b2':'#29483f';
+    const attrs={stroke,fill:p.closed?stroke:'none','fill-opacity':active?.32:.08,'stroke-width':active?2.4:1.3,'vector-effect':'non-scaling-stroke'};
+    if(p.center)mark('circle',{...attrs,cx:p.center.x,cy:p.center.y,r:p.radius});else mark('path',{...attrs,d:scenePath(p)});
+  }
+  for(const g of gaps.filter(g=>g.end)){
+    mark('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#10796a','stroke-width':1.5,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
+    mark('circle',{cx:g.end.x,cy:g.end.y,r:pad*.11,fill:'#10796a'});
+    if(g.wall!=null)mark('text',{x:g.end.x+pad*.15,y:g.end.y-pad*.12,'font-size':pad*.62,fill:'#154f41',stroke:'white','stroke-width':pad*.12,'paint-order':'stroke'},'W'+(g.wall+1));
+  }
+  $('mapReadings').textContent=displayMeasures(gaps.map(g=>g.side+' '+(g.end?gapReading(g.mm)+(g.wall==null?' to separate face':' to W'+(g.wall+1)):'open')).join(' · '));
+  const detail=$('bendDetail');detail.replaceChildren();
+  const bend=scene.paths.find(p=>p.feature===f&&f.route?.turn);
+  detail.toggleAttribute('hidden',!bend);
+  if(bend){
+    const ext=bend.points.concat(bend.extrema||[]),xx=ext.map(p=>p.x),yy=ext.map(p=>p.y);
+    const size=Math.max(Math.max(...xx)-Math.min(...xx),Math.max(...yy)-Math.min(...yy))*1.65;
+    detail.setAttribute('viewBox',[(Math.max(...xx)+Math.min(...xx)-size)/2,(Math.max(...yy)+Math.min(...yy)-size)/2,size,size].join(' '));
+    for(const el of map.querySelectorAll('path,circle,line')){
+      const clone=el.cloneNode();
+      if(clone.localName==='circle'&&clone.getAttribute('fill')==='#10796a')clone.setAttribute('r',size*.012);
+      detail.append(clone);
+    }
+    detail.setAttribute('aria-label','Bend detail, inside radius '+measure(f.route.radius));
+  }
 }
 function formClearances(f,original){
   const {gaps}=obstacleClearances(wallsFor(steps()),features(),f,original);
-  $('formGuides').textContent=guideText(gaps,f);
+  $('formGuides').textContent=guideText(gaps,f);renderClearanceMap(f,original,gaps);
 }
 function outlineForm(original){
   const walls=wallsFor(steps());
   const kinds=outlineKinds.map(k=>'<option value="'+k+'">'+catalogue[k].label+'</option>').join('');
   const refs=walls.map(w=>'<option value="'+w.index+'">W'+(w.index+1)+(w.rise?' chord':'')+'</option>').join('');
-  openForm('Measured outline','<label>Site object<select id="outlineKind">'+kinds+'</select></label><label>Name<input id="outlineName" maxlength="48"></label>'+
-    '<label>Measure from start of<select id="outlineRef">'+refs+'</select></label><p class="hint">Enter corners in order around the outside. X runs along the reference wall. Y is positive to the right of travel. For a curved reference, use its straight chord.</p>'+
-    '<label class="inline-check"><input type="checkbox" id="curveEdges"> Include curved edges</label><p hidden class="hint" id="edgeHint">At the midpoint between this corner and the next, enter the offset to the curved edge. Facing the next corner, right is positive and left is negative. Leave straight edges blank.</p><button type="button" id="outlineAdd">Add corner</button><div id="outlineRows"></div><div id="outlineLevels"></div>',()=>{
-    const kind=$('outlineKind').value,points=[...$('outlineRows').children].map(row=>({
-      x:row.querySelector('[data-axis=x]').valueAsNumber,y:row.querySelector('[data-axis=y]').valueAsNumber,...($('curveEdges').checked && row.querySelector('[data-axis=rise]').value?{rise:row.querySelector('[data-axis=rise]').valueAsNumber}:{})}));
-    const f={type:'feature',kind,name:$('outlineName').value.trim(),outline:points,wall:Number($('outlineRef').value),
-      ...outlineBounds(points),gap:0,side:1,positionSource:'measured offsets'};
+  const directions=[['Right →',1,0],['Down ↓',0,1],['Left ←',-1,0],['Up ↑',0,-1]];
+  const ref=original?.wall??0;
+  const old=original?footprint(walls[ref],original):[];
+  let start=old[0], picked=false;
+  const oldSides=old.slice(1).map((p,i)=>{
+    const dx=p.x-old[i].x,dy=p.y-old[i].y;
+    const dir=directions.findIndex(([,x,y])=>Math.abs(dx*y-dy*x)<1e-7&&dx*x+dy*y>0);
+    return {dir,length:distance(old[i],p)};
+  });
+  const canWalk=!original?.outline?.some(p=>p.rise)&&oldSides.every(s=>s.dir>=0);
+  const walking=()=>$('shapeMethod').value==='sides';
+  const fromTape=()=>$('walkAlong')?.value.trim()||$('walkAcross')?.value.trim();
+  function walkOrigin(){
+    if(!fromTape())return start;
+    const w=walls[Number($('walkRef').value)],far=$('walkEnd').value==='end';
+    const run=measuredGap($('walkAlong')),gap=measuredGap($('walkAcross'));
+    return along(w,far?w.length-run:run,Number($('walkSide').value)*gap);
+  }
+  const walkPoints=()=>{
+    const anchor=walkOrigin();
+    if(!anchor)throw Error('Tap a corner or enter its two tape distances.');
+    const pts=[{...anchor}];
+    for(const row of $('sideRows').children){
+      const length=inputMm(row.querySelector('input'));
+      if(!(length>0))throw Error('Enter a length for each side.');
+      const [,dx,dy]=directions[row.querySelector('select').selectedIndex],p=pts.at(-1);
+      const bend=row.querySelector('.side-bend').value;
+      if(bend!=='straight'){
+        const midpoint=inputMm(row.querySelector('.side-rise'));
+        if(!(midpoint>0&&midpoint<=length/2))throw Error('Enter the gap at the middle, up to half the straight length.');
+        p.rise=(bend==='right'?1:-1)*midpoint;
+      }
+      pts.push({x:p.x+dx*length,y:p.y+dy*length});
+    }
+    if(pts.length>1 && distance(pts[0],pts.at(-1))<1e-6)pts.pop();
+    return pts;
+  };
+  const walkWall=()=>fromTape()?Number($('walkRef').value):ref;
+  const readPoints=()=>walking()?walkPoints().map(p=>({...toOffsets(walls[walkWall()],p),...(p.rise?{rise:p.rise}:{})})):
+    [...$('outlineRows').children].map(row=>({
+      x:inputMm(row.querySelector('[data-axis=x]')),y:inputMm(row.querySelector('[data-axis=y]')),...($('curveEdges').checked && row.querySelector('[data-axis=rise]').value?{rise:inputMm(row.querySelector('[data-axis=rise]'))}:{})}));
+  openForm('Custom shape','<label>What are you drawing?<select id="outlineKind">'+kinds+'</select></label><label>Name (optional)<input id="outlineName" maxlength="48"></label>'+
+    '<label>How do you want to draw it?<select id="shapeMethod"><option value="sides">Direction and length</option><option value="corners">Distances from a wall · includes curves</option></select></label>'+
+    '<fieldset id="walkShape"><button id="pickShapeStart" type="button">Tap first corner on plan</button><details id="walkTape"><summary>Or measure from a wall corner</summary><label>Reference wall<select id="walkRef">'+refs+'</select></label><div class="pair"><label>Measure from<select id="walkEnd"></select></label><label>Side<select id="walkSide"></select></label></div><div class="pair">'+number('walkAlong','Along wall (mm)',0,false)+number('walkAcross','Gap to wall (mm)',0,false)+'</div></details><p class="hint">Follow the outside edge. For each side, choose the direction you see on the plan and enter its tape length.</p><div id="sideRows"></div><button type="button" id="addShapeSide">Add side</button><p id="closingSide" class="hint"></p></fieldset>'+
+    '<fieldset id="cornerShape"><label>Which wall are you measuring from?<select id="outlineRef">'+refs+'</select></label><p class="hint">Start at the first end of this wall and face its other end. For each corner, measure along the wall, then across to the corner. Choose a direction and enter a positive distance. For a curved wall, use the straight line between its ends.</p>'+
+    '<label class="inline-check"><input type="checkbox" id="curveEdges"> Include curved sides</label><p hidden class="hint" id="edgeHint">Halfway between two corners, measure from the straight line to the curve. Facing the next corner, choose the side it curves towards.</p><button type="button" id="outlineAdd">Add corner</button><div id="outlineRows"></div></fieldset><div id="outlineLevels"></div>',()=>{
+    const kind=$('outlineKind').value,points=readPoints();
+    if(walking()&&points.length<3)throw Error('Add at least two sides that turn a corner.');
+    const f={type:'feature',kind,...identityFields(original),name:$('outlineName').value.trim(),outline:points,wall:walking()?walkWall():Number($('outlineRef').value),
+      ...outlineBounds(points),gap:0,side:1,positionSource:walking()?(picked?'placed on plan':original?.positionSource??'placed on plan'):'measured offsets'};
     if($('approximate').checked)f.approximate=true;
+    if($('outlineVerified')?.checked||walking()&&fromTape())f.positionSource='measured offsets';
     for(const [k] of verticalFields(kind))f[k]=$('out_'+k).value?val('out_'+k):null;
+    if(kind==='Ceiling')f.ceilingRole=$('ceilingRole').value;
+    reconcileHeightEdit(f,original);
+    readFullHeight(f,'out_height');
+    if(original?.wholeCeiling&&kind==='Ceiling'&&f.wall===original.wall&&points.length===original.outline.length&&
+       points.every((p,i)=>distance(p,original.outline[i])<1e-6&&(p.rise||0)===(original.outline[i].rise||0)))f.wholeCeiling=true;
+    requireBeamDrop(f,roomDetails(actions).slab,features());
     addFeature(walls,features().filter(o=>o!==original),f);
     if(original)actions[actions.indexOf(original)]=f;else actions.push(f);
   });
   $('fields').insertAdjacentHTML('beforeend',estimateField);$('approximate').checked=!!original?.approximate;
+  $('fields').insertAdjacentHTML('beforeend','<label class="inline-check"><input id="outlineVerified" type="checkbox"> I measured the starting position on site</label>');
   const addPoint=p=>{
     const row=document.createElement('div');row.className='outline-row';
     for(const axis of ['x','y','rise']){
-      const label=document.createElement('label');label.textContent=axis==='rise'?'Midpoint offset (mm)':axis.toUpperCase()+' (mm)';
+      const label=document.createElement('label');label.textContent=axis==='rise'?'Gap to curve at middle (mm)':axis==='x'?'Along wall from start (mm)':'Across from wall (mm)';
       if(axis==='rise')label.hidden=!$('curveEdges').checked;
-      const input=document.createElement('input');input.type='number';input.step='any';input.required=axis!=='rise';input.dataset.axis=axis;
-      if(p?.[axis]!=null)input.value=p[axis];label.append(input);row.append(label);
+      const input=document.createElement('input');input.type='text';input.dataset.length='';input.required=axis!=='rise';input.dataset.axis=axis;
+      if(p?.[axis]!=null)put(input,p[axis]);if(label.firstChild)label.firstChild.textContent=measureLabel(label.firstChild.textContent);label.append(input);row.append(label);
+      const axes=wallDirections(walls[Number($('outlineRef').value)]);
+      directed(input,...(axis==='rise'?['Bend right','Bend left']:axes[axis==='x'?0:1]));
     }
     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.onclick=()=>row.remove();
     row.append(remove);$('outlineRows').append(row);
@@ -647,28 +1908,87 @@ function outlineForm(original){
     $('edgeHint').hidden=!$('curveEdges').checked;
     for(const el of $('outlineRows').querySelectorAll('[data-axis=rise]'))el.parentElement.hidden=!$('curveEdges').checked;
   };
+  $('outlineRef').value=original?.wall??0;
   for(const p of original?.outline||[null,null,null])addPoint(p);
   $('outlineAdd').onclick=()=>addPoint(null);
   $('outlineKind').value=original?.kind||'Duct';$('outlineRef').value=original?.wall??0;$('outlineName').value=original?.name||'';
+  $('outlineRef').onchange=()=>{
+    const axes=wallDirections(walls[Number($('outlineRef').value)]);
+    for(const el of $('outlineRows').querySelectorAll('[data-axis=x],[data-axis=y]')){
+      const dir=directionControls.get(el);
+      axes[el.dataset.axis==='x'?0:1].forEach((text,i)=>dir.options[i].text=text);
+    }
+    refresh();
+  };
+  $('fields').insertAdjacentHTML('afterbegin',clearancePreview);
   const setLevels=()=>{
     const kind=$('outlineKind').value;
-    $('outlineLevels').innerHTML=verticalFields(kind).map(([k,l])=>number('out_'+k,l+' (mm)',0,false)).join('');
-    if(original && kind===original.kind)for(const [k] of verticalFields(kind))$('out_'+k).value=original[k]??'';
+    $('outlineLevels').innerHTML=ceilingField(kind,original)+verticalFields(kind).map(([k,l])=>number('out_'+k,l+' (mm)',0,false)).join('');
+    if(original && kind===original.kind)for(const [k] of verticalFields(kind))put($('out_'+k),original[k]);
+    offerFullHeight($('out_height'),kind,original);
   };
   setLevels();$('outlineKind').onchange=setLevels;
   $('fields').insertAdjacentHTML('beforeend','<p class="hint" id="formGuides"></p>');
   const refresh=()=>{
-    const outline=[...$('outlineRows').children].map(row=>{
-      const read=axis=>row.querySelector('[data-axis='+axis+']').valueAsNumber;
-      return {x:read('x'),y:read('y'),rise:$('curveEdges').checked?read('rise')||0:0};
-    });
-    try{outlineBounds(outline);formClearances({wall:Number($('outlineRef').value),outline,kind:$('outlineKind').value,
-      drop:$('out_drop')?.valueAsNumber,localSlab:$('out_localSlab')?.value?val('out_localSlab'):null});}
-    catch{$('formGuides').textContent='';}
+    try{
+      const outline=readPoints();
+      if(walking())$('closingSide').textContent=outline.length>2?'Last side back to first corner · '+measure(distance(outline[0],outline.at(-1))):'';
+      outlineBounds(outline);formClearances({wall:walking()?walkWall():Number($('outlineRef').value),outline,kind:$('outlineKind').value,
+      ...readLevels($('outlineKind').value,'out_')},original);}
+    catch(err){$('clearanceMap').replaceChildren();$('mapReadings').textContent='';$('formGuides').textContent=err.message;if(walking())$('closingSide').textContent=err.message;}
   };
+  const addSide=(dir,length)=>{
+    const row=document.createElement('div');row.className='shape-side';
+    const heading=document.createElement('strong');
+    const direction=document.createElement('label');direction.textContent='Direction';
+    const select=document.createElement('select');
+    directions.forEach(([label])=>select.add(new Option(label)));
+    select.selectedIndex=dir;direction.append(select);
+    const measure=document.createElement('label');measure.textContent=measureLabel('Length (mm)');
+    const input=document.createElement('input');input.type='text';input.dataset.length='';input.dataset.minMm='0.01';input.required=true;
+    if(length!=null)put(input,length);
+    measure.append(input);
+    const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';
+    remove.onclick=()=>{row.remove();numberSides();refresh();};
+    const bend=document.createElement('select');
+    bend.className='side-bend';bend.setAttribute('aria-label','Edge shape');
+    for(const [label,value] of [['Straight','straight'],['Curve right','right'],['Curve left','left']])bend.add(new Option(label,value));
+    const gap=words('label','Middle gap ('+unitName()+')');
+    const mid=document.createElement('input');mid.className='side-rise';mid.dataset.length='';gap.append(mid);gap.hidden=true;
+    bend.onchange=()=>{gap.hidden=mid.disabled=bend.value==='straight';refresh();};
+    row.append(heading,direction,measure,bend,gap,remove);$('sideRows').append(row);numberSides();
+  };
+  function numberSides(){[...$('sideRows').children].forEach((row,i)=>row.firstChild.textContent='Side '+(i+1));}
+  if(old.length&&canWalk)for(const side of oldSides)addSide(side.dir,side.length);
+  else {addSide(0);addSide(1);}
+  $('addShapeSide').onclick=()=>{addSide(0);refresh();$('sideRows').lastChild.querySelector('select').focus();};
+  const walkLabels=()=>{
+    const w=walls[Number($('walkRef').value)],axes=wallDirections(w);
+    $('walkEnd').replaceChildren(new Option('Start · '+axes[0][1],'start'),new Option('End · '+axes[0][0],'end'));
+    $('walkSide').replaceChildren(new Option(axes[1][0],'1'),new Option(axes[1][1],'-1'));
+  };
+  $('walkRef').onchange=()=>{walkLabels();refresh();};walkLabels();
+  $('pickShapeStart').textContent=start?'Change first corner on plan':'Tap first corner on plan';
+  $('pickShapeStart').onclick=()=>{
+    sheet.close();board.scrollIntoView({block:'center'});document.body.classList.add('picking');
+    $('status').textContent='Tap the first corner of your shape.';$('cancelPick').hidden=false;
+    pickAnchor=pt=>{
+      pickAnchor=null;document.body.classList.remove('picking');$('cancelPick').hidden=true;
+      if(pt){$('walkAlong').value=$('walkAcross').value='';start={x:pt.x,y:pt.y};picked=true;$('pickShapeStart').textContent='Change first corner on plan';}
+      draw();sheet.showModal();refresh();
+    };
+  };
+  $('shapeMethod').value=canWalk?'sides':'corners';
+  if(original&&!canWalk)$('shapeMethod').options[0].disabled=true;
+  const updateMethod=()=>{
+    $('walkShape').disabled=$('walkShape').hidden=!walking();
+    $('cornerShape').disabled=$('cornerShape').hidden=walking();
+    refresh();
+  };
+  $('shapeMethod').onchange=updateMethod;updateMethod();
   $('fields').oninput=refresh;
   $('outlineRows').onclick=refresh;$('outlineAdd').onclick=()=>{addPoint(null);refresh();};refresh();
-  if(original){$('remove').hidden=false;$('remove').onclick=()=>{history.push(structuredClone(actions));actions.splice(actions.indexOf(original),1);sheet.close();persist();};}
+  if(original){$('remove').hidden=false;$('remove').onclick=()=>removeSiteObject(original);}
 }
 $('outlineTool').onclick=()=>outlineForm();
 function startFace(){
@@ -677,38 +1997,291 @@ function startFace(){
   $('cancelPick').hidden=false;draw();
 }
 $('separateFace').onclick=startFace;
-const runKinds=new Set(['Duct','Beam','Girder','Pipe','ACPipe','FirePipe','WaterPipe','PlumbingPipe','Conduit','CableTray','Grille','Channel','SlidingTrack','Partition']);
+function showAcDrop(input,original,reference){
+  const out=document.createElement('output');
+  out.className='ac-drop';out.setAttribute('aria-live','polite');
+  input.closest('label').after(out);
+  const field=input.closest('form')?.querySelector('#heightArea,#new_localSlab');
+  field?.addEventListener('input',()=>update());
+  const update=()=>{
+    const slab=field?.value?inputMm(field):(!field?original?.localSlab:null)??original?.upperLevel??roomDetails(actions).slab;
+    const floor=!reference||reference.value==='floor';
+    const mm=inputMm(input);
+    const invalid=floor&&Number.isFinite(mm)&&(mm<=0||(slab!=null&&mm>slab+1e-6));
+    const error=mm<=0?'Enter a height above the floor.':'AC bottom is higher than the slab. Check both heights.';
+    if(input.matches('[data-length]'))validateLength(input);
+    else input.setCustomValidity('');
+    if(invalid)input.setCustomValidity(error);
+    out.hidden=!floor;
+    out.classList.toggle('needs-check',invalid);
+    if(!floor)return;
+    const drop=acDrop({kind:'AC',heightReading:{from:'floor',mm}},slab);
+    out.textContent=invalid?error:slab==null?'Slab drop needs a floor-to-slab measurement in Site details.':
+      drop==null?'Floor to slab · '+measure(slab):'Drop below slab · '+measure(drop)+'  ('+measure(slab)+' − '+measure(mm)+')';
+  };
+  input.addEventListener('input',update);
+  reference?.addEventListener('change',update);
+  update();
+}
+// The link records intent. Never infer a link from two equal measurements.
+function offerFullHeight(input,kind,original){
+  const h=roomHeight(roomDetails(actions));
+  if(!input||!fullHeightKinds.has(kind)||(!h&&original?.roomLevel!=='full'))return;
+  const row=document.createElement('label');
+  row.className='inline-check level-link';
+  const box=document.createElement('input');
+  box.type='checkbox';box.id=input.id+'Full';
+  box.checked=original?.roomLevel==='full'||(!original&&kind==='Column');
+  row.append(box,h?'Full height · '+measure(original?.localSlab??h.mm):'Use room height when measured');
+  const label=input.closest('label');
+  label.before(row);
+  const update=()=>{label.hidden=input.disabled=box.checked;};
+  box.addEventListener('input',update);update();
+}
+function readFullHeight(f,id){
+  const box=$(id+'Full');
+  if(!box)return;
+  if(box.checked){f.roomLevel='full';syncRoomLevel(f,roomDetails(actions));}
+  else delete f.roomLevel;
+}
+function wrapMeasure(width,after){
+  const box=document.createElement('details');
+  box.className='wrap-measure';
+  box.innerHTML='<summary>Use a tape around the pipe</summary><div>'+
+    number('wrapLength','One full wrap (mm)',.01,false)+'<button type="button">Use diameter</button></div>';
+  after.after(box);
+  const input=box.querySelector('input'),button=box.querySelector('button');
+  setKeypad(input);
+  const refresh=()=>{
+    const diameter=inputMm(input)/Math.PI;
+    button.disabled=!(diameter>=.01);
+    button.textContent=button.disabled?'Use diameter':'Use Ø '+measure(diameter);
+  };
+  input.oninput=refresh;
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();button.click();}};
+  button.onclick=()=>{
+    put(width,Number((inputMm(input)/Math.PI).toFixed(8)));
+    input.value='';refresh();box.open=false;
+    width.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  refresh();
+  return enabled=>{
+    box.hidden=!enabled;
+    if(!enabled){box.open=false;input.value='';input.setCustomValidity('');refresh();}
+  };
+}
 function prepareObject(kind){
+  if(!visibleLayer(kind)){hiddenLayers.delete(layerFor(kind));showLayers();}
   const opening=gapTypes.has(kind), linear=runKinds.has(kind), pointShape=roundKinds.has(kind);
   const widthLabel=opening?'Opening width (mm)':pipeKinds.has(kind)||pointShape?'Diameter (mm)':'Width (mm)';
   const column=kind==='Column', duct=kind==='Duct';
   const shape=column||duct?'<label>Shape<select id="newShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'';
-  const run=linear?'<label>Length<select id="newMode"><option value="full">Full wall</option><option value="custom">Measured run</option><option value="ends">Tap two ends</option></select></label>':'';
-  const extra=opening?'':'<details><summary>Height &amp; drop</summary>'+verticalFields(kind).map(([k,l])=>number('new_'+k,l+' (mm)',0,false)).join('')+'</details>';
-  openForm(catalogue[kind].label,shape+number('newWidth',pointShape?'Diameter, if measured (mm)':widthLabel,.01,!pointShape)+run+(!opening&&!pointShape?number('newSpan',column?'Other side (mm)':'Length (mm)',.01):'')+extra,()=>{
+  const routeSupported=routeKinds.has(kind);
+  let readInitialHeight;
+  const beamMode=linear?'<label>How to place<select id="newMode"><option value="full">Full wall</option><option value="custom">Measured run</option><option value="between">Between two room walls</option><option value="ends">Tap two ends</option></select></label>':'';
+  const readings=verticalFields(kind);
+  const main=readings.filter(([k])=>!optionalLevel(kind,k));
+  const other=readings.filter(row=>!main.includes(row));
+  const input=([k,l])=>number('new_'+k,(k==='depth'&&!planOnlyKinds.has(kind)?'Body thickness':l)+' (mm)',0,false);
+  const extra=kind==='AC'?number('acBottom','Floor to bottom of AC (mm)',.01,false):
+    main.map(input).join('')+(other.length?'<details><summary>Extra measurements</summary>'+other.map(input).join('')+'</details>':'');
+  openForm(catalogue[kind].label,shape+number('newWidth',pointShape?'Diameter, if measured (mm)':widthLabel,.01,!pointShape)+beamMode+(!opening&&!pointShape?number('newSpan',column?'Other side (mm)':'Length (mm)',.01):'')+extra,()=>{
     const round=$('newShape')?.value==='round', mode=$('newMode')?.value;
     const pointOnly=pointShape && !$('newWidth').value;
     const width=pointOnly?0:val('newWidth');
-    const span=opening||pointShape||(column&&round)?width:mode==='full'?null:val('newSpan');
-    const vertical={};
-    if(!opening)for(const [k] of verticalFields(kind))vertical[k]=$('new_'+k).value?val('new_'+k):null;
+    const span=$('matchOpening')?.value?features()[Number($('matchOpening').value)].span:opening||pointShape||(column&&round)||$('sameSides')?.checked?width:['between','full'].includes(mode)?null:val('newSpan');
+    const vertical=readLevels(kind,'new_');
+    if(!$('new_localSlab')?.disabled&&$('new_localSlab')?.value)vertical.localSlab=val('new_localSlab');
+    useArea(vertical,$('new_localSlab'));
+    if(kind==='AC'&&!$('flushLevel')?.checked&&$('acBottom').value.trim())vertical.heightReading={from:'floor',mm:val('acBottom')};
+    if(readInitialHeight&&!$('flushLevel')?.checked){const r=readInitialHeight();if(r){vertical.heightReading=r;vertical.drop=r.from==='slab'?r.mm:null;if(['Beam','Girder'].includes(kind)&&r.from==='floor'){
+      if(vertical.underside!=null&&Math.abs(vertical.underside-r.mm)>=.005)throw Error('Two different floor heights entered for this beam. Check both readings.');
+      vertical.underside=r.mm;
+    }}}
+    requireBeamDrop({kind,...vertical},roomDetails(actions).slab,features());
     if(duct&&round)vertical.depth=width;
-    sizes={width,span,mode,round,vertical,pointOnly,approximate:$('approximate').checked};tool=kind;
-    if(mode==='ends'){pickingRun={kind,width,vertical,round,approximate:sizes.approximate};tool=null;$('cancelPick').hidden=false;}
+    const linked={kind,...vertical};
+    readFullHeight(linked,'new_height');
+    if(linked.roomLevel){vertical.roomLevel=linked.roomLevel;vertical.height=linked.height;}
+    if($('flushLevel')?.checked){
+      vertical.roomLevel=roomHeight(roomDetails(actions)).ref;
+      vertical.heightReading={from:'floor',mm:roomHeight(roomDetails(actions)).mm};
+      vertical.drop=null;
+    }
+    if($('wholeCeiling')?.checked){
+      const walls=wallsFor(steps());
+      const f={type:'feature',kind,...roomOutline(walls),side:1,gap:0,
+        ...vertical,positionSource:'measured offsets',approximate:$('approximate').checked||walls.some(w=>w.approximate),
+        ceilingRole:'level'};
+      actions.push(addFeature(walls,features(),f));return;
+    }
+    if($('matchOpening')?.value){
+      const o=features()[Number($('matchOpening').value)],w=wallsFor(steps())[o.wall];
+      const f={type:'feature',kind,wall:o.wall,run:o.run,span:o.span,width,gap:0,side:insideSide(w,w.start),
+        ...vertical,positionSource:o.positionSource||'placed on plan',approximate:!!o.approximate||$('approximate').checked};
+      actions.push(addFeature(wallsFor(steps()),features(),f));return;
+    }
+    if(mode==='draw'){
+      startInk(kind,width,vertical,round,$('approximate').checked);
+      return false;
+    }
+    sizes={width,span,mode,round,vertical,heightReading:vertical.heightReading,pointOnly,approximate:$('approximate').checked};tool=kind;
+    if(mode==='ends'||mode==='between'){pickingRun={kind,width,vertical,round,between:mode==='between',approximate:sizes.approximate};if(mode==='between')$('beamAxis').value='x';tool=null;$('cancelPick').hidden=false;}
     return false;
   });
   $('fields').insertAdjacentHTML('beforeend',estimateField);
+  if(!$('new_localSlab')&&(kind==='AC'||pipeKinds.has(kind))&&slabAreas(features()).size){
+    $('fields').insertAdjacentHTML('beforeend','<details><summary>Slab area</summary>'+number('new_localSlab','Local floor to slab (mm)',.01,false)+'</details>');
+  }
+  if($('new_drop')){
+    const old=$('new_drop').closest('label'),el=document.createElement('div');old.replaceWith(el);
+    readInitialHeight=mountReading(el,null,null);
+    if(kind==='Beam'){
+      const from=el.querySelector('.height-from'),mm=el.querySelector('.height-mm');
+      from.value='slab';
+      from.dispatchEvent(new Event('input',{bubbles:true}));
+      mm.required=true;
+      mm.placeholder=measureLabel('Beam drop (mm)');
+      from.options[0].textContent='Beam drop from slab';
+      from.options[1].textContent='Floor to beam bottom';
+      from.querySelector('[value=beam]').remove();
+      from.parentElement.hidden=true;
+      const toggle=choiceButton('Use floor height',()=>{
+        from.value=from.value==='slab'?'floor':'slab';
+        from.dispatchEvent(new Event('input',{bubbles:true}));
+        mm.focus();
+      });
+      toggle.className='beam-reference';
+      const updateBeam=()=>{
+        const direct=from.value==='slab';
+        el.querySelector('.reading-label').textContent=measureLabel((direct?'Beam drop':'Floor to beam bottom')+' (mm)')+' · Required';
+        toggle.textContent=direct?'Use floor height':'Use drop';
+        mm.placeholder=direct?'Slab to bottom of beam':'Floor to bottom of beam';
+      };
+      from.addEventListener('input',updateBeam);updateBeam();mm.parentElement.before(toggle);
+    }
+    // A repeated reading is opt-in and remains tied to its original reference.
+    const last=features().findLast(o=>o.kind===kind);
+    const reading=last?.heightReading??(last?.drop!=null?{from:'slab',mm:last.drop}:null);
+    if(last&&['slab','floor'].includes(reading?.from)&&
+       (last.approximate||last.localSlab!=null||last.upperLevel!=null)){
+      const mm=el.querySelector('.height-mm'),ref=el.querySelector('.height-from');
+      const choices=suggestValues(mm,[[reading.mm,last.approximate]],$('approximate'),reading.from==='floor'?'Same floor height':'Same drop');
+      const sync=()=>{if(choices)choices.hidden=ref.value!==reading.from||!!mm.value;};
+      ref.addEventListener('input',sync);sync();
+    }
+    if(last&&!last.approximate&&last.localSlab==null&&last.upperLevel==null&&
+       ['slab','floor'].includes(reading?.from)&&!objectWarnings(wallsFor(steps()),features(),last,roomDetails(actions)).length){
+      const reuse=document.createElement('button'),mm=el.querySelector('.height-mm');
+      reuse.type='button';reuse.className='reuse-reading';reuse.dataset.reuse=reading.mm;
+      reuse.textContent='Use last '+(reading.from==='slab'?'drop':'floor height')+' · '+measure(reading.mm);
+      reuse.onclick=()=>{
+        const select=el.querySelector('.height-from');
+        select.value=reading.from;select.dispatchEvent(new Event('input',{bubbles:true}));
+        put(mm,reading.mm);mm.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      mm.addEventListener('input',()=>{reuse.hidden=!!mm.value;});el.append(reuse);
+    }
+  }
+  if(['Beam','Girder'].includes(kind)){
+    const source=$('fields').querySelector('.height-from');
+    const sync=()=>{
+      const fromFloor=source.value==='floor';
+      $('new_underside').closest('label').hidden=fromFloor;
+      $('new_underside').disabled=fromFloor;
+    };
+    source.addEventListener('input',sync);
+    source.addEventListener('change',sync);sync();
+  }
+  if(routeSupported){
+    const mode=$('newMode');
+    mode.add(new Option('Draw on plan · auto bends','draw'));
+    if(sketching||kind==='ACPipe'||kind==='Cove')mode.value='draw';
+    const button=choiceButton('Draw with bends',()=>{
+      mode.value='draw';update();
+      if(!$('newWidth').value){$('newWidth').focus();return;}
+      $('form').requestSubmit();
+    });
+    button.className='draw-bends';
+    mode.closest('label').after(button);
+  }
+  const wrap=(duct||pipeKinds.has(kind))&&wrapMeasure($('newWidth'),$('newWidth').closest('label'));
   const update=()=>{
     const round=$('newShape')?.value==='round';
+    if(wrap)wrap(round||pipeKinds.has(kind));
     if($('newSpan')){
-      const hide=(column&&round)||['full','ends'].includes($('newMode')?.value);
+      if($('sameSides'))$('sameSides').closest('label').hidden=round;
+      const hide=!!$('matchOpening')?.value||!!$('wholeCeiling')?.checked||(column&&round)||$('sameSides')?.checked||['full','ends','between','draw'].includes($('newMode')?.value);
       $('newSpan').disabled=hide;$('newSpan').closest('label').hidden=hide;
     }
-    $('newWidth').closest('label').firstChild.textContent=round?'Diameter (mm)':pointShape?'Diameter, if measured (mm)':widthLabel;
+    $('newWidth').closest('label').firstChild.textContent=measureLabel(round?'Diameter (mm)':pointShape?'Diameter, if measured (mm)':widthLabel);
     if(duct)$('new_depth').closest('label').hidden=round;
+    if(routeSupported&&linear){
+      const drawing=$('newMode').value==='draw';
+      $('fields').querySelector('.draw-bends').hidden=drawing;
+      $('form').querySelector('[type=submit]').textContent=drawing?'Draw on plan':'Place on plan';
+    }
+    const choices=$('newWidth').closest('label').nextElementSibling;
+    if($('wholeCeiling')&&choices?.classList.contains('reading-tools'))choices.hidden=$('wholeCeiling').checked||!!$('newWidth').value;
   };
+  offerFullHeight($('new_height'),kind);
+  const room=roomHeight(roomDetails(actions));
+  if(room&&flushKinds.has(kind)){
+    const group=kind==='AC'?$('acBottom').closest('label'):$('fields').querySelector('.height-from').parentElement.parentElement;
+    group.insertAdjacentHTML('beforebegin','<label class="inline-check level-link"><input id="flushLevel" type="checkbox"> Bottom flush with '+heightReferences[room.ref].toLowerCase()+' · '+measure(room.mm)+'</label>');
+    $('flushLevel').oninput=()=>{
+      const linked=$('flushLevel').checked;
+      group.hidden=linked;
+      for(const el of group.querySelectorAll('input,select'))el.disabled=linked;
+      if($('new_underside'))$('new_underside').closest('label').hidden=$('new_underside').disabled=linked;
+      for(const el of group.parentElement.querySelectorAll('#new_localSlab,#new_upperLevel')){
+        el.closest('label').hidden=el.disabled=linked;
+      }
+      if($('acBottom')){
+        const tools=group.nextElementSibling;
+        if(tools?.classList.contains('reading-tools'))tools.hidden=linked||!!$('acBottom').value;
+        $('fields').querySelector('.ac-drop').hidden=linked;
+      }
+    };
+  }
+  if(kind==='Ceiling'){
+    const ws=wallsFor(steps());
+    if(ws.length>=3&&ws.some(w=>!w.rise)&&distance(ws.at(-1).end,origin)<1e-6){
+      $('fields').insertAdjacentHTML('afterbegin','<label class="inline-check level-link"><input type="checkbox" id="wholeCeiling"> Same ceiling level across the whole room</label>');
+      $('wholeCeiling').oninput=()=>{
+        $('newWidth').closest('label').hidden=$('newWidth').disabled=$('wholeCeiling').checked;
+        $('form').querySelector('[type=submit]').textContent=$('wholeCeiling').checked?'Use room outline':'Place on plan';
+      };
+    }
+  }
+  if(['Lintel','SlidingTrack'].includes(kind)&&features().some(o=>gapTypes.has(o.kind))){
+    $('fields').insertAdjacentHTML('afterbegin','<label>On wall above<select id="matchOpening"><option value="">Place separately</option></select></label>');
+    features().forEach((o,i)=>{if(gapTypes.has(o.kind))$('matchOpening').add(new Option(featureName(o)+' #'+(i+1)+' · W'+(o.wall+1)+' · '+measure(o.span),String(i)));});
+    $('matchOpening').oninput=()=>{
+      if($('newMode'))$('newMode').closest('label').hidden=!!$('matchOpening').value;
+      $('form').querySelector('[type=submit]').textContent=$('matchOpening').value?'Use opening position':'Place on plan';
+    };
+  }
+  if(kind==='AC'||column){
+    $('newSpan').closest('label').before(Object.assign(document.createElement('label'),{
+      className:'inline-check',innerHTML:'<input type="checkbox" id="sameSides"> Square · use width for both sides'
+    }));
+  }
+  areaPicker($('new_localSlab'));
+  suggestValues($('newWidth'),previousSizes(kind,'width'),$('approximate'));
+  const spanChoices=suggestValues($('newSpan'),previousSizes(kind,'span'),$('approximate'));
+  if(spanChoices){
+    const toggle=()=>{spanChoices.hidden=$('newSpan').disabled||$('newSpan').closest('label').hidden||!!$('newSpan').value;};
+    for(const el of [$('newMode'),$('sameSides'),$('newShape')])el?.addEventListener('input',()=>queueMicrotask(()=>{if(spanChoices.isConnected)toggle();}));
+    queueMicrotask(toggle);
+  }
+  if(kind==='AC'){
+    showAcDrop($('acBottom'));
+    suggestValues($('acBottom'),features().slice().reverse().filter(o=>o.kind==='AC'&&o.heightReading?.from==='floor')
+      .map(o=>[o.heightReading.mm,o.approximate]),$('approximate'),'Same floor height');
+  }
   $('fields').oninput=update;update();$('newWidth').focus();
-  $('sheet').querySelector('[type=submit]').textContent='Place on plan';
+  $('sheet').querySelector('[type=submit]').textContent=$('newMode')?.value==='draw'?'Draw on plan':'Place on plan';
 }
 
 function toOffsets(w,p){
@@ -730,37 +2303,245 @@ function runFeature(r,a,b){
   if(r.round && r.kind==='Duct'){f.section='round';f.depth=r.width;}
   return f;
 }
+$('anotherBeam').onclick=()=>{
+  const f=activeObject();if(f?.kind!=='Beam')return;
+  if(measuredBeamDrop(f,roomDetails(actions).slab,features())==null){$('heightTool').click();return;}
+  const width=f.freeRun?distance(f.outline[0],f.outline.at(-1)):f.width;
+  const vertical=Object.fromEntries(verticalFields('Beam').map(([key])=>[key,f[key]??null]));
+  if(f.slabArea)vertical.slabArea=f.slabArea;
+  if(f.heightReading)vertical.heightReading={...f.heightReading};
+  else if(vertical.drop!=null)vertical.heightReading={from:'slab',mm:vertical.drop};
+  resetPlacement();pickingRun={kind:'Beam',width,vertical,between:true,approximate:!!f.approximate};$('cancelPick').hidden=false;
+  const w=wallsFor(steps())[f.wall],pts=footprint(w,f);
+  $('beamAxis').value=Math.abs(pts[1].y-pts[0].y)>Math.abs(pts[1].x-pts[0].x)?'y':'x';draw();
+};
+$('beamAxis').onchange=()=>{if(pickingRun){pickingRun.preview=null;draw();}};
 function editRun(f){
   const [a,b,c,d]=f.outline;
   const mid=(p,q)=>({x:(p.x+q.x)/2,y:(p.y+q.y)/2});
-  runForm({kind:f.kind,width:distance(a,d),wall:f.wall,round:f.section==='round',approximate:f.approximate,
+  const axis=savedBeamAxis(wallsFor(steps()),f);
+  runForm({kind:f.kind,width:distance(a,d),wall:f.wall,between:!!axis,axis,round:f.section==='round',approximate:f.approximate,
     verified:f.positionSource==='measured offsets',vertical:f},mid(a,d),mid(b,c),f);
 }
 function runForm(r,a,b,original){
   const fields=verticalFields(r.kind);
-  openForm(catalogue[r.kind].label+' · two ends','<p class="hint">Centreline offsets from W'+(r.wall+1)+' start. X follows the wall. Y runs to its right.</p><div class="pair">'+['Start X','Start Y','End X','End Y'].map((label,i)=>signedInput('end'+i,label+' (mm)')).join('')+'</div>'+(r.kind==='WallFace'?'':number('runWidth',r.round||pipeKinds.has(r.kind)?'Diameter (mm)':'Width (mm)',.01))+'<div class="pair">'+fields.map(([k,l])=>number('run_'+k,l+' (mm)',0,false)).join('')+'</div><label class="inline-check"><input type="checkbox" id="confirmEnds"> Both endpoints measured</label>'+estimateField,()=>{
+  let commitGap=null;
+  const candidate=()=>{
     const coords=[0,1,2,3].map(i=>val('end'+i));if(!coords.every(Number.isFinite))throw Error('Enter both endpoint offsets.');
     const vertical=Object.fromEntries(fields.map(([k])=>[k,$('run_'+k).value?val('run_'+k):null]));
     const f=runFeature({...r,width:$('runWidth')?val('runWidth'):0,vertical,verified:$('confirmEnds').checked,approximate:$('approximate').checked},{x:coords[0],y:coords[1]},{x:coords[2],y:coords[3]});
+    Object.assign(f,identityFields(original||r.vertical));
+    useArea(f,$('run_localSlab'),original||r.vertical);
+    reconcileHeightEdit(f,original||r.vertical);
+    readFullHeight(f,'run_height');
     if(original?.name)f.name=original.name;
+    return f;
+  };
+  openForm(catalogue[r.kind].label+(r.between?' · wall to wall':' · two ends'),clearancePreview+(r.between?'<div class="beam-gap"><label>Measure gap from<select id="beamGapSide"></select></label><label>Clear gap<input id="beamGap" placeholder="mm, cm or ft"></label><button type="button" id="applyBeamGap">Apply gap</button><output id="beamGapError"></output></div>':'')+'<p class="hint">Face along W'+(r.wall+1)+' from its start. Measure along the wall and then across to each end. Choose a direction and enter a positive distance.</p><div class="pair">'+['First end · along wall','First end · across from wall','Other end · along wall','Other end · across from wall'].map((label,i)=>signedInput('end'+i,label+' (mm)')).join('')+'</div>'+(r.kind==='WallFace'?'':number('runWidth',r.round||pipeKinds.has(r.kind)?'Diameter (mm)':'Width (mm)',.01))+'<div class="pair">'+fields.map(([k,l])=>number('run_'+k,l+' (mm)',0,false)).join('')+'</div><label class="inline-check"><input type="checkbox" id="confirmEnds"> Both endpoints measured</label>'+estimateField,()=>{
+    if(commitGap)commitGap();
+    const f=candidate();
+    requireBeamDrop(f,roomDetails(actions).slab,features());
     addFeature(wallsFor(steps()),features().filter(x=>x!==original),f);
     if(original)actions[actions.indexOf(original)]=f;else actions.push(f);
   });
-  [a.x,a.y,b.x,b.y].forEach((v,i)=>$('end'+i).value=Number(v.toFixed(4)));
-  if($('runWidth'))$('runWidth').value=Number(r.width.toFixed(4));$('confirmEnds').checked=!!r.verified;$('approximate').checked=!!r.approximate;
-  for(const [k] of fields)$('run_'+k).value=r.vertical[k]??'';
+  const axes=wallDirections(wallsFor(steps())[r.wall]);
+  const reading=document.createElement('p');
+  reading.className='hint';reading.setAttribute('aria-live','polite');
+  $('fields').prepend(reading);
+  [a.x,a.y,b.x,b.y].forEach((v,i)=>{const el=$('end'+i);directed(el,...axes[i%2]);put(el,v,8);});
+  if($('runWidth'))put($('runWidth'),r.width);$('confirmEnds').checked=!!r.verified;$('approximate').checked=!!r.approximate;
+  for(const [k] of fields)put($('run_'+k),r.vertical[k]);
+  offerFullHeight($('run_height'),r.kind,original||r.vertical);
+  areaPicker($('run_localSlab'),original||r.vertical);
   if(r.round && r.kind==='Duct')$('run_depth').closest('label').hidden=true;
   $('fields').insertAdjacentHTML('beforeend','<p class="hint" id="formGuides"></p>');
   const refresh=()=>{
-    const start={x:val('end0'),y:val('end1')},end={x:val('end2'),y:val('end3')};
-    const width=$('runWidth')?val('runWidth'):0;
-    try{formClearances(runFeature({...r,width,vertical:{drop:$('run_drop')?.valueAsNumber,localSlab:$('run_localSlab')?.value?val('run_localSlab'):null}},start,end),original);}
-    catch{$('formGuides').textContent='';}
+    try{
+      const f=candidate();
+      const length=f.freeRun?distance(f.outline[0],f.outline[1]):f.span;
+      const bottom=bottomHeight(f,roomDetails(actions).slab,features());
+      reading.textContent=[...(r.contacts||[]).map(o=>'To '+featureName(o)),r.touching?'Touching '+featureName(r.touching):'','Calculated length · '+measure(length),
+        Number.isFinite(bottom)?'Bottom '+liveMeasure(bottom)+' above floor':null].filter(Boolean).join(' · ');
+      formClearances(f,original);
+      if(r.between||r.attached?.length||r.contacts?.length){
+        const fit=obstacleClearances(wallsFor(steps()),features(),f,original).fit;
+        const warnings=objectWarnings(wallsFor(steps()),features(),f,roomDetails(actions),fit);
+        if(bottom==null&&$('run_drop'))warnings.push('Height pending · add it in details or at Finish.');
+        $('formGuides').textContent=displayMeasures(warnings.join(' · '));
+      }
+    }
+    catch(err){reading.textContent='';$('clearanceMap').replaceChildren();$('mapReadings').textContent='';$('formGuides').textContent=err.message;}
   };
+  if(!r.between&&(r.attached?.length||r.contacts?.length)){
+    const ends=$('end0').closest('.pair'),details=document.createElement('details');
+    details.innerHTML='<summary>Endpoint and height details</summary>';
+    ends.before(details);details.append(details.previousElementSibling,ends);
+    const width=$('runWidth')?.closest('label');
+    if(width){
+      details.append(width.nextElementSibling);
+      width.before(details);
+    }
+    for(const el of ends.querySelectorAll('input,select')){
+      el.addEventListener('input',()=>{r.contacts=[];$('confirmEnds').checked=false;});
+    }
+    $('confirmEnds').parentElement.lastChild.textContent=' Position checked on site';
+    details.querySelector('summary').focus({preventScroll:true});
+  }
+  if(r.between){
+    const ends=$('end0').closest('.pair'),extras=document.createElement('details');
+    extras.innerHTML='<summary>Endpoint and height details</summary>';
+    ends.before(extras);extras.append(extras.previousElementSibling,ends,$('runWidth').closest('label').nextElementSibling);
+    $('confirmEnds').parentElement.lastChild.textContent=' Position checked on site';
+    $('beamGap').inputMode=['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
+    $('beamGap').onfocus=e=>e.target.select();
+    const flush=document.createElement('button');
+    flush.type='button';flush.id='flushBeam';flush.textContent='Touch wall';
+    $('applyBeamGap').after(flush);
+    tapeMath($('beamGap'));
+    flush.onclick=()=>{put($('beamGap'),0);$('beamGap').dispatchEvent(new Event('input',{bubbles:true}));$('applyBeamGap').click();};
+    const vertical=(r.axis??$('beamAxis').value)==='y',host=wallsFor(steps())[r.wall],side=$('beamGapSide');
+    const current=()=>runFeature({...r,vertical:{},width:val('runWidth')},{x:val('end0'),y:val('end1')},{x:val('end2'),y:val('end3')});
+    const gaps=()=>obstacleClearances(wallsFor(steps()),features(),current()).gaps;
+    let fromObject=false,target=null;
+    const reference=choiceButton('',()=>{fromObject=!fromObject;dirtyGap=false;tapeGap=false;sync();});
+    reference.id='beamObject';flush.after(reference);
+    const sync=()=>{
+      const g=gaps().find(g=>g.side===side.value);
+      target=nearestFace(wallsFor(steps()),features(),g,original);
+      if(!target)fromObject=false;
+      reference.hidden=!target;
+      if(target){
+        const name=featureName(target.object)+' #'+(target.index+1);
+        reference.textContent=fromObject?'From wall · '+measure(g.mm):'From '+name+' · '+measure(target.mm);
+        flush.textContent=fromObject?'Touch '+name:'Touch wall';
+      }else flush.textContent='Touch wall';
+      if(g?.end)put($('beamGap'),fromObject?target.mm:g.mm,original?8:measureUnit==='mm'?1:3);
+    };
+    for(const g of gaps().filter(g=>g.end&&(vertical?['Left','Right']:['Top','Bottom']).includes(g.side))){
+      side.add(new Option(g.side+' edge to W'+(g.wall+1),g.side));
+    }
+    const nearest=gaps().filter(g=>g.end&&[...side.options].some(o=>o.value===g.side)).sort((a,b)=>a.mm-b.mm)[0];
+    if(nearest)side.value=nearest.side;
+    side.onchange=()=>{fromObject=false;sync();dirtyGap=false;};
+    for(let i=0;i<4;i++)$('end'+i).addEventListener('input',()=>{
+      dirtyGap=false;tapeGap=false;fromObject=false;reference.hidden=true;
+      try{sync();}catch{put($('beamGap'),'');}
+    });
+    sync();
+    let dirtyGap=false;
+    let tapeGap=false;
+    $('beamGap').oninput=()=>{dirtyGap=true;tapeGap=true;};
+    side.addEventListener('change',()=>{tapeGap=false;});
+    commitGap=()=>{
+      if(!dirtyGap)return;
+        r.touching=null;
+        const g=gaps().find(g=>g.side===side.value),request=measuredGap($('beamGap'));
+        if(!g?.end)throw Error('Select a wall face first.');
+        const wanted=fromObject?wallEquivalent(g,target,request):request;
+        const delta=(['Left','Top'].includes(g.side)?1:-1)*(wanted-g.mm);
+        const mid=along(host,(val('end0')+val('end2'))/2,(val('end1')+val('end3'))/2);
+        const span=beamSpan(wallsFor(steps()),{x:mid.x+(vertical?delta:0),y:mid.y+(vertical?0:delta)},val('runWidth'),vertical);
+        const ends=[span.a,span.b];
+        const axis=vertical?'y':'x';
+        if(along(host,a.x,a.y)[axis]>along(host,b.x,b.y)[axis])ends.reverse();
+        const pts=ends.map(p=>toOffsets(host,p));
+        const after=obstacleClearances(wallsFor(steps()),features(),runFeature({...r,vertical:{},width:val('runWidth')},...pts)).gaps.find(h=>h.side===g.side);
+        if(!after?.end||after.wall!==g.wall||Math.abs(after.mm-wanted)>.01)throw Error('A different wall interrupts that gap.');
+        pts.flatMap(p=>[p.x,p.y]).forEach((v,i)=>put($('end'+i),v));
+        if(fromObject&&target.object.approximate)$('approximate').checked=true;
+        if(tapeGap)$('confirmEnds').checked=true;
+        dirtyGap=false;tapeGap=false;$('beamGapError').textContent='';refresh();
+    };
+    $('applyBeamGap').onclick=()=>{try{commitGap();}catch(err){$('beamGapError').textContent=err.message;}};
+    $('runWidth').addEventListener('change',()=>{try{if(!dirtyGap)sync();dirtyGap=true;}catch{}});
+  }
   $('fields').oninput=refresh;refresh();
-  if(original){$('remove').hidden=false;$('remove').onclick=()=>{history.push(structuredClone(actions));actions.splice(actions.indexOf(original),1);sheet.close();persist();};}
+  if(original){$('remove').hidden=false;$('remove').onclick=()=>removeSiteObject(original);}
 }
 
+function commitCut(next,cut,original,which,deps,refs,estimated,dialog){
+  const f=cut.run;
+  requireBeamDrop(f,roomDetails(actions).slab,features());
+  const kept=structuredClone(which==null?cut.pieces:[cut.pieces[which]]);
+  for(const k of ['outlets','sprinklers']){
+    if(kept.reduce((n,p)=>n+(p[k]?.length||0),0)!==(f[k]?.length||0))throw Error('This would delete a fitting. Move or remove it first.');
+  }
+  if(estimated)for(const p of kept)p.approximate=true;
+  if(f.uid)kept[0].uid=f.uid;
+  if(which==null&&deps.length){
+    const second=objectId(kept[1]);
+    deps.forEach((dep,i)=>{
+      if(!refs[i].value)throw Error('Choose which piece sets each linked height.');
+      if(refs[i].value==='1')next[next.indexOf(dep)]={...dep,heightReading:{...dep.heightReading,beam:second}};
+    });
+  }
+  if(f.route){
+    if(kept.length>1)objectId(kept[1]);
+    next=reconnectCut(wallsFor(steps()),next,cut,kept,which);
+  }else if(original)next.splice(next.indexOf(original),1,...kept);else next.push(...kept);
+  const checked=rebuildActions(next);
+  checkpoint(structuredClone(actions));actions=checked;
+  dialog.close();resetPlacement();inspected=f.route?checked.find(o=>o.uid===kept[0].uid):kept[0];persist();
+}
+function crossingsFor(walls,selected){
+  if(selected.kind!=='Column' && !runKinds.has(selected.kind))return [];
+  const crossings=[];
+  for(const other of features()){
+    if(other===placement?.original || other===selected)continue;
+    const [run,column]=selected.kind==='Column'?[other,selected]:[selected,other];
+    const cut=columnSplit(walls,run,column);
+    if(cut)crossings.push({run,column,...cut});
+  }
+  return crossings;
+}
+
+$('splitColumn').onclick=()=>{
+  const selected=placement?lastValid:inspected;
+  if(!selected)return;
+  const choices=crossingsFor(wallsFor(steps()),selected);
+  if(!choices.length)return;
+  const target=$('cutTarget');target.replaceChildren();
+  for(const [i,c] of choices.entries()){
+    const other=c.run===selected?c.column:c.run;
+    target.add(new Option(featureName(other)+' · W'+(other.wall+1)+' · '+measure(other.run)+' from start',String(i)));
+  }
+  const update=()=>{
+    const cut=choices[Number(target.value)],list=$('cutChoices');list.replaceChildren();
+    const dependants=heightDependants(cut.run);
+    const referenceSides=dependants.map(f=>{
+      const label=document.createElement('label');
+      label.textContent='If keeping both, which piece sets the height of '+featureName(f)+' (object '+(features().indexOf(f)+1)+')?';
+      const select=document.createElement('select');select.add(new Option('Choose piece',''));
+      cut.names.forEach((name,k)=>select.add(new Option(name,String(k))));
+      label.append(select);list.append(label);return select;
+    });
+    const descriptions=cut.names.map((name,i)=>name+' '+measure(cut.lengths[i]));
+    const labels=['Keep both · '+descriptions.join(' / '),...descriptions.map(text=>'Keep only '+text)];
+    labels.forEach((label,i)=>{
+      const btn=document.createElement('button');btn.type='button';btn.textContent=label;
+      btn.onclick=()=>{
+        try{
+          const next=actions.slice();
+          if(placement){
+            if(placement.original)next[next.indexOf(placement.original)]=selected;
+            else next.push(selected);
+          }
+          commitCut(next,cut,cut.run,i===0?null:i-1,dependants,referenceSides,false,$('cutSheet'));
+        }catch(err){
+          list.querySelector('[role=alert]')?.remove();
+          const warning=document.createElement('p');
+          warning.setAttribute('role','alert');warning.textContent=err.message;list.append(warning);
+        }
+      };
+      if(i===0&&referenceSides.length){
+        btn.disabled=true;
+        for(const select of referenceSides)select.onchange=()=>{btn.disabled=referenceSides.some(s=>s.value==='');};
+      }
+      list.append(btn);
+    });
+  };
+  target.onchange=update;update();$('cutSheet').showModal();
+};
 function projectPoint(w,pt){
   const t=w.angle*Math.PI/180, dx=pt.x-w.start.x,dy=pt.y-w.start.y;
   return {run:dx*Math.cos(t)+dy*Math.sin(t),offset:-dx*Math.sin(t)+dy*Math.cos(t)};
@@ -774,21 +2555,32 @@ function nearestWall(pt){
   }
   return best;
 }
-function insideSide(w,pt){
+function insideSide(w,pt,e){
   const {offset}=projectPoint(w,pt);
-  if(Math.abs(offset)>24/board.getScreenCTM().a)return Math.sign(offset);
   const walls=wallsFor(steps());
+  const closed=walls.length>=3&&distance(walls[0].start,walls.at(-1).end)<1e-6;
+  const tolerance=e&&closed?wallSnapDistance(e):1/board.getScreenCTM().a;
+  if(Math.abs(offset)>tolerance)return Math.sign(offset);
   const area=walls.reduce((sum,e)=>sum+e.start.x*e.end.y-e.start.y*e.end.x,0);
   return area<0?-1:1;
 }
-function startPlacement(kind,pt,original=null){
-  const w=original?wallsFor(steps())[original.wall]:nearestWall(pt);
+function alignPointer(f,e,original){
+  alignment=[];
+  if(!e||e.altKey||!$('smartSnap').checked)return f;
+  const px=e.pointerType==='touch'?10:6;
+  const result=snapPlacement(wallsFor(steps()),features().filter(o=>o!==original&&visibleLayer(o.kind)),
+    f,Math.min(80,px/board.getScreenCTM().a),wallSnapDistance(e));
+  alignment=result.guides;
+  return result.feature;
+}
+function startPlacement(kind,pt,original=null,pointer=null,wall=null){
+  const w=original?wallsFor(steps())[original.wall]:wall??nearestWall(pt);
   if(!w)return;
   const gap=gapTypes.has(kind), round=roundKinds.has(kind)||original?.shape==='round'||(kind==='Column'&&sizes?.round);
   const wallRun=runKinds.has(kind);
   const center=original?(gap?along(w,original.run+original.span/2):footprint(w,original).reduce((p,q)=>({x:p.x+q.x/4,y:p.y+q.y/4}),{x:0,y:0})):pt;
-  placement={kind,w,original,anchor:center,side:original?.side||insideSide(w,pt),gap,round};
-  tool=null;lastValid=null;
+  placement={kind,w,original,anchor:center,side:original?.side||insideSide(w,pt,pointer),gap,round};
+  tool=null;hovering=null;hoverIssue='';lastValid=null;
   $('placeTitle').textContent=original?featureName(original):catalogue[kind].label;
   const controls=[];
   if(wallRun)controls.push('<label>Run<select id="mode"><option value="full">Full wall</option><option value="custom">Custom length</option></select></label>');
@@ -796,58 +2588,97 @@ function startPlacement(kind,pt,original=null){
   if(kind==='Duct')controls.push('<label>Section<select id="ductSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>');
   if(!gap)controls.push(number('pWidth',round||pipeKinds.has(kind)?'Diameter (mm)':'Width (mm)',.01,!roundKinds.has(kind)));
   if(!gap&&!round)controls.push('<label>Wall direction<select id="orient"><option value="wall">Along wall</option><option value="0">Horizontal</option><option value="90">Vertical</option></select></label>');
-  if(gap)controls.push('<div class="gap-inputs"><label><span id="startLabel"></span><input id="nearGap" placeholder="mm or cm" autocomplete="off"></label><label><span id="endLabel"></span><input id="farGap" placeholder="mm or cm" autocomplete="off"></label></div>');
-  controls.push('<details><summary>Measurements &amp; position</summary>'+verticalFields(kind).map(([k,l])=>number('p_'+k,l+' (mm)',0,false)).join('')+(gap?'<input id="pos" type="hidden">':number('pos','Start from wall corner (mm)',0,false))+(gap?'':number('clear','Gap to wall (mm)',0,false))+'</details>');
+  if(gap)controls.push('<div class="gap-inputs"><label><span id="startLabel"></span><input id="nearGap" placeholder="e.g. 20 cm or 6 in" autocomplete="off"></label><label><span id="endLabel"></span><input id="farGap" placeholder="e.g. 20 cm or 6 in" autocomplete="off"></label></div>');
+  // For AC the Measure height action edits the single reading, including its reference.
+  const placementLevels=kind==='AC'?[]:verticalFields(kind);
+  controls.push('<details><summary>Measurements &amp; position</summary>'+placementLevels.map(([k,l])=>number('p_'+k,l+' (mm)',0,false)).join('')+(gap?'<input id="pos" type="hidden">':number('pos','Start from wall corner (mm)',0,false))+(gap?'':number('clear','Gap to wall (mm)',0,false))+'</details>');
   $('placeFields').innerHTML=controls.join('');
-  if($('mode'))$('mode').value=original && !(original.fitWall ?? (original.run===0&&Math.abs(original.span-w.length)<1e-6&&!original.rotation))?'custom':'full';
+  if(!gap){
+    const touch=choiceButton('Touch W'+(w.index+1),()=>{
+      put($('clear'),0);$('clear').dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    touch.id='touchHost';$('clear').closest('label').after(touch);
+  }
+  const anchors=document.createElement('div');
+  anchors.className='reading-tools';anchors.id='wallAnchors';
+  for(const [factor,text] of [[0,'Start'],[.5,'Centre'],[1,'End']]){
+    const button=choiceButton(text,()=>{
+      if(!lastValid||lastValid.rotation||!placement)return;
+      const length=placement.w.length-lastValid.span;
+      if(length<0)return;
+      const input=$(gap?(factor===1?'farGap':'nearGap'):'pos');
+      put(input,gap&&factor===1?0:length*factor);
+      if(!gap){put($('clear'),0);placement.clearanceEntered=true;}
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    button.dataset.anchor=factor;anchors.append(button);
+  }
+  $('placeFields').append(anchors);
+  if($('orient'))$('orient').add(new Option('Across wall','across'));
+  if($('mode'))$('mode').value=original && !(original.fitWall ?? (kind!=='Beam'&&original.run===0&&Math.abs(original.span-w.length)<1e-6&&!original.rotation))?'custom':'full';
+  if(kind==='Ceiling')$('placeFields').insertAdjacentHTML('beforeend',ceilingField(kind,original).replace('id="ceilingRole"','id="placementCeilingRole"'));
   if(!original && sizes){
+    if(sizes.ceilingRole&&$('placementCeilingRole'))$('placementCeilingRole').value=sizes.ceilingRole;
+    if(sizes.rotation&&$('orient')){
+      $('orient').add(new Option('Copied angle','existing'));$('orient').value='existing';
+    }
     if($('mode'))$('mode').value=sizes.mode;
-    if($('pSpan') && sizes.span!=null)$('pSpan').value=sizes.span;
-    if($('pWidth'))$('pWidth').value=sizes.pointOnly?'':sizes.width;
+    if($('pSpan') && sizes.span!=null)put($('pSpan'),sizes.span);
+    if($('pWidth'))put($('pWidth'),sizes.pointOnly?'':sizes.width);
     if($('ductSection'))$('ductSection').value=sizes.round?'round':'rect';
-    for(const [k,v] of Object.entries(sizes.vertical))if(v!=null)$('p_'+k).value=v;
+    for(const [k,v] of Object.entries(sizes.vertical)){const input=$('p_'+k);if(input&&v!=null)put(input,v);}
   }
   if(original){
     if($('ductSection'))$('ductSection').value=original.section||'rect';
-    $('pos').value=original.run;
+    put($('pos'),original.run);
     if(gap && original.anchorEnd && Number.isFinite(original.anchorDistance)){
       placement.driver=original.anchorEnd==='end'?'farGap':'nearGap';
       $(placement.driver).value=original.anchorDistance+' mm';
     }
-    if($('clear'))$('clear').value=original.gap;
-    if($('pSpan'))$('pSpan').value=original.span;
-    if($('pWidth'))$('pWidth').value=original.pointOnly?'':original.width;
-    for(const [k] of verticalFields(kind))if(original[k]!=null)$('p_'+k).value=original[k];
+    if($('clear'))put($('clear'),original.gap);
+    if($('pSpan'))put($('pSpan'),original.span);
+    if($('pWidth'))put($('pWidth'),original.pointOnly?'':original.width);
+    for(const [k] of placementLevels)if(original[k]!=null)put($('p_'+k),original[k]);
     if($('orient') && original.rotation){
       $('orient').add(new Option('Current angle','existing'));$('orient').value='existing';
     }
   }
+  offerFullHeight($('p_height'),kind,original||sizes?.vertical);
+  $('placementDetails').open=!narrowWorkspace.matches || (!original && !sizes);
   $('place').hidden=false;
-  refreshPlacement();
+  refreshPlacement(pointer);
   const first=$('mode')?.value==='full' || round?$('pWidth'):$('pSpan');
   if(!sizes && !original)first?.focus({preventScroll:true});
 }
-function refreshPlacement(){
+function refreshPlacement(pointer=null){
   if(!placement)return;
+  alignment=[];
   const {kind,w,side,gap,round,anchor,original}=placement;
   const full=$('mode')?.value==='full';
   if($('pSpan')){$('pSpan').disabled=full;$('pSpan').closest('label').hidden=full;}
   if($('orient'))$('orient').closest('label').hidden=false;
   const roundDuct=$('ductSection')?.value==='round';
   if(kind==='Duct'){
-    $('pWidth').closest('label').firstChild.textContent=roundDuct?'Diameter (mm)':'Width (mm)';
+    $('pWidth').closest('label').firstChild.textContent=measureLabel(roundDuct?'Diameter (mm)':'Width (mm)');
     $('p_depth').closest('label').hidden=roundDuct;
   }
   const pointOnly=roundKinds.has(kind)&&!$('pWidth').value;
   const width=pointOnly?0:$('pWidth')?val('pWidth'):0,span=full?w.length:round?width:val('pSpan');
   const angle=$('orient')?.value;
-  const rotation=full||!angle||angle==='wall'?0:angle==='existing'?original.rotation:((((Number(angle)-w.angle)*side+540)%360)-180);
+  // Horizontal and vertical are axes. Orient the run towards the chosen side of the wall.
+  let rotation=full||!angle||angle==='wall'?0:angle==='across'?90:angle==='existing'?(original?.rotation??sizes?.rotation??0):((Number(angle)-w.angle)*side%180+180)%180;
+  if(placement.reverse&&!full)rotation+=rotation>0?-180:180;
   const t=rotation*Math.PI/180,hit=projectPoint(w,anchor);
   let run=Math.round(hit.run-(span*Math.cos(t)-width*Math.sin(t))/2);
   let clear=Math.round(hit.offset*side-(span*Math.sin(t)+width*Math.cos(t))/2);
-  run=Math.max(0,Math.min(run,rotation?w.length:w.length-span));
+  if(!original?.mitres||original.fitWall||rotation)
+    run=Math.max(0,Math.min(run,rotation?w.length:w.length-span));
   clear=Math.max(0,clear);
-  let offset=full?0:($('pos').value?Number($('pos').value):run);
+  if(!pointer&&placement.aligned){
+    run=placement.aligned.run;
+    clear=placement.aligned.gap;
+  }
+  let offset=full?0:($('pos').value?val('pos'):run);
   if(gap){
     const a=w.angle*Math.PI/180, horizontal=Math.abs(Math.cos(a))>=Math.abs(Math.sin(a));
     const forward=horizontal?Math.cos(a)>0:Math.sin(a)>0;
@@ -856,23 +2687,33 @@ function refreshPlacement(){
     $('endLabel').textContent=ends[forward?1:0]+' gap';
     if(placement.driver){
       try{
-        const typed=clearanceMm($(placement.driver).value);
+        const typed=measuredGap($(placement.driver));
         offset=placement.driver==='nearGap'?typed:w.length-span-typed;
       }catch(err){lastValid=null;$('placeError').textContent=err.message;$('place').querySelector('[type=submit]').disabled=true;draw();return;}
     }
-    const show=n=>Number(n.toFixed(3))+' mm';
-    if(placement.driver!=='nearGap')$('nearGap').value=show(offset);
-    if(placement.driver!=='farGap')$('farGap').value=show(w.length-offset-span);
+    if(placement.driver!=='nearGap')put($('nearGap'),offset);
+    if(placement.driver!=='farGap')put($('farGap'),w.length-offset-span);
   }
-  const f={...original,type:'feature',kind,wall:w.index,run:offset,span};
+  const f={...original,...(sizes?.heightReading?{heightReading:sizes.heightReading}:{}),type:'feature',kind,wall:w.index,run:offset,span};
   if(kind==='Column'&&round)f.shape='round';
+  if(kind==='Ceiling')f.ceilingRole=$('placementCeilingRole').value;
   if(!gap)Object.assign(f,{width,rotation,gap:$('clear').value?val('clear'):clear,side});
   if(pointOnly)f.pointOnly=true;else delete f.pointOnly;
-  if(original?.pointOnly&&!pointOnly&&!placement.moved && !placement.startEntered && !placement.clearanceEntered){
-    f.run=original.run-width/2;f.gap=original.gap-width/2;
-  }
-  if(sizes?.approximate)f.approximate=true;
+  if(!placement.moved)keepFixtureCentre(f,original);
+  if(sizes?.approximate||placement.estimatedReference||placement.sketchedSize)f.approximate=true;
+  if(placement.lengthTyped)delete f.sketched;
   f.fitWall=full;
+  if(full){
+    f.followFaces=true;
+    delete f.mitres;
+  }else{
+    delete f.followFaces;
+    if(placement.trimmed){
+      const trimmed=placement.trimmed;
+      if(trimmed.mitres)f.mitres=trimmed.mitres;else delete f.mitres;
+      for(const k of ['outlets','sprinklers'])if(trimmed[k])f[k]=trimmed[k];
+    }else if(original?.fitWall||rotation)delete f.mitres;
+  }
   if(full)f.clearanceMeasured=Boolean($('clear').value && (placement.clearanceEntered || (!placement.moved && original?.clearanceMeasured)));
   if(kind==='Duct')f.section=roundDuct?'round':'rect';
   const inheritedOffsets=original?.positionSource==='measured offsets' && !placement.moved && original.wall===w.index;
@@ -881,7 +2722,7 @@ function refreshPlacement(){
   if(gap && placement.driver){
     f.positionSource='measured offsets';
     f.anchorEnd=placement.driver==='farGap'?'end':'start';
-    f.anchorDistance=clearanceMm($(placement.driver).value);
+    f.anchorDistance=measuredGap($(placement.driver));
   } else if(gap && !move && original?.anchorEnd && $('pos').value){
     if(original.anchorEnd==='end')f.run=w.length-span-original.anchorDistance;
   } else if(gap){
@@ -889,30 +2730,268 @@ function refreshPlacement(){
     f.positionSource=inheritedOffsets?'measured offsets':'placed on plan';
   }
   if(gap && !placement.driver && !original)f.positionSource='placed on plan';
-  for(const [k] of verticalFields(kind))f[k]=$('p_'+k).value?val('p_'+k):null;
-  $('pos').disabled=full;if($('clear'))$('clear').disabled=false;
+  for(const [k] of verticalFields(kind))if($('p_'+k))f[k]=$('p_'+k).value?val('p_'+k):null;
+  if(sizes?.vertical?.roomLevel)f.roomLevel=sizes.vertical.roomLevel;
+  readFullHeight(f,'p_height');
+  $('pos').disabled=full;if(!gap)$('pos').closest('label').hidden=full;if($('clear'))$('clear').disabled=false;
   if(roundDuct)f.depth=width;
+  if(!$('p_localSlab')&&sizes?.vertical?.localSlab)f.localSlab=sizes.vertical.localSlab;
+  useArea(f,null,original||sizes?.vertical);
+  if(placement.areaOverride){
+    Object.assign(f,placement.areaOverride);
+    if(!f.slabArea)delete f.slabArea;
+  }
+  if(!('measuredHeight' in placement) && f.heightReading && f.heightReading.from!=='slab')f.drop=null;
+  if('measuredHeight' in placement){delete f.roomLevel;Object.assign(f,applyHeight(f,placement.measuredHeight));}
+  if(pointer)delete placement.aligned;
+  if(pointer&&!placement.driver&&!$('pos').value&&!$('clear')?.value){
+    const adjusted=alignPointer(f,pointer,original);
+    if(alignment.length){
+      // Freeze the preview before editing any other field. The flags that
+      // require a real tape offset stay unset until the user enters one.
+      Object.assign(f,adjusted);
+      placement.aligned={run:f.run,gap:f.gap??0};
+      if(gap){put($('nearGap'),f.run);put($('farGap'),w.length-f.run-span);}
+    }
+  }
+  if(!gap){
+    $('pos').placeholder=Number.isFinite(f.run)?measure(f.run):'';
+    $('clear').placeholder=Number.isFinite(f.gap)?measure(f.gap):'';
+  }
   try{
-    lastValid=addFeature(wallsFor(steps()),features().filter(o=>o!==original),f);
+    const walls=wallsFor(steps());
+    const station=placement.station??(original?.fitWall&&!placement.moved?original.run+original.span/2:hit.run);
+    let fitted=f;
+    if(full)fitted=fitRunFaces(walls,f,station);
+    else if(!placement.trimmed&&!placement.startEntered&&(!f.mitres||placement.moved&&!f.mitres.some(Boolean))){
+      fitted=placeFixedRun(walls,f,station);
+      if(fitted!==f){
+        // A temporary length during typing must not become a measured
+        // start offset for the next keystroke.
+        put($('pos'),'');
+        $('pos').placeholder=measure(fitted.run);
+        fitted.positionSource='placed on plan';
+      }
+    }
+    if(full)placement.station=fitted.run+fitted.span/2;
+    lastValid=addFeature(walls,features().filter(o=>o!==original),fitted);
+    if(full&&fitted!==f){
+      put($('pSpan'),fitted.span);
+      if(original&&placement.moved)placement.dirty=true;
+    }
     $('placeError').textContent='';
   }catch(err){
     lastValid=null;
     $('placeError').textContent=Number.isFinite(span)&&(gap||Number.isFinite(width))?err.message:'';
   }
+  const anchors=$('wallAnchors');
+  anchors.hidden=!!rotation||full||!lastValid||pointOnly;
+  if(!anchors.hidden){
+    const [a,b]=wallDirections(w)[0];
+    const names=a==='Along wall'?['Start','End']:[b,a];
+    anchors.firstElementChild.textContent=(gap?'At ':'Corner · ')+names[0];
+    anchors.lastElementChild.textContent=(gap?'At ':'Corner · ')+names[1];
+    anchors.children[1].textContent='Centre on W'+(w.index+1);
+  }
   $('place').querySelector('[type=submit]').disabled=!lastValid;
+  if(!move&&!resizeDrag)rememberObject();
   draw();
 }
+function tapeCandidates(walls,objects,selected){
+  return walls.map(w=>({...w,label:'W'+(w.index+1)})).concat(objects.filter(o=>o.kind==='WallFace'&&o!==selected).map(o=>{
+    const [start,end]=footprint(walls[o.wall],o);
+    return {start,end,rise:0,label:featureName(o),face:o};
+  }));
+}
+function closestEdge(edges,p){
+  return edges.reduce((best,edge)=>{
+    const q=closestFacePoint(edge,p),d=distance(q,p);
+    return !best||d<best.d?{edge,q,d}:best;
+  },null);
+}
+function paintTape(scale){
+  const drawDot=(p,colour)=>svg('circle',{cx:p.x,cy:p.y,r:5/scale,fill:colour,stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'});
+  if(tape.end){
+    svg('line',{x1:tape.start.x,y1:tape.start.y,x2:tape.end.x,y2:tape.end.y,stroke:'#aa5929','stroke-width':3,'stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'});drawDot(tape.end,'#aa5929');
+  }
+  drawDot(tape.start,'#157662');
+}
+function stopTape(){if(guideReturn?.tape)queueMicrotask(resumeGuide);tape=null;pickAnchor=null;pickMessage='';$('cancelPick').hidden=true;document.body.classList.remove('picking');}
+$('tapeTool').onclick=()=>{
+  const selected=activeObject();if(!selected)return;
+  const original=placement?placement.original:selected;
+  const walls=wallsFor(steps()),host=walls[selected.wall];
+  const profile=obstacleClearances(walls,features(),selected,original).profile;
+  tape={selected,original};
+  choosePoint('Tap the object edge where your tape starts.',p=>{
+    if(!p){stopTape();return;}
+    const {points,center,radius}=profile;
+    if(center){
+      const d=distance(p,center);
+      if(radius&&d<1e-6){pickMessage='Tap the rim to choose the tape start.';draw();return false;}
+      tape.start=radius?{x:center.x+(p.x-center.x)*radius/d,y:center.y+(p.y-center.y)*radius/d}:center;
+    }else{
+      const edges=profile.edges??points.map((start,i)=>({start,end:points[(i+1)%points.length]}));
+      tape.start=closestEdge(edges,p).q;
+    }
+    if(gapTypes.has(selected.kind))tape.start=points.reduce((a,b)=>distance(a,p)<distance(b,p)?a:b);
+    if(distance(tape.start,p)*board.getScreenCTM().a>30){tape.start=null;pickMessage='Tap closer to the object edge.';draw();return false;}
+    choosePoint('Tap the wall face at the other end of your tape.',pt=>{
+      if(!pt){stopTape();return;}
+      const chosen=closestEdge(tapeCandidates(walls,features(),original),pt);
+      if(!chosen||chosen.d*board.getScreenCTM().a>30){pickMessage='Tap closer to a wall face.';draw();return false;}
+      const edge=chosen.edge;
+      const q=closestFacePoint(edge,tape.start);
+      tape.end=q;tape.edge=edge;
+      let len=distance(tape.start,q);
+      let u=len?{x:(tape.start.x-q.x)/len,y:(tape.start.y-q.y)/len}:null;
+      if(!u){const d=distance(edge.start,edge.end);u={x:(edge.start.y-edge.end.y)/d,y:(edge.end.x-edge.start.x)/d};
+        const centre=profile.points.reduce((c,p)=>({x:c.x+p.x/profile.points.length,y:c.y+p.y/profile.points.length}),{x:0,y:0});
+        if((centre.x-q.x)*u.x+(centre.y-q.y)*u.y<0)u={x:-u.x,y:-u.y};
+      }
+      tape.unit=u;tape.mm=len;
+      $('gapTitle').textContent='Edge to '+edge.label;
+      $('gapReference').textContent='Green dot on '+featureName(selected)+' to the highlighted point on '+edge.label+'.'+(selected.route?' Applying moves the connected route.':'');
+      put($('gapMm'),len);$('gapError').textContent='';
+      draw();$('gapObject').hidden=true;$('flushGap').hidden=true;$('gapSheet').showModal();$('gapMm').focus();$('gapMm').select();
+    });
+  });
+};
+function applyTape(mm){
+  const {selected:f,original,start,end,edge,unit,mm:before}=tape;
+  const walls=wallsFor(steps()),w=walls[f.wall];
+  let dx=(mm-before)*unit.x,dy=(mm-before)*unit.y;
+  if(gapTypes.has(f.kind)||f.fitWall){
+    // Constrained objects may only slide along their wall (openings) or across it (full spans).
+    const a=(w.angle+(f.fitWall?90:0))*Math.PI/180,ux=Math.cos(a),uy=Math.sin(a);
+    const dot=ux*unit.x+uy*unit.y;
+    if(Math.abs(mm-before)>1e-7&&Math.abs(dot)<1e-8)throw Error('Choose an end wall for an opening, or a side wall for a full run.');
+    const step=Math.abs(dot)<1e-8?0:(mm-before)/dot;dx=ux*step;dy=uy*step;
+  }
+  const newPoint={x:start.x+dx,y:start.y+dy},wallPoint=closestFacePoint(edge,newPoint);
+  if(Math.abs(distance(newPoint,wallPoint)-mm)>0.02)throw Error('The tape would pass the end of this face. Choose another face.');
+  let root=f;
+  while(root.route?.parent)root=features().find(o=>o.uid===root.route.parent);
+  let shifted=fitBeamToWalls(walls,shiftFootprint(root,w,dx,dy));
+  const reading={mm,wall:edge.index??null,face:edge.face?objectId(edge.face):null,from:toOffsets(w,newPoint),to:toOffsets(w,wallPoint)};
+  if(root.route)shifted.positionSource='placed on plan';
+  if(root===f)shifted={...shifted,tapeReading:reading,...(f.fitWall?{clearanceMeasured:true}:{})};
+  let next=replaceObject(root===f?original:root,shifted);
+  if(root!==f)next=next.map(a=>a===original?{...a,tapeReading:reading}:a);
+  const idx=original?next.findIndex((a,i)=>actions[i]===original):next.length-1;
+  const updated=rebuildActions(next);
+  checkpoint(structuredClone(actions));actions=updated;
+  resetPlacement();stopTape();inspected=actions[idx];persist();
+}
+$('gapSheet').addEventListener('close',()=>{if(tape){stopTape();draw();}});
+
+let editingGap=null,inkGap=null;
+$('gapSheet').addEventListener('close',()=>{inkGap=null;});
+$('guideValues').onclick=e=>{
+  const button=e.target.closest('button[data-side]');
+  const selected=activeObject(),original=placement?.original??inspected;
+  if(!button||!selected)return;
+  editingGap=button.dataset.side;
+  const g=obstacleClearances(wallsFor(steps()),features(),selected,original).gaps.find(item=>item.side===editingGap);
+  $('gapTitle').textContent=editingGap+' gap';
+  const target=nearestFace(wallsFor(steps()),features(),g,original);
+  const toggle=$('gapObject');
+  toggle.hidden=!target;
+  toggle.setAttribute('aria-pressed','false');
+  if(target){
+    const title=featureName(target.object)+' #'+(target.index+1);
+    toggle.textContent='From '+title+' · '+measure(target.mm);
+    const wallLabel=featureName(selected)+' to '+(g.wall==null?'separate wall face':'wall W'+(g.wall+1));
+    toggle.onclick=()=>{
+      const use=toggle.getAttribute('aria-pressed')!=='true';
+      toggle.setAttribute('aria-pressed',String(use));
+      toggle.textContent=use?'From wall · '+measure(g.mm):'From '+title+' · '+measure(target.mm);
+      $('gapReference').textContent=use?editingGap+' edge to '+title+' · sets this position once.':wallLabel;
+      $('flushGap').textContent=use?'Touch '+title:'Touch wall · zero gap';
+      put($('gapMm'),use?target.mm:g.mm,narrowWorkspace.matches&&measureUnit==='mm'?1:8);$('gapMm').focus();$('gapMm').select();
+    };
+  }
+  $('flushGap').textContent='Touch wall · zero gap';
+  $('gapReference').textContent=featureName(selected)+' to '+(g.wall==null?'separate wall face':'wall W'+(g.wall+1))+
+    (selected.route?' · Moves the connected route.':' · Opposite gap updates automatically.');
+  $('flushGap').hidden=false;
+  put($('gapMm'),g.mm,narrowWorkspace.matches&&measureUnit==='mm'?1:8);$('gapError').textContent='';
+  $('gapSheet').showModal();$('gapMm').focus();$('gapMm').select();
+};
+$('flushGap').onclick=()=>{put($('gapMm'),0);$('gapForm').requestSubmit();};
+$('cancelGap').onclick=()=>$('gapSheet').close();
+$('gapForm').onsubmit=e=>{
+  e.preventDefault();
+  try{
+    if(tape){applyTape(measuredGap($('gapMm')));$('gapSheet').close();return;}
+    if(inkGap){applyInkGap(measuredGap($('gapMm')));$('gapSheet').close();return;}
+    const walls=wallsFor(steps()),objects=features();
+    const selected=activeObject(),original=placement?.original??inspected;
+    const g=obstacleClearances(walls,objects,selected,original).gaps.find(o=>o.side===editingGap);
+    const target=$('gapObject').getAttribute('aria-pressed')==='true'?nearestFace(walls,objects,g,original):null;
+    const requested=measuredGap($('gapMm'));
+    const mm=target?wallEquivalent(g,target,requested):requested;
+    if(!placement){
+      const index=objects.indexOf(selected);
+      const changed=editSurveyGap(walls,objects,selected,editingGap,mm);
+      if(target?.object.approximate)changed[index].approximate=true;
+      let i=0;
+      const updated=actions.map(o=>o.type==='feature'?changed[i++]:o);
+      checkpoint(structuredClone(actions));actions=updated;inspected=changed[index];
+      $('gapSheet').close();persist();return;
+    }
+    const next=setWallGap(walls,objects,lastValid,editingGap,mm,placement.original);
+    if(target?.object.approximate)placement.estimatedReference=true;
+    placement.dirty=true;
+    const movement=gapMovement(next,placement.w,editingGap);
+    placement.moved=true;
+    put($('pos'),next.run);
+    if(placement.gap){
+      const fromStart=movement.run>0;
+      placement.driver=fromStart?'nearGap':'farGap';
+      const hostGap=fromStart?next.run:placement.w.length-next.span-next.run;
+      $(placement.driver).value=Math.max(0,hostGap)+' mm';
+    }else{
+      put($('clear'),next.gap);
+      if(lastValid.positionSource==='measured offsets')placement.startEntered=placement.clearanceEntered=true;
+      else if(movement.across===0)placement.startEntered=true;
+      else if(movement.run===0)placement.clearanceEntered=true;
+      else {placement.startEntered=false;placement.clearanceEntered=false;}
+    }
+    refreshPlacement();$('gapSheet').close();
+    const focusGap=$('guideValues').querySelector('[data-side="'+editingGap+'"]');
+    focusGap?.focus({preventScroll:true});
+  }catch(err){$('gapError').textContent=err.message;}
+};
 $('placeFields').oninput=e=>{
+  placement.dirty=true;
+  if(['pWidth','pSpan'].includes(e.target.id))placement.resizing=false;
+  if(e.target.id==='mode'){
+    delete placement.trimmed;delete placement.station;
+    if($('mode').value==='custom'&&lastValid){
+      put($('pSpan'),lastValid.span);put($('pos'),Math.max(0,lastValid.run));put($('clear'),lastValid.gap);
+    }
+  }
+  if(e.target.id==='p_localSlab')delete placement.areaOverride;
+  if(e.target.id==='p_drop'){placement.measuredHeight=$('p_drop').value?{from:'slab',mm:val('p_drop')}:null;}
+  if(e.target.id==='p_underside'){
+    // An independent check reading must never erase a typed slab drop.
+    if($('p_drop')?.value)placement.measuredHeight={from:'slab',mm:val('p_drop')};
+    else if((placement.measuredHeight??placement.original?.heightReading??sizes?.heightReading)?.from==='floor')
+      placement.measuredHeight=$('p_underside').value?{from:'floor',mm:val('p_underside')}:null;
+  }
   if(e.target.id==='pos')placement.startEntered=true;
+  if(['pSpan','pWidth'].includes(e.target.id)&&placement.original?.sketched)placement.lengthTyped=true;
   if(e.target.id==='clear')placement.clearanceEntered=true;
   if(['nearGap','farGap'].includes(e.target.id))placement.driver=e.target.value.trim()?e.target.id:null;
-  if($('mode')?.value==='full' && $('orient') && ['0','90'].includes($('orient').value)){
+  if(['mode','orient'].includes(e.target.id)){placement.reverse=false;delete placement.aligned;}
+  if(['mode','orient'].includes(e.target.id)&&$('mode')?.value==='full' && $('orient') && ['0','90'].includes($('orient').value)){
     const axis=Number($('orient').value);
     const candidates=wallsFor(steps()).filter(w=>!w.rise && ((w.angle%180)+180)%180===axis);
     if(candidates.length){
       const pt=placement.anchor;
       placement.w=candidates.sort((a,b)=>distance(along(a,Math.max(0,Math.min(a.length,projectPoint(a,pt).run))),pt)-distance(along(b,Math.max(0,Math.min(b.length,projectPoint(b,pt).run))),pt))[0];
-      placement.side=insideSide(placement.w,pt);
+      if(!placement.sideLocked)placement.side=insideSide(placement.w,pt);
     }else{
       $('mode').value='custom';
     }
@@ -921,31 +3000,404 @@ $('placeFields').oninput=e=>{
 };
 $('place').onsubmit=e=>{
   e.preventDefault();if(!lastValid)return;
-  history.push(structuredClone(actions));
+  try{requireBeamDrop(lastValid,roomDetails(actions).slab,features());}
+  catch(err){
+    $('placeError').textContent=err.message;
+    $('guideLevel').textContent=err.message;
+    $('heightTool').click();
+    return;
+  }
+  checkpoint(structuredClone(actions));
   if(placement.original)actions[actions.indexOf(placement.original)]=lastValid;
   else actions.push(lastValid);
-  resetPlacement();persist();
+  const saved=lastValid;resetPlacement();inspected=saved;persist();
+  if(narrowWorkspace.matches&&!unsaved)navigator.vibrate?.(12);
 };
+function flipPlacement(reverse){
+  if(!placement||placement.gap)return;
+  delete placement.aligned;
+  if(reverse)placement.reverse=!placement.reverse;
+  else {placement.side*=-1;placement.sideLocked=true;}
+  placement.dirty=true;
+  if(lastValid){
+    if(!$('pos').value)put($('pos'),lastValid.run);
+    if(!$('clear').value)put($('clear'),lastValid.gap);
+  }
+  refreshPlacement();
+}
+$('fitBeam').onclick=()=>{
+  if(!placement||!$('mode'))return;
+  $('mode').value='full';placement.dirty=true;refreshPlacement();
+};
+$('flipSide').onclick=()=>flipPlacement(false);
+$('flipRun').onclick=()=>flipPlacement(true);
+$('saveOnPlan').onclick=()=>{if(lastValid)$('place').requestSubmit();};
+$('cancelOnPlan').onclick=()=>{resetPlacement();draw();board.focus({preventScroll:true});};
 $('stopPlace').onclick=()=>{resetPlacement();draw();};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(tool||placement||pickingRun)){resetPlacement();draw();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&!pickAnchor&&(tool||placement||pickingRun)){confirmChange(()=>{resetPlacement();draw();});}});
 function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse());}
+function clearWallPreview(){
+  wallPreview?.remove();wallPreview=null;
+}
+function strokeAt(e){
+  const pt=point(e),start=drag?.start??wallsFor(steps()).at(-1)?.end??origin;
+  const isDrag=drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5;
+  const from=isDrag?drag.a:start;
+  const dx=pt.x-from.x,dy=pt.y-from.y,scale=board.getScreenCTM().a;
+  const close=!$('closeRoom').hidden&&Math.min(distance(pt,origin),Math.hypot(start.x+dx,start.y+dy))*scale<=14;
+  const style=sketching?$('sketchDirection').value:'auto';
+  let {angle,snapped}=wallDirection(dx,dy,e.shiftKey||style==='straight');
+  if(style==='tilt'&&!e.shiftKey){angle=(Math.atan2(dy,dx)*180/Math.PI+360)%360;snapped=false;}
+  if(style==='auto'&&sketching&&!snapped){
+    const straight=wallDirection(dx,dy,true);
+    if(Math.abs((straight.angle-angle+540)%360-180)<15)({angle,snapped}=straight);
+  }
+  let parallel=null;
+  if(!snapped&&style!=='tilt'&&$('smartSnap').checked&&!e.altKey){
+    let best=3;
+    for(const w of wallsFor(steps())){
+      if(w.rise||w.approximate||w.angle%90===0)continue;
+      const delta=((angle-w.angle)%180+270)%180-90;
+      if(Math.abs(delta)>=best)continue;
+      best=Math.abs(delta);parallel=w;
+    }
+    if(parallel)angle=(parallel.angle+Math.round((angle-parallel.angle)/180)*180+360)%360;
+  }
+  const rad=angle*Math.PI/180,projected=dx*Math.cos(rad)+dy*Math.sin(rad);
+  const end=close?origin:{x:start.x+projected*Math.cos(rad),y:start.y+projected*Math.sin(rad)};
+  return {start,end,angle,snapped,parallel,close,scale,length:distance(start,end)};
+}
+function paintStroke(e){
+  const s=strokeAt(e);clearWallPreview();
+  if(!s.close&&s.length*s.scale<6)return;
+  wallPreview=svg('g',{'pointer-events':'none',class:'wall-preview'});
+  function mark(tag,attrs,text){const el=document.createElementNS(board.namespaceURI,tag);
+    for(const [key,v] of Object.entries(attrs))el.setAttribute(key,v);
+    if(text)el.textContent=text;wallPreview.append(el);}
+  const colour=s.close?'#197158':'#a15626';
+  mark('line',{x1:s.start.x,y1:s.start.y,x2:s.end.x,y2:s.end.y,stroke:colour,'stroke-width':2,'stroke-dasharray':'6 3','vector-effect':'non-scaling-stroke'});
+  mark('circle',{cx:s.end.x,cy:s.end.y,r:(s.close?7:4)/s.scale,fill:'white',stroke:colour,'stroke-width':2,'vector-effect':'non-scaling-stroke'});
+  const dir=s.snapped?({0:'Right',90:'Down',180:'Left',270:'Up'})[s.angle]:'Tilted '+Number(s.angle.toFixed(1))+'°';
+  const label=s.close?'Close room · '+measure(s.length):(s.parallel?'Parallel to W'+(s.parallel.index+1):dir)+' · '+measure(s.length)+' sketch';
+  mark('text',{x:(s.start.x+s.end.x)/2,y:(s.start.y+s.end.y)/2-9/s.scale,'text-anchor':'middle','font-size':13/s.scale,fill:colour,stroke:'white','stroke-width':4/s.scale,'paint-order':'stroke'},label);
+}
+function setDrawingMode(mode){
+  if($('drawModes').querySelector('[data-mode="'+mode+'"]').disabled)return;
+  if(placement)resetPlacement();
+  preferredMode=mode;selectedWall=null;inspected=null;clearWallPreview();draw();board.focus({preventScroll:true});
+}
+$('drawModes').onclick=e=>{const btn=e.target.closest('[data-mode]');if(btn)setDrawingMode(btn.dataset.mode);};
+function editSelectedWall(){
+  const original=steps()[selectedWall];if(!original)return;
+  const wall=wallsFor(steps())[selectedWall];
+  wallForm(wall.angle,original,wall);
+}
+$('editWall').onclick=editSelectedWall;
+function editWallLabel(index){
+  if(sheet.open||pickAnchor||pickingRun||placement||tool||spacePan||board.dataset.mode==='pan')return;
+  clearWallPreview();lastWallClick=null;selectedWall=index;
+  editSelectedWall();
+}
+board.addEventListener('keydown',e=>{
+  const label=e.target.closest('[data-edit-wall]');
+  if(!label||!['Enter',' '].includes(e.key))return;
+  e.preventDefault();e.stopPropagation();
+  if(!e.repeat)editWallLabel(Number(label.dataset.editWall));
+});
+board.addEventListener('dblclick',e=>{
+  if(headEdit||outletEdit||board.dataset.mode!=='select'||sheet.open||!e.target.closest('[data-wall]'))return;
+  selectedWall=Number(e.target.closest('[data-wall]').dataset.wall);lastWallClick=null;editSelectedWall();
+});
+function stopDeskPan(){spacePan=false;board.classList.remove('space-pan');}
+
+document.addEventListener('keyup',e=>{if(e.code==='Space')stopDeskPan();});
+document.addEventListener('keydown',e=>{
+  if(ink&&!document.querySelector('dialog[open]')){
+    if(e.key==='Escape'){e.preventDefault();ink.edit?cancelInkEntry():cancelInk();}
+    else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input')){e.preventDefault();$('inkUndo').click();}
+    else if(e.key==='Enter'&&board.contains(document.activeElement)&&!ink.edit){e.preventDefault();$('inkDone').click();}
+    if(e.code!=='Space'||e.target.closest('input,button'))return;
+  }
+  if(!desktopPointer.matches||document.querySelector('dialog[open]')||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+  const keyName=e.key.toLowerCase(),shortcut=e.ctrlKey||e.metaKey;
+  if(shortcut&&!e.altKey&&(keyName==='z'||(e.ctrlKey&&keyName==='y'))){
+    const btn=$(keyName==='y'||e.shiftKey?'redo':'undo');
+    if(!btn.disabled){e.preventDefault();btn.click();}return;
+  }
+  if(shortcut||e.altKey)return;
+  if(e.code==='Space'&&(board.contains(document.activeElement)||board.matches(':hover'))&&!drag){
+    e.preventDefault();spacePan=true;board.classList.add('space-pan');clearWallPreview();return;
+  }
+  if(e.repeat)return;
+  if(keyName==='escape'&&!drag&&!placement&&!tool&&!pickingRun&&!pickAnchor){setDrawingMode('select');return;}
+  if(keyName==='escape'&&drag){drag=null;clearWallPreview();draw();return;}
+  if(e.key==='Enter'&&placement&&lastValid&&board.contains(document.activeElement)){e.preventDefault();$('place').requestSubmit();return;}
+  if(pickAnchor||tool||pickingRun||changedPlacement()||drag)return;
+  const mode={v:'select',w:'wall',h:'pan'}[keyName];if(mode){e.preventDefault();setDrawingMode(mode);}
+});
+let pendingPick=null;
+board.addEventListener('click',e=>{
+  const label=e.target.closest('[data-edit-wall]');
+  if(label&&e.detail===0){editWallLabel(Number(label.dataset.editWall));return;}
+  if(!pendingPick)return;
+  const hit=pendingPick;pendingPick=null;
+  if(pickAnchor!==hit.handler)return;
+  e.preventDefault();hit.handler(hit.pt,hit.id);
+});
+// Postpone touch actions until release or deliberate drag. A second
+// finger can now pan/zoom even when a tool, gap label or object is active.
+const touches=new Map();
+let pinch=null,firstTouch=null;
+function touchSpan(){
+  const [a,b]=touches.values();
+  return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,
+    distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
+}
+function endResize(cancel){
+  const previous=resizeDrag;
+  resizeDrag=null;
+  if(!previous||!placement)return;
+  if(cancel||previous.invalid||!lastValid){
+    placement=previous.state;
+    if(previous.mode)$('mode').value=previous.mode;
+    for(const [id,mm] of previous.inputs)put($(id),mm);
+    refreshPlacement();
+  }
+  rememberObject();
+}
+function dragSizeTo(e){
+  if(resizeDrag.end){resizeRunEnd(e);return;}
+  const {pt,feature:f}=resizeDrag,p=point(e);
+  if(!resizeDrag.started&&distance(pt,p)*board.getScreenCTM().a<2)return;
+  resizeDrag.started=true;
+  const dims=dragDimensions(placement.w,f,p.x-pt.x,p.y-pt.y);
+  resizeDrag.invalid=!dims;
+  if(!dims){
+    $('guideLevel').textContent='Corner crossed the opposite edge. Release to restore the original size.';
+    return;
+  }
+  if($('pWidth'))put($('pWidth'),dims.width);
+  if($('pSpan'))put($('pSpan'),dims.span);
+  placement.driver=null;
+  placement.dirty=true;placement.sketchedSize=true;
+  put($('pos'),f.run);
+  if($('clear'))put($('clear'),f.gap);
+  refreshPlacement();
+}
+function showDragLens(e){
+  if(e.pointerType!=='touch'||pinch||!(resizeDrag||move||ink?.press||pickingRun?.press||drag&&!drag.tapOnly))return;
+  const lens=$('dragLens'),rect=board.getBoundingClientRect();
+  const x=e.clientX-rect.left,y=e.clientY-rect.top;
+  // Reuse the live vector board. Zoom and pan are already in its viewBox.
+  const use=lens.querySelector('use');
+  if(!use.hasAttribute('href'))use.setAttribute('href','#board');
+  use.setAttribute('width',rect.width);use.setAttribute('height',rect.height);
+  lens.querySelector('svg').setAttribute('viewBox',[x-29,y-29,58,58].join(' '));
+  lens.style.left=Math.max(6,Math.min(innerWidth-122,e.clientX-58))+'px';
+  lens.style.top=(e.clientY>165?e.clientY-154:e.clientY+40)+'px';
+  lens.hidden=false;
+}
+function hideLens(){
+  $('dragLens').hidden=true;
+  $('dragLens').querySelector('use').removeAttribute('href');
+}
+board.addEventListener('pointermove',showDragLens);
+for(const type of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(type,hideLens);
 board.onpointerdown=e=>{
-  if(!e.isPrimary || e.button!==0)return;
-  if(pickAnchor){pickAnchor(point(e));return;}
-  const pt=point(e);
+  endGesture();
+  if(queuedMove)flushMove();
+  if(e.pointerType!=='touch'){if(e.isPrimary)beginPress(e);return;}
+  // Suppress the synthetic mouse press before it steals focus from a
+  // measurement editor opened on release.
+  if(!pickAnchor)e.preventDefault();
+  board.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId,e);
+  if(touches.size===1&&!pinch){firstTouch=e;return;}
+  firstTouch=null;headPress=null;outletPress=null;pendingPick=null;drag=null;panStart=null;sketchPress=null;clearWallPreview();
+  endResize(true);hideLens();
+  cancelRunPress();
+  if(ink){ink.press=null;ink.hover=null;paintInk();}
+  if(move){move=null;rememberObject();}
+  clearWallPreview();
+  if(touches.size===2)anchorPinch();
+};
+function anchorPinch(){
+  pinch={...touchSpan(),zoom,pan:{...pan},scale:board.getScreenCTM().a,rect:board.getBoundingClientRect()};
+}
+function finishTouch(e,cancel){
+  if(!touches.delete(e.pointerId))return false;
+  const tap=firstTouch;firstTouch=null;
+  if(pinch){
+    if(!touches.size)pinch=null;
+    else if(touches.size===2)anchorPinch();
+    return true;
+  }
+  if(tap&&!cancel)beginPress(tap);
+  return false;
+}
+function spanGesture(e,r){
+  const press=r.press,end=point(e);
+  if(!press||press.id!==e.pointerId)return end;
+  const dx=e.clientX-press.x,dy=e.clientY-press.y;
+  if(Math.hypot(dx,dy)<10)return end;
+  $('beamAxis').value=Math.abs(dy)>Math.abs(dx)?'y':'x';
+  return {x:(press.pt.x+end.x)/2,y:(press.pt.y+end.y)/2};
+}
+function wallSnapDistance(e){
+  return $('smartSnap').checked&&!e.altKey?(e.pointerType==='touch'?16:9)/board.getScreenCTM().a:0;
+}
+function cancelRunPress(){
+  const r=pickingRun;
+  if(!r?.press)return;
+  if(r.press.first)r.start=null;
+  r.press=null;r.preview=null;r.message='';draw();
+}
+function updateRunEnds(e,r,release){
+  const walls=wallsFor(steps()),w=walls[r.wall],end=point(e);
+  if(!w||distance(r.start,end)<1){r.preview=null;r.message='';draw();return;}
+  const {a,b,attached,contacts}=snapSiteRun(walls,snapTargets(),r.kind,r.start,end,r.width,wallSnapDistance(e));
+  const offsets=p=>{
+    const local=toOffsets(w,p);
+    // Discard trig noise without rounding a measured wall length.
+    for(const k of ['x','y'])if(Math.abs(local[k])<1e-7)local[k]=0;
+    return local;
+  };
+  const first=offsets(a),last=offsets(b);
+  const vertical=inheritServiceHeight({kind:r.kind,...r.vertical},contacts);
+  const info={...r,vertical,attached,contacts,approximate:r.approximate||contacts.some(o=>o.approximate)};
+  r.preview=runFeature(info,first,last);
+  r.message=[...attached.map(i=>'W'+(i+1)),...contacts.map(featureName),liveMeasure(distance(a,b))].join(' · ');
+  if(!release){draw();return;}
+  const axis=attached.length===2&&savedBeamAxis(walls,r.preview);
+  runForm({...info,between:!!axis,axis},first,last);
+}
+function pickedSpan(e,width,p){
+  const walls=wallsFor(steps()),vertical=$('beamAxis').value==='y';
+  if($('smartSnap').checked&&!e.altKey){
+    const tolerance=Math.min(80,(e.pointerType==='touch'?10:6)/board.getScreenCTM().a);
+    const sides=vertical?['Left','Right']:['Top','Bottom'],axis=vertical?'x':'y';
+    const edges=faceGuides(walls,{points:[p],center:p,radius:0})
+      .filter(g=>g.end&&sides.includes(g.side)&&Math.abs(g.mm-width/2)<=tolerance)
+      .sort((a,b)=>Math.abs(a.mm-width/2)-Math.abs(b.mm-width/2));
+    for(const g of edges){
+      const at=g.end[axis]+(g.side===sides[0]?1:-1)*width/2;
+      try{return spanAt({x:p.x,y:p.y,[axis]:at});}
+      catch{/* Try the original pointer when a step prevents alignment. */}
+    }
+    const near=adjacentSpan(walls,snapTargets(),pickingRun.kind,p,width,vertical,tolerance);
+    if(near)return near;
+  }
+  return spanAt(p);
+  function spanAt(pt){
+    try{return beamSpan(walls,pt,width,vertical);}
+    catch(err){
+      const refs=walls.filter(w=>!w.rise&&Math.abs(Math.sin((w.angle-(vertical?90:0))*Math.PI/180))<1e-7)
+        .map(w=>({w,...projectPoint(w,pt)})).sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset));
+      for(const {w,offset,run} of refs){
+        const side=insideSide(w,pt,e);
+        if(offset*side<0)continue;
+        try{
+          const auto=fitRunFaces(walls,{type:'feature',kind:pickingRun.kind,wall:w.index,width,side,
+            gap:Math.max(0,Math.round(Math.abs(offset)-width/2)),run:0,span:w.length,fitWall:true,followFaces:true},run);
+          if(!auto.mitres)continue;
+          const frame=straightFrame(walls,auto);
+          return {auto,w,a:frame.at(0,width/2),b:frame.at(frame.L,width/2)};
+        }catch{/* Another parallel reference may cover this part of the room. */}
+      }
+      throw err;
+    }
+  }
+}
+function beginPress(e){
+  // Chrome can redirect a touch on an opening to the nearby focusable
+  // dimension. Prefer the actual plan shape underneath the finger.
+  let hitTarget=e.target;
+  if(e.pointerType==='touch'&&hitTarget.closest('[data-edit-wall],[data-wall]')){
+    const precise=document.elementFromPoint(e.clientX,e.clientY);
+    if(precise?.closest('#board [data-object],#board [data-run-end]'))hitTarget=precise;
+  }
+  if(e.button===0&&(pressHead(e)||pressOutlet(e)))return;
+  const mouse=e.pointerType!=='touch';
+  if(mouse&&(e.button===1||e.button===0&&(spacePan||board.dataset.mode==='pan'))){
+    e.preventDefault();clearWallPreview();panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    board.classList.add('panning');board.setPointerCapture(e.pointerId);return;
+  }
+  if(e.button!==0)return;
+  board.focus({preventScroll:true});clearWallPreview();
+  if(ink){
+    if(mouse)board.setPointerCapture(e.pointerId);
+    ink.press={id:e.pointerId,pt:point(e),index:hitTarget.closest('[data-leg]')?.dataset.leg};
+    return;
+  }
+  if(pickAnchor){pendingPick={handler:pickAnchor,pt:point(e),id:hitTarget.closest('[data-object]')?.dataset.object};return;}
+  pendingPick=null;
+  if(sketchKind){
+    sketchPress={pt:point(e),id:e.pointerId,kind:sketchKind,
+      existing:features()[Number(hitTarget.closest('[data-object]')?.dataset.object)]};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    return;
+  }
+  const pin=hitTarget.closest('[data-pin]');
+  if(pin&&!tool&&!placement&&!pickingRun){editMark(Number(pin.dataset.pin));return;}
+  const handle=hitTarget.closest('[data-run-end]');
+  if(handle&&placement&&lastValid){
+    resizeDrag={id:e.pointerId,pt:point(e),feature:lastValid,end:handle.dataset.runEnd,
+      inverse:board.getScreenCTM().inverse(),state:{...placement},mode:$('mode').value,
+      inputs:['pSpan','pos','clear'].map(id=>[id,$(id).value?val(id):null])};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    return;
+  }
+  if(placement?.resizing&&lastValid&&!canTrim(lastValid)){
+    resizeDrag={pt:point(e),id:e.pointerId,feature:lastValid,state:{...placement},
+      inputs:['pSpan','pWidth','pos','clear'].filter(id=>$(id)).map(id=>[id,$(id).value?val(id):null])};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    return;
+  }
+  if(e.target.dataset.gap){$('guideValues').querySelector('[data-side='+e.target.dataset.gap+']')?.click();return;}
+  // Opening the mobile controls changes the canvas height and position.
+  // Use the pointer-down transform for the entire drag, including its first frame.
+  const dragTransform=board.getScreenCTM().inverse();
+  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(dragTransform);
   if(pickingRun){
     const r=pickingRun;
-    if(!r.start){r.start=pt;r.wall=nearestWall(pt).index;draw();return;}
-    if(distance(r.start,pt)<1)return;
-    const w=wallsFor(steps())[r.wall];
-    runForm(r,toOffsets(w,r.start),toOffsets(w,pt));return;
+    if(r.between){
+      r.press={id:e.pointerId,x:e.clientX,y:e.clientY,pt};
+      if(mouse)board.setPointerCapture(e.pointerId);
+      return;
+    }
+    const first=!r.start;
+    if(first){
+      const w=nearestWall(pt);
+      if(!w)return;
+      r.start=pt;r.wall=w.index;
+    }
+    r.press={id:e.pointerId,first};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    draw();return;
   }
-  if(tool){startPlacement(tool,pt);return;}
-  if(!placement && e.target.closest('[data-close]')){closeBoundary();return;}
-  const objectId=e.target.closest('[data-object]')?.dataset.object;
-  if(!placement && objectId!=null){
+  const clickedObject=hitTarget.closest('[data-object]')?.dataset.object;
+  const canMove=tool||!placement||clickedObject==='draft'||(placement.original&&features()[Number(clickedObject)]===placement.original);
+  if(placement&&!canMove&&changedPlacement()&&!mouse&&clickedObject==null){
+    panStart={id:e.pointerId,x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a};return;
+  }
+  if(placement&&!canMove){
+    if(changedPlacement()){
+      $('modeHint').textContent='Save this object or cancel before selecting another.';return;
+    }
+    resetPlacement();draw();
+  }
+  if(tool)startPlacement(tool,pt,null,e);
+  if(!placement && (!mouse||board.dataset.mode==='wall') && hitTarget.closest('[data-close]')){closeBoundary();return;}
+  const objectId=hitTarget.closest('[data-object]')?.dataset.object;
+  if(!placement && objectId!=null && !(mouse&&preferredMode==='wall'&&board.dataset.mode==='wall')){
     const f=features()[Number(objectId)];
-    if(f?.outline||f?.kind==='WallFace'){featureForm(f.kind,f);return;}
+    if(f?.route&&hitTarget.closest('[data-route-label]')){openTappedFeature(f);return;}
+    if(f?.outline||f?.kind==='WallFace'){
+      inspected=f;draw();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,tapOnly:true,editFeature:f};
+      if(mouse)board.setPointerCapture(e.pointerId);
+      return;
+    }
     if(f)startPlacement(f.kind,pt,f);
   }
   if(placement){
@@ -957,68 +3409,235 @@ board.onpointerdown=e=>{
         anchor={x:(corners[0].x+corners[2].x)/2,y:(corners[0].y+corners[2].y)/2};
       }
     }
-    move={id:e.pointerId,from:pt,anchor,screenX:e.clientX,screenY:e.clientY};
-    board.setPointerCapture(e.pointerId);return;
+    move={id:e.pointerId,from:pt,anchor,dragTransform,screenX:e.clientX,screenY:e.clientY};
+    if(mouse)board.setPointerCapture(e.pointerId);return;
   }
-  if(zoom>1){panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};board.setPointerCapture(e.pointerId);return;}
+  if(inspected){inspected=null;draw();}
+  const label=hitTarget.closest('[data-edit-wall]')||hitTarget.closest('[data-wall]');
+  if(label&&!spacePan&&board.dataset.mode!=='pan'){
+    // Suppress the compatibility mouse press that would blur the input after a tap.
+    e.preventDefault();
+    // Wait for release so swiping from a dimension can still draw or pan.
+    const press={id:e.pointerId,x:e.clientX,y:e.clientY,labelIndex:Number(label.dataset.editWall??label.dataset.wall)};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    if(!mouse&&zoom>1&&board.dataset.mode!=='wall')panStart={...press,pan:{...pan},scale:board.getScreenCTM().a};
+    else drag={...press,a:pt,start:wallsFor(steps()).at(-1).end,tapOnly:board.dataset.mode!=='wall'};
+    return;
+  }
+  if(mouse&&board.dataset.mode==='select'){
+    const hit=hitTarget.closest('[data-wall]');selectedWall=hit?Number(hit.dataset.wall):null;
+    const now=e.timeStamp,last=lastWallClick;
+    lastWallClick=hit?{index:selectedWall,t:now,x:e.clientX,y:e.clientY}:null;
+    if(hit&&(e.detail===2||(last&&last.index===selectedWall&&now-last.t<450&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<6))){lastWallClick=null;editSelectedWall();return;}
+    draw();return;
+  }
+  if(!mouse&&board.dataset.mode!=='wall'){
+    if(zoom>1||board.dataset.mode==='pan')panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    return;
+  }
   const end=wallsFor(steps()).at(-1)?.end;
   if(end && distance(end,origin)<1e-6)return;
   const a=point(e),start=end||origin;
-  board.setPointerCapture(e.pointerId);
-  drag={id:e.pointerId,a,start,x:e.clientX,y:e.clientY,line:svg('line',{x1:start.x,y1:start.y,x2:start.x,y2:start.y,stroke:'#cf7936','stroke-width':3,'vector-effect':'non-scaling-stroke'})};
+  if(mouse)board.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,a,start,x:e.clientX,y:e.clientY};
 };
+board.onpointerleave=e=>{
+  // Do not paint a stale queued hover after the pointer left the drawing.
+  if(!queuedMove?.buttons&&queuedMove?.pointerId===e.pointerId){
+    cancelAnimationFrame(moveFrame);moveFrame=0;queuedMove=null;
+  }
+  if(!drag)clearWallPreview();
+  if(hovering||hoverIssue){hovering=null;hoverIssue='';draw();}
+};
+function withinLabelTap(press,e){
+  return Math.hypot(e.clientX-press.x,e.clientY-press.y)<(e.pointerType==='touch'?10:6);
+}
+// Coalesce expensive drag and hover previews. Flush before release so a
+// fast drag never saves a stale sample. Multi-touch owns its own pointer map.
+let queuedMove=null,moveFrame=0;
+function flushMove(){
+  cancelAnimationFrame(moveFrame);moveFrame=0;
+  const e=queuedMove;queuedMove=null;
+  if(e)handleMove(e);
+}
 board.onpointermove=e=>{
-  if(pickingRun?.start){
-    const r=pickingRun,w=wallsFor(steps())[r.wall],end=point(e);
-    r.preview=distance(r.start,end)>1?runFeature(r,toOffsets(w,r.start),toOffsets(w,end)):null;
+  if(firstTouch||pinch||panStart||pendingPick||drag||sketchPress||ink||headEdit||outletEdit||(!move&&!resizeDrag&&!tool&&!pickingRun)){
+    handleMove(e);return;
+  }
+  queuedMove=e;
+  if(!moveFrame)moveFrame=requestAnimationFrame(flushMove);
+};
+function handleMove(e){
+  if(touches.has(e.pointerId)){
+    touches.set(e.pointerId,e);
+    if(pinch){
+      if(touches.size===2&&steps().length&&!printView){
+        const now=touchSpan(),rect=pinch.rect;
+        const next=Math.max(.25,Math.min(12,pinch.zoom*now.distance/pinch.distance));
+        const shift=(start,current,centre)=>(start-centre-(current-centre)*pinch.zoom/next)/pinch.scale;
+        pan={x:pinch.pan.x+shift(pinch.x,now.x,rect.left+rect.width/2),
+             y:pinch.pan.y+shift(pinch.y,now.y,rect.top+rect.height/2)};
+        zoom=next;moveViewport();
+      }
+      return;
+    }
+    if(firstTouch){
+      if(Math.hypot(e.clientX-firstTouch.clientX,e.clientY-firstTouch.clientY)<6)return;
+      const press=firstTouch;firstTouch=null;beginPress(press);
+    }
+  }
+  const press=drag?.id===e.pointerId?drag:panStart?.id===e.pointerId?panStart:null;
+  if(headEdit&&!panStart){moveHead(e);return;}
+  if(outletEdit&&!panStart){moveOutlet(e);return;}
+  if(sketchPress?.id===e.pointerId){drawFootprintStroke(e,false);return;}
+  if(resizeDrag?.id===e.pointerId){dragSizeTo(e);return;}
+  if(press?.labelIndex!=null){
+    if(withinLabelTap(press,e))return;
+    delete press.labelIndex;
+  }
+  if(press?.tapOnly)return;
+  if(panStart?.id===e.pointerId){
+    pan={x:panStart.pan.x-(e.clientX-panStart.x)/panStart.scale,y:panStart.pan.y-(e.clientY-panStart.y)/panStart.scale};moveViewport();return;
+  }
+  if(ink){
+    if(!ink.edit&&ink.press?.id===e.pointerId)inkStroke(e,false);
+    return;
+  }
+  if(drag?.id===e.pointerId||(e.pointerType==='mouse'&&!e.buttons&&!spacePan&&board.dataset.mode==='wall')){
+    if(!drag&&e.target.closest('[data-edit-wall]')){clearWallPreview();return;}
+    paintStroke(e);return;
+  }
+  if(tool && sizes && e.pointerType!=='touch'){
+    const pt=point(e),w=nearestWall(pt);
+    if(!w)return;
+    const side=insideSide(w,pt,e),hit=projectPoint(w,pt),opening=gapTypes.has(tool);
+    const span=sizes.mode==='full'?w.length:sizes.span,width=sizes.width;
+    hovering={type:'feature',kind:tool,wall:w.index,side,width,span,
+      run:Math.max(0,Math.min(w.length-span,Math.round(hit.run-span/2))),
+      gap:Math.max(0,Math.round(hit.offset*side-width/2)),...sizes.vertical};
+    if(opening)hovering.gap=0;
+    if(sizes.pointOnly)hovering.pointOnly=true;
+    if(tool==='Column' && sizes.round)hovering.shape='round';
+    hovering.fitWall=sizes.mode==='full';
+    try{
+      hovering=alignPointer(hovering,e);
+      if(hovering.fitWall)hovering=fitRunFaces(wallsFor(steps()),{...hovering,followFaces:true},hit.run);
+      addFeature(wallsFor(steps()),features(),hovering);hoverIssue='';}
+    catch(err){hovering=null;hoverIssue=err.message;}
     draw();return;
   }
+  if(pickingRun?.between){
+    const r=pickingRun;
+    try{const span=pickedSpan(e,r.width,spanGesture(e,r)),w=nearestWall(span.a);
+      r.preview=span.auto?{...span.auto,...r.vertical}:runFeature({...r,wall:w.index},toOffsets(w,span.a),toOffsets(w,span.b));
+      r.message='Calculated length · '+measure(distance(span.a,span.b));
+    }catch(err){r.preview=null;r.message=err.message;}
+    draw();return;
+  }
+  if(pickingRun?.start){
+    updateRunEnds(e,pickingRun,false);return;
+  }
   if(move?.id===e.pointerId && placement){
-    const pt=point(e);if(Math.hypot(e.clientX-move.screenX,e.clientY-move.screenY)<3)return;
+    const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(move.dragTransform);if(Math.hypot(e.clientX-move.screenX,e.clientY-move.screenY)<3)return;
     placement.anchor={x:move.anchor.x+pt.x-move.from.x,y:move.anchor.y+pt.y-move.from.y};
     placement.driver=null;placement.moved=true;placement.clearanceEntered=false;placement.startEntered=false;
-    $('pos').value='';if($('clear'))$('clear').value='';
+    put($('pos'),'');if($('clear'))put($('clear'),'');
     if(placement.gap){
       const w=nearestWall(pt);
       if(w.index!==placement.w.index){placement.w=w;placement.anchor=pt;move.anchor=pt;move.from=pt;}
     }
     if($('mode')?.value==='full'){
-      const w=nearestWall(pt);
-      if(Math.abs(projectPoint(w,pt).offset)*board.getScreenCTM().a<18)placement.w=w;
-      placement.side=insideSide(placement.w,pt);
+      // A transverse drag must not swivel the beam onto an end wall.
+      const w=placement.w;
+      placement.station=projectPoint(w,pt).run;
+      if(!placement.sideLocked)placement.side=insideSide(placement.w,pt,e);
       if($('orient'))$('orient').value='wall';
     }
-    refreshPlacement();return;
+    refreshPlacement(e);return;
   }
-  if(panStart?.id===e.pointerId){
-    pan={x:panStart.pan.x-(e.clientX-panStart.x)/panStart.scale,y:panStart.pan.y-(e.clientY-panStart.y)/panStart.scale};draw();return;
-  }
-  if(drag?.id===e.pointerId){
-    const b=point(e),dx=b.x-drag.a.x,dy=b.y-drag.a.y;
-    const horizontal=Math.abs(dx)>=Math.abs(dy);
-    drag.line.setAttribute('x2',drag.start.x+(horizontal?dx:0));
-    drag.line.setAttribute('y2',drag.start.y+(horizontal?0:dy));
-  }};
-board.onpointercancel=()=>{move=null;panStart=null;drag?.line.remove();drag=null;};
+};
+function cancelInput(){
+  endGesture();stopDeskPan();hideLens();
+  cancelAnimationFrame(moveFrame);moveFrame=0;queuedMove=null;
+  touches.clear();firstTouch=null;pinch=null;
+  headPress=null;outletPress=null;
+  pendingPick=null;sketchPress=null;drag=null;panStart=null;
+  board.classList.remove('panning');clearWallPreview();
+  if(move){move=null;rememberObject();}
+  endResize(true);cancelRunPress();
+  if(ink?.press){ink.press=null;ink.hover=null;paintInk();}
+}
+board.onpointercancel=cancelInput;
+board.addEventListener('lostpointercapture',e=>{
+  if(touches.has(e.pointerId)||[drag,move,resizeDrag,panStart,sketchPress,ink?.press,pickingRun?.press,headPress,outletPress]
+      .some(active=>active?.id===e.pointerId))cancelInput();
+});
+window.addEventListener('blur',cancelInput);
+window.addEventListener('pagehide',cancelInput);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
 board.onpointerup=e=>{
-  if(move?.id===e.pointerId){move=null;return;}
-  if(panStart?.id===e.pointerId){panStart=null;return;}
+  if(queuedMove?.pointerId===e.pointerId)flushMove();
+  if(finishTouch(e,false))return;
+  if(headEdit&&!panStart){moveHead(e);headPress=null;return;}
+  if(outletEdit&&!panStart){moveOutlet(e);outletPress=null;return;}
+  if(sketchPress?.id===e.pointerId){drawFootprintStroke(e,true);return;}
+  if(resizeDrag?.id===e.pointerId){endResize(false);draw();return;}
+  const press=drag?.id===e.pointerId?drag:panStart?.id===e.pointerId?panStart:null;
+  if(press?.labelIndex!=null&&withinLabelTap(press,e)){
+    drag=null;panStart=null;
+    editWallLabel(press.labelIndex);return;
+  }
+  if(press?.tapOnly){
+    drag=null;
+    if(press.editFeature&&withinLabelTap(press,e))openTappedFeature(press.editFeature);
+    return;
+  }
+  if(move?.id===e.pointerId){move=null;rememberObject();return;}
+  if(panStart?.id===e.pointerId){panStart=null;board.classList.remove('panning');return;}
+  if(pickingRun?.between&&pickingRun.press?.id===e.pointerId){
+    const r=pickingRun,hit=spanGesture(e,r);
+    r.press=null;
+    try{
+      const span=pickedSpan(e,r.width,hit),w=nearestWall(span.a);
+      if(span.auto){
+        pickingRun=null;$('cancelPick').hidden=true;
+        sizes={width:r.width,vertical:r.vertical,round:r.round,mode:'full',approximate:r.approximate,heightReading:r.vertical.heightReading};
+        startPlacement(r.kind,along(span.w,span.auto.run+span.auto.span/2,span.auto.side*(span.auto.gap+r.width/2)),null,e,span.w);
+        return;
+      }
+      runForm({...r,wall:w.index,touching:span.touching,approximate:r.approximate||!!span.touching?.approximate},toOffsets(w,span.a),toOffsets(w,span.b));
+    }catch(err){r.message=err.message;r.preview=null;draw();}
+    return;
+  }
+  if(pickingRun?.start&&pickingRun.press?.id===e.pointerId){
+    const r=pickingRun,first=r.press.first;r.press=null;
+    if(first&&distance(r.start,point(e))*board.getScreenCTM().a<7){r.preview=null;r.message='';draw();return;}
+    updateRunEnds(e,r,true);return;
+  }
+  if(ink){if(ink.press?.id===e.pointerId)inkStroke(e,true);return;}
   if(drag?.id!==e.pointerId)return;
-  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-  const endPoint=point(e);
-  const translated={x:drag.start.x+endPoint.x-drag.a.x,y:drag.start.y+endPoint.y-drag.a.y};
-  const minScreenDistance=Math.min(distance(endPoint,origin),distance(translated,origin))*board.getScreenCTM().a;
-  drag.line.remove();drag=null;
-  if(!$('closeRoom').hidden && minScreenDistance<18 && Math.hypot(dx,dy)>10){closeBoundary();return;}
-  if(Math.hypot(dx,dy)>10)wallForm(Math.atan2(dy,dx)*180/Math.PI);
+  const travelled=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
+  const s=strokeAt(e);drag=null;clearWallPreview();
+  if(e.pointerType==='touch'&&travelled<10)return;
+  if(s.close){closeBoundary();return;}
+  if(s.length*s.scale>=6){
+    if(!sketching){wallForm(s.angle,undefined,undefined,true);return;}
+    try{
+      const item=sketchWall(steps(),s.angle,s.length,wallSnapDistance(e));
+      checkpoint(structuredClone(actions));actions.push(item);persist();
+    }catch(err){$('sketchTip').textContent=err.message;}
+  }
 };
 const currentName=()=>rooms.find(r=>r.key===key)?.name||'Room';
 function reviewLines(){
   const walls=wallsFor(steps()),details=roomDetails(actions);
-  const checks=reviewRoom(walls,features(),details);
+  const checks=fieldChecks(walls,features(),details);
   const matches=(details.checks||[]).map(c=>checkDistance(walls,c)).filter(r=>!r.difference);
-  return [currentName()+' · '+($('siteSummary').textContent||'Field survey'),
-    ...[commonDuctPlane(features().filter(f=>f.kind==='Duct'),details.slab)].filter(Boolean),
+  return [(checks.length?'DRAFT · '+checks.length+' checks · ':'')+currentName()+' · '+($('siteSummary').textContent||'Field survey'),
+    ...(classicalOnly(features())?[productNote]:[]),
+    ...[commonDuctPlane(features().filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,features())),details.slab)].filter(Boolean),
+    ...(details.notes?[details.notes.replaceAll(/\s+/g,' ')]:[]),
+    ...(details.connections||[]).map(c=>'W'+(c.wall+1)+' shared with '+c.room+' · check opposite face separately'),
     ...matches.map(result=>result.text), ...checks.map(item=>'Review: '+item.text)];
 }
 function downloadFile(content,type,suffix){
@@ -1029,11 +3648,10 @@ function downloadFile(content,type,suffix){
 }
 $('dxf').onclick=()=>{
   const scene=getScene();
-  const points=scene.paths.flatMap(p=>p.points).concat(scene.notes.map(n=>n.p));
-  const left=Math.min(...points.map(p=>p.x)),top=Math.min(...points.map(p=>p.y));
-  const lines=reviewLines();
-  lines.forEach((text,i)=>scene.notes.push({text,p:{x:left,y:top-(lines.length-i)*75}}));
-  downloadFile(exportDxf(scene),'application/dxf',' - measured.dxf');
+  appendFronts(scene,roomDetails(actions).elevations);
+  scene.review=reviewLines();
+  scene.title=currentName();
+  downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',' - measured.dxf');
 };
 function cornerCheckForm(index){
   const walls=wallsFor(steps()),details=roomDetails(actions),checks=details.checks||[],before=checks[index];
@@ -1066,14 +3684,14 @@ function cornerCheckForm(index){
     const {from,to}=reading(),a=points[from],b=points[to];
     element('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#166a70','stroke-width':2,'vector-effect':'non-scaling-stroke','stroke-dasharray':'5 4'});
     for(const i of new Set([from,to]))element('text',{x:points[i].x,y:points[i].y-pad*.12,'font-size':pad*.52,fill:'#123e44'},'C'+(i+1));
-    try{$('checkResult').textContent=checkDistance(walls,reading()).text;}
+    try{$('checkResult').textContent=displayMeasures(checkDistance(walls,reading()).text);}
     catch{$('checkResult').textContent='Use a separate site reading to check the drawing.';}
   };
   $('fromCorner').value=before?.from??0;$('toCorner').value=before?.to??Math.min(2,points.length-1);
   if(before){
-    $('checkMm').value=before.mm;$('remove').hidden=false;
+    put($('checkMm'),before.mm);$('remove').hidden=false;
     $('remove').onclick=()=>{
-      history.push(structuredClone(actions));
+      checkpoint(structuredClone(actions));
       actions=actions.filter(a=>a.type!=='survey').concat({...details,checks:checks.filter((_,i)=>i!==index)});
       sheet.close();persist();
     };
@@ -1081,37 +3699,241 @@ function cornerCheckForm(index){
   $('fields').oninput=show;show();
 }
 $('checkCorners').onclick=()=>cornerCheckForm();
+const surveyMenu=$('surveyMenu');
+document.addEventListener('click',event=>{
+  if(surveyMenu.open && !surveyMenu.contains(event.target))surveyMenu.open=false;
+});
+surveyMenu.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+    surveyMenu.open=false;
+    surveyMenu.querySelector('summary').focus();
+    event.stopPropagation();
+  }
+});
 $('roomDetails').onclick=()=>{
   const details=roomDetails(actions);
-  openForm('Site details','<label>Site or project<input id="siteName" maxlength="100"></label>'+
-    number('slab','Floor to slab (mm)',.01,false),()=>{
-    const next={...details,type:'survey',site:$('siteName').value.trim(),slab:$('slab').value?val('slab'):null};
+  const currentWalls=wallsFor(steps()),curves=currentWalls.filter(w=>w.rise);
+  const curveControl=curves.length?'<label class="inline-check"><input type="checkbox" id="curveCheck"> I checked the curves on site ('+curves.map(w=>'W'+(w.index+1)+' radius '+measure(radiusFromRise(w.length,w.rise))).join(', ')+')</label>':'';
+  openForm('Site details',heightFields(details)+curveControl+'<label>Site or project<input id="siteName" maxlength="100"></label><label>Site notes<textarea id="siteNotes" maxlength="4096" rows="3"></textarea></label>'+
+    (details.scope==='passage'?number('passageWidth','Distance between passage walls (mm)',.01,false)+'<label><input id="openSide" type="checkbox"> Open on one side</label>':''),()=>{
+    const next={...details,type:'survey',site:$('siteName').value.trim(),notes:$('siteNotes').value.trim(),...readRoomHeight()};
+    if(curves.length)next.curveCheck=$('curveCheck').checked?boundaryKey(currentWalls):null;
+    if($('passageWidth')){next.openSide=$('openSide').checked;next.passageWidth=!next.openSide&&$('passageWidth').value?val('passageWidth'):null;}
     actions=actions.filter(a=>a.type!=='survey').concat(next);
   });
-  $('siteName').value=details.site;
-  $('slab').value=details.slab??'';
+  if(curves.length)$('curveCheck').checked=details.curveCheck===boundaryKey(currentWalls);
+  $('siteName').value=details.site;$('siteNotes').value=details.notes||'';
+  const height=roomHeight(details);
+  put($('slab'),height?.mm??'');
+  // A different surface needs its own reading. Keep unsaved edits when switching back.
+  const readings=new Map();
+  let reference=height?.ref||'';
+  $('heightRef').onchange=()=>{
+    if(reference)readings.set(reference,$('slab').value);
+    const next=$('heightRef').value;
+    if(reference)$('slab').value=readings.get(next)??'';
+    reference=next;
+  };
+  if($('passageWidth')){$('openSide').checked=!!details.openSide;put($('passageWidth'),details.passageWidth??'');$('openSide').onchange=()=>{$('passageWidth').disabled=$('openSide').checked;};$('openSide').onchange();}
 };
-$('handoff').onclick=()=>{
-  const objects=features();
-  const items=reviewRoom(wallsFor(steps()),objects,roomDetails(actions));
-  const level=commonDuctPlane(features().filter(f=>f.kind==='Duct'),roomDetails(actions).slab);
-  $('handoffInfo').textContent=[currentName(),items.length?items.length+' to review':'All listed measurements entered',level].filter(Boolean).join(' · ');
-  $('reviewItems').replaceChildren(...items.map(item=>{
-    const li=document.createElement('li'),btn=document.createElement('button');btn.textContent=item.text;
-    btn.onclick=()=>{
+// Recheck only after a saved change or room switch, never on a pointer move.
+let surveyTimer,guideReturn=null;
+function currentGuide(){
+  const walls=wallsFor(steps()),objects=features(),details=roomDetails(actions);
+  return surveyGuide(walls,objects,fieldChecks(walls,objects,details));
+}
+function updateSurveyBadge(guide){
+  const badge=$('finishCount');
+  $('handoff').setAttribute('aria-label','Finish survey'+(guide.pending?', '+guide.pending+' pending':''));
+  badge.hidden=!steps().length;
+  badge.textContent=guide.pending|| (guide.needsConfirmation||unsaved?'•':'✓');
+  $('handoff').title=guide.pending+' pending checks';
+}
+function scheduleSurveyCheck(){
+  clearTimeout(surveyTimer);
+  surveyTimer=setTimeout(()=>updateSurveyBadge(currentGuide()),120);
+}
+function focusCorrection(id){
+  const dialog=document.querySelector('dialog[open]');
+  if(!dialog)return;
+  const input=id&&/^[.#]/.test(id)?dialog.querySelector(id):id?$(id):null;
+  if(!input||!dialog.contains(input))return;
+  for(let el=input.parentElement;el&&el!==dialog;el=el.parentElement)
+    if(el.tagName==='DETAILS')el.open=true;
+  input.focus({preventScroll:true});
+  if(input.type==='text'||input.type==='number')input.select();
+  requestAnimationFrame(()=>{if(dialog.open&&input.isConnected)input.scrollIntoView({block:'center',behavior:'instant'});});
+}
+function resumeGuide(){
+  if(!guideReturn||pickAnchor||document.querySelector('dialog[open]'))return;
+  const back=guideReturn;
+  guideReturn=null;
+  if(key!==back.room||placement||tool||pickingRun)return;
+  showSurveyGuide(back);
+}
+// The object, wall and height editors are shared with drawing mode. Only an
+// explicit checklist action should return here after Save, Cancel or Escape.
+document.addEventListener('close',e=>{
+  if(guideReturn&&['sheet','heightSheet','gapSheet','preSheet'].includes(e.target.id))resumeGuide();
+},true);
+function objectField(f,field){
+  if(f.route)return {depth:'routeDepth',bend:'routeShape',position:'routeMeasured',approximate:'routeEstimate',
+    outside:f.route.parent?'routeLength':'routeAlong',localSlab:'routeLocalSlab'}[field];
+  if(field==='approximate'||field==='ceilingRole')return field;
+  if(field==='position')return f.freeRun||f.kind==='WallFace'?'confirmEnds':f.outline?'outlineVerified':'verifiedPosition';
+  if(field==='offset')return 'gap';
+  if(field==='outside')return f.freeRun?'end0':f.outline?'shapeMethod':'gap';
+  return (f.freeRun?'run_':f.outline?'out_':'')+field;
+}
+function correctFromGuide(item,button){
+  const {target,field,index}=item;
+  guideReturn={room:key,filter:$('guideSubset').value,scroll:$('handoffSheet').scrollTop,row:button?.dataset.row,tape:target==='tape'};
+  $('handoffSheet').close();
+  let focus=field;
+  if(target==='sprinkler'){editHead(features()[index],item.headIndex);return;}
+  if(target==='outlet'){editOutlet(features()[index],item.outletIndex);return;}
+  if(target==='confirm'){confirmInventory();return;}
+  if(target==='mark'){editMark(index);return;}
+  if(target==='front'){frontEditor(item.wall);focus=field||'frontHeight';}
+  else if(target==='connections'){connectionForm();focus='#peers button';}
+  else if(target==='scope'){
+    openForm('Survey area','<p>Choose the area you finished measuring. Keep partial surveys as drafts.</p><label>Area<select id="finishScope"></select></label>',()=>{
+      updateSurvey({scope:$('finishScope').value});
+    });
+    for(const option of $('surveyScope').options)$('finishScope').add(new Option(option.text,option.value));
+    $('finishScope').value=roomDetails(actions).scope;
+    focus='finishScope';
+  }else if(target==='pre'){$('linkPre').click();focus='preFile';}
+  else if(target==='details')$('roomDetails').click();
+  else if(target==='check'){cornerCheckForm(index);focus='checkMm';}
+  else if(target==='walls'){
+    const walls=wallsFor(steps());
+    if(field==='boundary'&&!$('closeRoom').hidden){
+      const end=walls.at(-1).end;
+      openForm('Close the room','<p>Join the last corner to the first with a straight wall of <strong>'+measure(distance(end,origin))+'</strong>?</p><p class="hint">Only join if this matches the site. Otherwise continue drawing.</p>',()=>{
+        const wall=closingWall(end);checkStraightBoundary(wallsFor([...steps(),wall]));actions.push(wall);
+      });
+      $('form').querySelector('[type=submit]').textContent='Join corners';
+      $('fields').append(choiceButton('Continue drawing',()=>{
+        guideReturn=null;sheet.close();preferredMode='wall';draw();board.scrollIntoView({block:'center'});
+      }));
+    }else if(field==='start'||field==='boundary'){
+      wallForm();focus='mm';
+    }else{
+      const i=item.wall??walls.length-1;
+      wallForm(walls[i].angle,steps()[i],walls[i]);
+      focus=field==='approximate'&&!walls[i].sketched?'approximate':$('mm').disabled?'offsetX':'mm';
+    }
+  }else{
+    const f=features()[index];
+    hiddenLayers.delete(layerFor(f.kind));showLayers();
+    if(target==='tape'||target==='height'||field==='drop'){
+      inspected=f;draw();
+      if(target==='tape'){$('tapeTool').click();return;}
+      $('heightTool').click();
+      focus=target==='height'?'.height-from':'.height-mm';
+    }else{
+      featureForm(f.kind,f);
+      focus=f.sketched&&field==='approximate'&&f.positionSource==='placed on plan'?'run':objectField(f,field);
+    }
+  }
+  const dialog=document.querySelector('dialog[open]');
+  if(!dialog){guideReturn=null;return;}
+  const heading=dialog.querySelector('h2');
+  if(item.context&&heading)heading.textContent=item.context;
+  if(dialog===$('heightSheet')&&item.blocking){
+    $('heightIssue').hidden=false;$('heightIssue').textContent=displayMeasures(item.text);
+  }
+  if(dialog===sheet&&field==='approximate'&&focus!=='mm'){
+    const hint=words('p',focus==='run'?'Verify size and position, then tick the check below.':'Check the measurements on site, then untick “Approximate” and save.');
+    hint.className='hint';$(focus)?.closest('label')?.before(hint);
+  }
+  if(item.blocking&&item.text&&dialog===sheet&&target==='object'){
+    $('fields').prepend(words('p',displayMeasures(item.text)));
+    $('fields').firstChild.className='guide-warning';
+  }
+  focusCorrection(focus);
+}
+function guideRow(item,order){
+  const li=document.createElement('li');
+  const btn=choiceButton('',()=>correctFromGuide(item,btn));
+  btn.dataset.row=String(order);btn.dataset.field=item.field||item.target;
+  const copy=document.createElement('span');
+  if(item.context)copy.append(words('small',item.context));
+  copy.append(words('span',displayMeasures(item.text)));
+  const arrow=words('span','›');arrow.setAttribute('aria-hidden','true');
+  btn.append(copy,arrow);btn.className='guide-row'+(item.blocking?' needs-check':'');
+  li.append(btn);
+  if(item.canRecord){
+    const f=features()[item.index];
+    li.append(choiceButton(item.recorded?'Remove extension note':'Continues through wall…',()=>{
+      guideReturn={room:key,filter:$('guideSubset').value,scroll:$('handoffSheet').scrollTop};
       $('handoffSheet').close();
-      if(item.target==='details')$('roomDetails').click();
-      else if(item.target==='check')cornerCheckForm(item.index);
-      else if(item.target==='object')featureForm(objects[item.index].kind,objects[item.index]);
-      else if(steps().length){$('wallList').open=true;$('wallList').scrollIntoView({block:'center'});}
-      else $('box').focus();
-    };
-    li.append(btn);return li;
-  }));
+      if(item.recorded){
+        checkpoint(structuredClone(actions));delete f.crossing;persist();resumeGuide();return;
+      }
+      openForm('Confirm wall crossing','<p>This keeps the full measured object and flags it for designer review. Pricing stays paused.</p><label>Reason for extending beyond the room<input id="crossReason" required maxlength="160"></label>',()=>{
+        const reason=$('crossReason').value.trim();if(!reason)throw Error('Enter the site reason.');
+        f.crossing={key:crossingKey(wallsFor(steps()),f),reason};
+      });
+    }));
+  }
+  return li;
+}
+function showSurveyGuide(back){
+  const guide=currentGuide(),details=roomDetails(actions),objects=features();
+  const level=commonDuctPlane(objects.filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,objects)),details.slab);
+  const complete=!guide.pending&&!guide.needsConfirmation&&!unsaved&&roomReadable;
+  updateSurveyBadge(guide);
+  $('finishStatus').textContent=guide.pending?guide.pending+' pending'+(guide.blocking?' · '+guide.blocking+' blocking':''):
+    complete?'Survey complete':unsaved?'Check local save':'Confirm the site inventory';
+  $('handoffInfo').textContent=[currentName(),steps().length+' walls',objects.length+' objects',displayMeasures(level),classicalOnly(objects)?productNote:'',details.notes,saveProblem].filter(Boolean).join(' · ');
+  $('finishStatus').parentElement.classList.toggle('complete',complete);
+  $('inventory').textContent=guide.pending?'Site checklist':guide.needsConfirmation?'Confirm site inventory':'Review site inventory';
+  $('inventory').disabled=!steps().length;
+  $('inventory').classList.toggle('primary',!guide.pending&&guide.needsConfirmation);
+  $('finishDiagonal').hidden=(details.scope??'room')!=='room'||steps().length<4||distance(wallsFor(steps()).at(-1).end,origin)>1e-6;
+  $('finishDiagonal').textContent=details.checks?.length?'Check another distance':'Check diagonal';
+  $('fileTitle').textContent=complete?'Room files':'Draft files';
+  const filter=$('guideSubset');
+  const category=i=>i.blocking?'blocking':i.field==='approximate'?'estimates':
+    ['offset','position'].includes(i.field)?'placement':'measurements';
+  $('guideFilter').hidden=guide.pending<7;
+  filter.replaceChildren(new Option('All checks ('+guide.pending+')',''));
+  if(guide.blocking)filter.add(new Option('Blocking only ('+guide.blocking+')','blocking'));
+  for(const [id,name] of [['measurements','Missing readings'],['placement','Positions'],['estimates','Estimates to verify']]){
+    const count=guide.sections.flatMap(s=>s.items).filter(i=>category(i)===id).length;
+    if(count)filter.add(new Option(name+' ('+count+')',id));
+  }
+  for(const section of guide.sections)filter.add(new Option(section.name+' ('+section.items.length+')',section.name));
+  if(!$('guideFilter').hidden&&back?.filter&&[...filter.options].some(o=>o.value===back.filter))filter.value=back.filter;
+  const render=()=>{
+    let order=0;
+    $('reviewItems').replaceChildren();
+    for(const section of guide.sections){
+      const rows=section.items.filter(i=>!filter.value||category(i)===filter.value||section.name===filter.value);
+      if(!rows.length)continue;
+      const group=document.createElement('section'),list=document.createElement('ul');
+      const title=words('h3',section.name);
+      title.append(words('span',String(rows.length)));
+      list.append(...rows.map(item=>guideRow(item,order++)));
+      group.append(title,list);$('reviewItems').append(group);
+    }
+  };
+  filter.onchange=render;render();
   $('handoffDxf').disabled=$('dxf').disabled;
   $('handoffPrint').disabled=!steps().length;
-  $('fileMessage').textContent='';$('handoffSheet').showModal();
-};
+  $('fileMessage').textContent='';
+  const dialog=$('handoffSheet');dialog.showModal();
+  dialog.scrollTop=back?.scroll??0;
+  if(back?.row!=null){
+    const next=$('reviewItems').querySelector('[data-row="'+back.row+'"]')||$('reviewItems').querySelector('.guide-row')||$('inventory');
+    next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'});
+  }
+}
+$('handoff').onclick=()=>showSurveyGuide();
+$('finishDiagonal').onclick=()=>correctFromGuide({target:'check'});
+scheduleSurveyCheck();
 $('handoffClose').onclick=()=>$('handoffSheet').close();
 $('handoffDxf').onclick=()=>$('dxf').click();
 $('handoffPrint').onclick=()=>{$('handoffSheet').close();window.print();};
@@ -1129,72 +3951,1283 @@ $('roomFile').onchange=async()=>{
     localStorage.setItem(next.key,raw);
     rooms.push(next);
     try{switchRoom(next.key);}catch(err){rooms.pop();localStorage.removeItem(next.key);throw err;}
-    $('handoffSheet').close();$('status').textContent='Opened '+next.name+' as a separate editable room.';
+    $('handoffSheet').close();
+    const urgent=fieldChecks(wallsFor(steps()),features(),roomDetails(actions)).find(item=>item.blocking);
+    $('status').textContent=urgent?'Draft · '+urgent.text:'Opened '+next.name+' as a separate editable room.';
   }catch(err){$('fileMessage').textContent='Could not open room. '+err.message;}
 };
-$('layout').onclick=async()=>{
-  const input=rectangularInput(steps(),features()), panel=$('options');
-  preview=null;draw();panel.replaceChildren();
-  if(!input){panel.textContent='Automatic placement currently needs four straight walls forming a closed rectangle. Your measured drawing can still be exported.';return;}
-  const revision=JSON.stringify(actions),roomKey=key;
-  try{
-    const loadData = async name => {
-      const response = await fetch(new URL('data/' + name + '.json', plannerRoot));
-      if (!response.ok) throw Error('Could not load ' + name + '.');
-      return response.json();
-    };
-    const [{plan}, {quoteFor, inr}, catalog, rules] = await Promise.all([
-      import(new URL('src/engine.js', plannerRoot).href),
-      import(new URL('src/quote.js', plannerRoot).href),
-      loadData('catalog'), loadData('rules')
-    ]);
-    if(roomKey!==key||revision!==JSON.stringify(actions))return;
-    if(features().some(f=>f.kind==='WallFace')){panel.textContent='Review the separate wall faces before placing products in this room.';return;}
-    if(features().some(f=>f.pointOnly)){panel.textContent='Measure the fixture diameters before checking product placement.';return;}
-    const result=plan({...input,catalog,rules});
-    const ducts=features().filter(f=>f.kind==='Duct');
-    for(const f of ducts){
-      const line=document.createElement('p');line.textContent=featureName(f)+' · '+ductLevel(f,roomDetails(actions).slab);panel.append(line);
-    }
-    const heading=document.createElement('p');heading.textContent='Whole-room proposals · default catalogue finish · review against approved pre-layout';panel.append(heading);
-    for(const option of result.options){
-      const d=catalog.designs.find(item=>item.code===option.designCode);
-      const quote=quoteFor(option,d,d.colours[0].code);
-      const button=document.createElement('button');button.textContent=d.name+' · '+option.units.length+' units · '+inr(quote.subtotal)+' before tax';
-      button.onclick=()=>{
-        preview={...input,units:option.units};
-        draw();
-        panel.querySelector('.sheet-summary')?.remove();
-        const summary=document.createElement('section');
-        summary.className='sheet-summary';
-        const title=document.createElement('h2');
-        title.textContent=d.name+' · measured placement draft';
-        const detail=document.createElement('p');
-        detail.textContent='Offsets from the upper-left inside corner. Room '+input.room.L.toFixed(0)+' × '+input.room.W.toFixed(0)+' mm.';
-        const list=document.createElement('ol');
-        for(const u of option.units){
-          const row=document.createElement('li');
-          row.textContent=u.code+' · '+u.w+' × '+u.h+' mm · left '+Number(u.x.toFixed(2))+' mm · top '+Number(u.y.toFixed(2))+' mm';
-          list.append(row);
-        }
-        const print=document.createElement('button');
-        print.textContent='Print placement draft / PDF';
-        print.onclick=()=>window.print();
-        summary.append(title,detail,list);
-        if(ducts.length){
-          const level=document.createElement('p');level.textContent=commonDuctPlane(ducts,roomDetails(actions).slab);summary.append(level);
-        }
-        summary.append(print);
-        panel.append(summary);
-      };
-      panel.append(button);
-    }
-    if(result.options.length)panel.querySelector('button').click();
-    else heading.textContent=result.messages.join(' ')||'No catalogue layout fits.';
-  }catch(err){if(roomKey===key && revision===JSON.stringify(actions))panel.textContent='Planner unavailable. '+err.message;}
+let previewRun=0;
+const plannerModule=name=>import(new URL('src/'+name+'.js',plannerRoot).href);
+async function plannerData(name){
+  const response=await fetch(new URL('data/'+name+'.json',plannerRoot));
+  if(!response.ok)throw Error('Could not load '+name+'.');
+  return response.json();
+}
+const words=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
+const choiceButton=(text,action)=>{
+  const b=words('button',text);b.type='button';b.onclick=action;return b;
 };
+const unitPoints=(frame,u)=>[[0,0],[u.w,0],[u.w,u.h],[0,u.h]].map(([x,y])=>frame.world({x:u.x+x,y:u.y+y}));
+function postDrawing(label,units,frame,summary){
+  const scene=getScene();
+  for(const u of units){
+    const points=unitPoints(frame,u);
+    scene.paths.push({layer:'Sunrooof',points,closed:true});
+    scene.notes.push({p:frame.world({x:u.x+u.w/2,y:u.y+u.h/2}),panel:true,text:u.code+' '+u.finish+' '+u.w+' x '+u.h+' mm'});
+  }
+  appendFronts(scene,roomDetails(actions).elevations);
+  scene.title=currentName()+' / Post draft';
+  scene.review=[label,...summary,...reviewLines()];
+  downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',' - post draft.dxf');
+}
+async function showPlan(){
+  const id=++previewRun,panel=$('options'),revision=JSON.stringify(actions),roomKey=key;
+  const current=()=>id===previewRun&&roomKey===key&&revision===JSON.stringify(actions);
+  const details=roomDetails(actions),objects=features(),walls=wallsFor(steps());
+  const checks=fieldChecks(walls,objects,details);
+  const blockers=checks.filter(i=>i.blocking);
+  const inspect=choiceButton('Review measurements',()=>$('handoff').click());
+  preview=null;inspected=null;draw();panel.replaceChildren();
+  $('surveyMenu').open=false;
+  if(classicalOnly(objects)){
+    panel.append(words('p',productNote),inspect);
+    panel.scrollIntoView({block:'nearest'});return;
+  }
+  if(blockers.length||details.scope&&details.scope!=='room'){
+    panel.append(words('p',blockers.length?'Placement paused · '+blockers[0].text:'Select a closed whole room for placement.'),inspect);
+    panel.scrollIntoView({block:'nearest'});return;
+  }
+  panel.append(words('p','Checking room and product dimensions…'));
+  try{
+    const [geometry,engine,prices,catalog,rules]=await Promise.all([import('./placement.js'),plannerModule('engine'),plannerModule('quote'),plannerData('catalog'),plannerData('rules')]);
+    if(!current())return;
+    const link=details.approved;
+    const frame=geometry.measuredFrame(steps(),objects,details,link?.wall);
+    let options,source,comparison,refText='';
+    if(link){
+      const {validateHandoff}=await plannerModule('post-handoff');
+      if(!current())return;
+      source=validateHandoff(link.file,catalog).rooms[0];
+      comparison=geometry.compareApproved(frame,source,link,engine.params(rules));
+      options=comparison.units?[{units:comparison.units}]:[];
+      refText=[link.file.client,source.name,link.file.version,link.file.approval.reference].filter(Boolean).join(' · ');
+    }else options=geometry.findOptions(frame,catalog,rules,engine);
+    panel.replaceChildren();
+    if(link){
+      panel.append(words('p','Approved source · '+refText+' · '+source.width+' × '+source.length+' mm. Measured span in this direction '+measure(frame.room.L)+' × '+measure(frame.room.W)+'.'));
+      if(comparison.conflicts.length)panel.append(words('p','Original position needs review · '+comparison.conflicts.join(' · ')));
+    }
+    if(checks.length)panel.append(words('p','Draft only · '+checks.length+' measurement checks. Pricing is paused.'),inspect);
+    if(!options.length){
+      panel.append(words('p',link?'No verified position found for this product group. Review the reference wall or revise the layout.':'No option found at the tested positions. Check measured gaps or review manually.'));
+    }
+    const buttons=words('div','');buttons.className='preview-choices';panel.append(buttons);
+    for(const option of options){
+      const family=catalog.designs.find(d=>d.code===option.designCode);
+      const units=option.units.map(u=>({...u,finish:link?u.finish:family.colours[0].code,family:link?u.family:family.code}));
+      const warnings=geometry.zoneChecks(frame,units);
+      if(link&&link.file.catalogRevision!==catalog.geometryRevision)warnings.push('Check the approved catalogue revision.');
+      const moved=!!comparison?.conflicts.length;
+      const label=link?(moved?'Proposed shift · approval required':'Original positions fit in plan'):family.name+' · '+family.colours[0].name;
+      const groups=new Map();
+      for(const unit of units){
+        const code=unit.family+'-'+unit.finish;
+        if(!groups.has(code))groups.set(code,[]);
+        groups.get(code).push(unit);
+      }
+      const canPrice=!unsaved&&!checks.length&&!warnings.length;
+      const quotes=canPrice?[...groups.values()].map(group=>prices.quoteFor({units:group},catalog.designs.find(d=>d.code===group[0].family),group[0].finish)):[];
+      const price=canPrice?prices.inr(quotes.some(q=>q.missing)?null:quotes.reduce((n,q)=>n+q.subtotal,0))+' before tax':'Draft only';
+      const btn=choiceButton(label+' · '+units.length+(units.length===1?' unit · ':' units · ')+price,()=>{
+        if(!current()||placement||pickingRun||tool)return;
+        for(const b of buttons.children)b.setAttribute('aria-pressed',String(b===btn));
+        preview={polygons:units.map(u=>unitPoints(frame,u))};draw();
+        panel.querySelector('.sheet-summary')?.remove();
+        const summary=words('section','');summary.className='sheet-summary';
+        const heading='Post layout draft · '+label;
+        const notes=[refText,checks.length?checks.length+' open survey checks':'Confirm installation on site',...warnings,
+          link?'Reference W'+(frame.reference+1)+' · '+measure(link.along)+' along, '+measure(link.inset)+' inward':'New proposal · default finish',
+          moved?'Shift along '+measure(comparison.dx)+' · inward '+measure(comparison.dy):'',
+          'Offsets from the upper left of the measured bounds at '+Number(frame.angle.toFixed(3))+'° · '+price,
+          commonDuctPlane(objects.filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,objects)),details.slab),
+          ...frame.zones.map(z=>z.name+' underside · '+(z.bottom==null?'unmeasured':measure(z.bottom)))].filter(Boolean);
+        summary.append(words('h2',heading),...notes.map(n=>words('p',n)));
+        const list=words('ol','');
+        for(const u of units)list.append(words('li',u.code+' · '+u.finish+' · '+measure(u.w)+' × '+measure(u.h)+' · left '+measure(u.x)+' · top '+measure(u.y)));
+        summary.append(list,choiceButton('Print / PDF',()=>window.print()),
+          choiceButton('Post DXF',()=>postDrawing(heading,units,frame,notes)),
+          choiceButton('Save post draft',()=>downloadFile(JSON.stringify({format:'sunrooof-measured-post-v1',status:'draft',measurement:JSON.parse(roomFile(currentName(),actions)),units:'mm',catalogRevision:catalog.geometryRevision,checks,notes,placements:units.map(u=>({...u,corners:unitPoints(frame,u)})),quotes},null,2),'application/json',' - post draft.json')));
+        panel.append(summary);
+      });
+      buttons.append(btn);
+    }
+    buttons.firstChild?.click();
+  }catch(error){if(current())panel.replaceChildren(words('p',error.message),inspect);}
+  if(current())panel.scrollIntoView({block:'nearest'});
+}
+$('layout').onclick=showPlan;
+$('linkPre').hidden=!plannerRoot;
+$('linkPre').onclick=()=>{
+  $('surveyMenu').open=false;
+  const details=roomDetails(actions),walls=wallsFor(steps());
+  const dialog=$('preSheet'),select=$('preRoom'),ref=$('preWall'),message=$('preMessage');
+  let file=null;
+  const straight=walls.filter(w=>!w.rise);
+  ref.replaceChildren(...straight.map(w=>new Option('W'+(w.index+1)+' · '+measure(w.length),w.index)));
+  if(details.approved)ref.value=details.approved.wall;
+  const setFile=data=>{
+    file=data;select.replaceChildren(...(data?.rooms??[]).map((r,i)=>new Option(r.name+' · '+r.width+' × '+r.length+' mm',i)));
+    message.textContent=data?[data.client,data.version,data.approval.reference,'→ '+currentName()].filter(Boolean).join(' · '):'Choose the approved handoff JSON from the pre-planner.';
+  };
+  setFile(details.approved?.file);
+  put($('preAlong'),details.approved?.along??0);put($('preInset'),details.approved?.inset??0);
+  $('preFile').value='';$('unlinkPre').hidden=!details.approved;
+  $('preFile').onchange=async()=>{
+    const chosen=$('preFile').files[0];if(!chosen)return;
+    setFile(null);
+    try{
+      if(chosen.size>4e6)throw Error('Choose a handoff under 4 MB.');
+      const [mod,catalog,raw]=await Promise.all([plannerModule('post-handoff'),plannerData('catalog'),chosen.text()]);
+      if($('preFile').files[0]===chosen)setFile(mod.validateHandoff(JSON.parse(raw),catalog));
+    }catch(err){message.textContent=err.message;}
+  };
+  function save(approved){
+    const next={...details,approved};
+    checkpoint(structuredClone(actions));actions=actions.filter(a=>a.type!=='survey').concat(next);
+    dialog.close();persist();showPlan();
+  }
+  $('unlinkPre').onclick=()=>save(undefined);
+  $('preForm').onsubmit=e=>{
+    e.preventDefault();
+    try{
+      if(!file||!ref.value||!select.value)throw Error('Select a source and straight reference wall.');
+      const wall=Number(ref.value);
+      const source=file.rooms[Number(select.value)];
+      const next={wall,along:measuredGap($('preAlong')),inset:measuredGap($('preInset')),file:{...file,rooms:[source]}};
+      if(JSON.stringify(next).length>500000)throw Error('Choose a smaller handoff.');
+      save(next);
+    }catch(err){message.textContent=err.message;}
+  };
+  $('closePre').onclick=()=>dialog.close();dialog.showModal();
+};
+function identityFields(f){
+  if(!f)return {};
+  return Object.fromEntries(['uid','heightReading','tapeReading','stairs','outlets','sprinklers'].filter(k=>f[k]!=null).map(k=>[k,f[k]]));
+}
+function objectId(f){return f.uid??=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');}
+function replaceObject(original,f){
+  if(!original)return actions.concat(f);
+  if(!actions.includes(original))throw Error('Select the object again.');
+  return actions.map(a=>a===original?f:a);
+}
+function rebuildActions(next){
+  const walls=wallsFor(next.filter(a=>a.type==='wall'));
+  const objects=next.filter(a=>a.type==='feature'),rebuilt=rebuildRoutes(objects,walls);
+  for(const f of rebuilt)addFeature(walls,rebuilt.filter(o=>o!==f),f);
+  let i=0;return next.map(a=>a.type==='feature'?rebuilt[i++]:a);
+}
+function choosePoint(message,onPoint){
+  pickMessage=message;
+  $('cancelPick').hidden=false;document.body.classList.add('picking');
+  pickAnchor=(pt,id)=>{
+    if(pt && onPoint(pt,id)===false)return;
+    if(!pt)onPoint(null);
+    if(pickAnchor===handler){
+      pickAnchor=null;pickMessage='';beamPicking=false;
+      $('cancelPick').hidden=true;document.body.classList.remove('picking');
+    }
+    draw();
+  };
+  const handler=pickAnchor;
+  draw();board.scrollIntoView({block:'center'});
+}
+const readingControls='<label>Measured from<select class="height-from"><option value="slab">Slab down to bottom</option><option value="floor">Floor up to bottom</option><option value="beam">Beam bottom down to object</option></select></label><label class="beam-row">Reference beam<select class="height-beam"></select></label><button type="button" class="pick-beam">Tap beam on plan</button><label><span class="reading-label">Distance</span><input class="height-mm" placeholder="e.g. 20 cm or 6 in"></label>';
+function mountReading(el,initial,original){
+  el.innerHTML=readingControls;
+  const select=el.querySelector('.height-from'),beams=el.querySelector('.height-beam'),mm=el.querySelector('.height-mm');
+  beams.add(new Option('Choose beam',''));
+  for(const [i,b] of features().entries())if(b!==original&&['Beam','Girder'].includes(b.kind)){
+    beams.add(new Option(featureName(b)+' · W'+(b.wall+1)+' · object '+(i+1),beamId(b)??previewBeamId(b,objectId({}))));
+  }
+  if(initial?.from==='beam'&&![...beams.options].some(o=>o.value===initial.beam))beams.add(new Option('Missing beam · choose again',initial.beam));
+  const slab=original?.localSlab??original?.upperLevel??roomDetails(actions).slab;
+  // Default to the floor. A team working from slab drops can keep that
+  // convention across consecutive objects in this room.
+  const recent=features().findLast(f=>['floor','slab'].includes(f.heightReading?.from));
+  select.value=initial?.from||(slab==null?'floor':recent?.heightReading.from??'floor');put(mm,initial?.mm);beams.value=initial?.beam||'';
+  const level=document.createElement('output');level.className='ac-drop';el.append(level);
+  const preview=()=>{
+    const baseInput=el.closest('form')?.querySelector('#new_localSlab,#new_upperLevel,#routeLocalSlab,#heightArea');
+    const base=baseInput?.value?inputMm(baseInput):baseInput?roomDetails(actions).slab:slab;
+    const value=inputMm(mm);
+    const bottom=bottomHeight({heightReading:{from:select.value,mm:value,beam:beams.value}},base,features());
+    level.hidden=!Number.isFinite(value)||value<0||!Number.isFinite(bottom)||(select.value==='floor'&&base==null);
+    if(level.hidden)return;
+    const error=bottom<=0||base!=null&&bottom>base+1e-6;
+    level.classList.toggle('needs-check',error);
+    level.textContent=error?'Check the height against the floor and slab':select.value==='floor'?
+      'Drop below slab · '+measure(base-bottom):'Floor to bottom · '+measure(bottom);
+  };
+  mm.addEventListener('input',preview);
+  el.closest('form')?.querySelectorAll('#new_localSlab,#new_upperLevel,#routeLocalSlab').forEach(input=>input.addEventListener('input',preview));
+  const update=()=>{
+    preview();
+    el.querySelector('.beam-row').hidden=select.value!=='beam';el.querySelector('.pick-beam').hidden=select.value!=='beam';
+    el.querySelector('.reading-label').textContent=select.value==='floor'?'Floor to bottom':select.value==='beam'?'Drop below this beam':'Drop below slab';
+  };
+  // Values belong to the surface (and specific beam) they were measured from.
+  const keyForReading=()=>select.value==='beam'?'beam:'+beams.value:select.value;
+  const readings=new Map();
+  let reference=keyForReading();
+  const changeReference=()=>{
+    const key=keyForReading();
+    if(key!==reference){
+      readings.set(reference,mm.value);
+      mm.value=readings.get(key)??'';
+      reference=key;
+      mm.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    update();
+  };
+  select.oninput=select.onchange=beams.oninput=beams.onchange=changeReference;
+  if(!initial&&el.id==='routeReading'){
+    let buttons;
+    const refresh=()=>{
+      buttons?.remove();
+      if(select.value==='beam')return;
+      const options=features().slice().reverse().flatMap(f=>{
+        const r=f.heightReading??(f.drop!=null?{from:'slab',mm:f.drop}:null);
+        return r?.from===select.value?[[r.mm,f.approximate,catalogue[f.kind].label]]:[];
+      });
+      buttons=suggestValues(mm,options,$('routeEstimate'),select.value==='floor'?'Floor':'Drop');
+    };
+    select.addEventListener('input',refresh);refresh();
+  }
+  update();
+  el.querySelector('.pick-beam').onclick=()=>{
+    const dialog=el.closest('dialog');
+    dialog?.close();beamPicking=true;
+    choosePoint('Tap the beam that the tape starts from.',(p,id)=>{
+      if(p){
+        const b=features()[Number(id)];
+        if(!b||b===original||!['Beam','Girder'].includes(b.kind)){pickMessage='Tap a beam or girder on the plan.';draw();return false;}
+        beams.value=beamId(b);beams.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      dialog?.showModal();return true;
+    });
+  };
+  return ()=>{
+    if(!mm.value.trim())return null;
+    const value=measuredGap(mm);
+    if(select.value==='floor'&&value<=0)throw Error('Enter a height above the floor.');
+    if(select.value==='beam'&&!features().some(b=>['Beam','Girder'].includes(b.kind)&&beamId(b)===beams.value))throw Error('Choose the beam used for this measurement.');
+    return {from:select.value,mm:value,...(select.value==='beam'?{beam:beams.value}:{})};
+  };
+}
+function reconcileHeightEdit(next,old){
+  if(old?.localSlab!=null&&!Object.hasOwn(next,'localSlab'))next.localSlab=old.localSlab;
+  if(old?.slabArea&&old.localSlab===next.localSlab)next.slabArea=old.slabArea;
+  if(old?.roomLevel&&next.kind===old.kind&&old.roomLevel!=='full'&&(next.drop??null)===(old.drop??null))next.roomLevel=old.roomLevel;
+  if(!old?.heightReading)return;
+  if((next.drop??null)!==(old.drop??null))next.heightReading=next.drop==null?null:{from:'slab',mm:next.drop};
+  else if(old.heightReading.from==='floor'&&['Beam','Girder'].includes(next.kind)&&(next.underside??null)!==(old.underside??null)){
+    next.heightReading=next.underside==null?null:{from:'floor',mm:next.underside};
+  }
+}
+function applyHeight(f,reading){
+  const next={...f,heightReading:reading,drop:reading?.from==='slab'?reading.mm:null};
+  delete next.roomLevel;
+  if(['Beam','Girder'].includes(f.kind)&&reading?.from==='floor')next.underside=reading.mm;
+  else if(f.heightReading?.from==='floor'&&f.underside===f.heightReading.mm)next.underside=null;
+  return next;
+}
+$('heightTool').onclick=()=>{
+  const f=activeObject();if(!f)return;
+  const dialog=$('heightSheet'),original=placement?placement.original:f;
+  dialog.querySelector('h2').textContent='Object height';
+  $('heightIssue').hidden=true;
+  const initial=f.heightReading??(f.drop!=null?{from:'slab',mm:f.drop}:f.underside!=null?{from:'floor',mm:f.underside}:f.kind==='AC'||!roomDetails(actions).slab?{from:'floor'}:null);
+  const read=mountReading($('heightFields'),initial,f);
+  const batch=!placement&&f.route?routeHeightGroups(features()).get(f):null;
+  if(batch?.length>1)$('heightFields').insertAdjacentHTML('beforeend',
+    '<label class="inline-check"><input type="checkbox" id="sameRouteLevel"> Same height on all '+batch.length+' connected sections</label>');
+  if(!f.upperLevel&&(slabAreas(features()).size||f.localSlab)){
+    $('heightFields').insertAdjacentHTML('beforeend',number('heightArea','Local floor to slab (mm)',.01,false));
+    put($('heightArea'),f.localSlab);areaPicker($('heightArea'),f);
+    $('heightArea').addEventListener('input',()=>$('heightFields').querySelector('.height-mm').dispatchEvent(new Event('input')));
+  }
+  if(f.kind==='AC')showAcDrop($('heightFields').querySelector('.height-mm'),f,$('heightFields').querySelector('.height-from'));
+  $('heightError').textContent='';dialog.showModal();
+  $('heightForm').onsubmit=e=>{
+    e.preventDefault();
+    try{
+      const next=applyHeight(f,read());
+      if($('heightArea')){
+        next.localSlab=$('heightArea').value?val('heightArea'):null;
+        if(next.localSlab!=null&&!(next.localSlab>0))throw Error('Check the slab height.');
+        useArea(next,$('heightArea'));
+      }
+      requireBeamDrop(next,roomDetails(actions).slab,features());
+      assertHeightReference(next,original,features());
+      if(placement){
+        if($('heightArea')){
+          placement.areaOverride={localSlab:next.localSlab,slabArea:next.slabArea};
+          put($('p_localSlab'),next.localSlab);
+        }
+        placement.measuredHeight=next.heightReading;
+        if($('p_drop'))put($('p_drop'),next.drop??'');
+        if($('p_underside'))put($('p_underside'),next.underside??'');
+        refreshPlacement();
+      }else{
+        let changed=replaceObject(original,next);
+        if(batch?.length>1&&$('sameRouteLevel').checked){
+          if(!next.heightReading)throw Error('Measure the height first.');
+          if((next.localSlab??null)!==(original.localSlab??null)||(next.slabArea??null)!==(original.slabArea??null))throw Error('Save the local level separately before sharing a height.');
+          changed=changed.map(item=>{
+            if(!batch.includes(item))return item;
+            const shared=applyHeight(item,{...next.heightReading});
+            assertHeightReference(shared,item,features());
+            return shared;
+          });
+        }
+        const list=rebuildActions(changed);
+        checkpoint(structuredClone(actions));actions=list;inspected=features().find(o=>o.uid===next.uid&&next.uid)||next;persist();
+      }
+      dialog.close();
+    }catch(err){$('heightError').textContent=err.message;}
+  };
+};
+function assertHeightReference(next,original,objects){
+  if(!next.heightReading || next.heightReading.from!=='beam')return;
+  const seen=new Set(original?.uid?[original.uid]:[]);
+  for(let r=next.heightReading;r?.from==='beam';){
+    if(seen.has(r.beam))throw Error('A beam cannot reference itself through another object.');
+    seen.add(r.beam);const beam=objects.find(b=>beamId(b)===r.beam && ['Beam','Girder'].includes(b.kind));
+    if(!beam)throw Error('Choose an existing beam.');r=beam.heightReading;
+  }
+}
+$('heightCancel').onclick=()=>$('heightSheet').close();
+$('editShape').onclick=()=>{const f=placement?.original||inspected;if(f)featureForm(f.kind,f);};
+$('quickTools').onclick=e=>{
+  const id=e.target.closest('[data-do]')?.dataset.do;
+  if(id&&!$(id).hidden)$(id).click();
+};
+$('dragSize').onclick=()=>{
+  if(!placement||!lastValid)return;
+  placement.resizing=!placement.resizing;draw();
+};
+board.addEventListener('pointercancel',()=>endResize(true));
+$('quickDelete').onclick=()=>{
+  const f=placement?.original??inspected;
+  if(!f||changedPlacement())return;
+  if(heightDependants(f).length||f.uid&&features().some(o=>o.route?.parent===f.uid)){
+    $('guideLevel').textContent='This object has connected sections or heights. Remove those links first.';return;
+  }
+  try{
+    const updated=rebuildActions(actions.filter(o=>o!==f));
+    checkpoint(structuredClone(actions));resetPlacement();actions=updated;persist();
+  }catch(err){$('guideLevel').textContent=err.message;}
+};
+$('copySize').onclick=()=>{
+  const f=placement?.original||inspected;if(!f)return;
+  resetPlacement();
+  const vertical=Object.fromEntries(verticalFields(f.kind).map(([k])=>[k,f[k]??null]));
+  if(f.roomLevel)vertical.roomLevel=f.roomLevel;
+  if(f.localSlab)vertical.localSlab=f.localSlab;
+  if(f.slabArea)vertical.slabArea=f.slabArea;
+  if(f.heightReading)vertical.heightReading={...f.heightReading};
+  sizes={width:f.width??f.span,span:f.span,mode:f.fitWall?'full':'custom',rotation:f.rotation,
+    round:f.shape==='round'||f.section==='round',vertical,heightReading:vertical.heightReading,
+    pointOnly:f.pointOnly,approximate:f.approximate,ceilingRole:f.ceilingRole};
+  tool=f.kind;draw();board.scrollIntoView({block:'center'});
+};
+$('rotateObject').onclick=()=>{
+  if(!placement||!lastValid)return;
+  const f=lastValid,w=placement.w,next=f.rotation===90?0:90;
+  const [a,,b]=footprint(w,f),centre=projectPoint(w,{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+  const run=centre.run+(next?f.width:-f.span)/2;
+  const gap=centre.offset*f.side-(next?f.span:f.width)/2;
+  if(gap< -1e-6||run<(next?f.width:0)-1e-6||run+(next?0:f.span)>w.length+1e-6){
+    $('placeError').textContent='Move farther from the wall or corner to rotate here.';return;
+  }
+  $('orient').value=next?'across':'wall';
+  Object.assign(placement,{dirty:true,moved:true,reverse:false,startEntered:false,clearanceEntered:false});
+  delete placement.aligned;
+  put($('pos'),Math.max(0,run));put($('clear'),Math.max(0,gap));refreshPlacement();
+};
+$('measureUnit').onchange=()=>{
+  const before=unitName();
+  const inputs=placement?[...$('place').querySelectorAll('[data-length],#nearGap,#farGap,#pos')]:[];
+  const readings=inputs.map(input=>input.value.trim()?inputMm(input):null);
+  if(readings.some(n=>n!==null&&!Number.isFinite(n))){
+    $('measureUnit').value=measureUnit;
+    $('placeError').textContent='Finish the current measurement before switching units.';
+    return;
+  }
+  measureUnit=$('measureUnit').value;
+  try{localStorage.setItem('field-measure-unit',measureUnit);}catch{}
+  inputs.forEach((input,i)=>{
+    put(input,readings[i]);
+    const text=input.closest('label')?.firstChild;
+    if(text?.nodeType===Node.TEXT_NODE)text.textContent=text.textContent.replace('('+before+')','('+unitName()+')');
+  });
+  if(placement)refreshPlacement();else draw();
+};
+$('firstWall').onclick=()=>wallForm();
+$('surveyScope').onchange=()=>{
+  const details={...roomDetails(actions),scope:$('surveyScope').value};
+  checkpoint(structuredClone(actions));actions=actions.filter(a=>a.type!=='survey').concat(details);persist();
+  if(details.scope==='passage'&&!details.passageWidth)$('roomDetails').click();
+};
+$('layerFilter').onchange=e=>{
+  const box=e.target;
+  if(box.checked)hiddenLayers.delete(box.value);else hiddenLayers.add(box.value);
+  if(inspected&&!visibleLayer(inspected.kind))inspected=null;
+  showLayers();draw();
+};
+document.addEventListener('click',e=>{if(!e.target.closest('#layerMenu'))$('layerMenu').open=false;});
+$('showGaps').onchange=draw;
+$('allLabels').onchange=draw;
+$('showSizes').checked=true;
+let sizesOverride=false;
+$('showSizes').onchange=()=>{sizesOverride=true;draw();};
+narrowWorkspace.addEventListener('change',()=>{
+  if(!sizesOverride)$('showSizes').checked=true;
+  draw();
+});
+
+// Direct drawing stays outside the room history until Done. The draft stores
+// tape readings, not pointer coordinates for each corner.
+const inkArrow=angle=>['→','↓','←','↑'][angle/90];
+function startInk(kind,width,vertical,round,approximate){
+  if(!(width>0))throw Error('Enter the outside width first.');
+  const defaults={...vertical,kind,type:'feature',approximate};
+  if(kind==='Duct')defaults.section=round?'round':'rect';
+  assertHeightReference(defaults,null,features());
+  const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing')].filter(el=>!el.inert);
+  locked.forEach(el=>el.inert=true);
+  ink={defaults,width,walls:wallsFor(steps()),legs:[],locked,sketching};
+  document.body.classList.add('drawing-route');
+  $('inkDock').hidden=false;
+  $('inkStart').open=false;
+  $('inkName').textContent=catalogue[kind].label+' · '+(pipeKinds.has(kind)||round?'Ø ':'')+measure(width);
+  refreshInk();
+  queueMicrotask(()=>{board.focus({preventScroll:true});surface.scrollIntoView({block:'start'});});
+}
+function leaveInk(){
+  ink.locked.forEach(el=>el.inert=false);
+  ink=null;
+  $('inkDock').hidden=true;
+  $('inkStart').querySelector('.pair').replaceChildren();
+  document.body.classList.remove('drawing-route');
+  board.focus({preventScroll:true});
+}
+function cancelInk(){
+  if(!ink.legs.length){leaveInk();draw();return;}
+  const dialog=$('pendingEdit');
+  $('pendingText').textContent='Keep the '+catalogue[ink.defaults.kind].label+' route in this room?';
+  $('pendingStay').onclick=()=>dialog.close();
+  $('pendingDiscard').onclick=()=>{dialog.close();leaveInk();draw();};
+  $('pendingSave').disabled=false;
+  $('pendingSave').onclick=()=>{dialog.close();finishInk();};
+  dialog.showModal();
+}
+function inkAnchor(pt,angle,tolerance,alignEdge=false){
+  const originHit=serviceStart(ink.walls,snapTargets(),ink.defaults.kind,ink.width,pt,angle,tolerance);
+  if(originHit)pt=originHit.start;
+  const w=nearestWall(pt),local=toOffsets(w,pt),pads=startFaceOffsets(angle-w.angle,ink.width);
+  const offsets=[local.x,local.y].map((value,i)=>{
+    const gap=Math.abs(value)-pads[i];
+    if((originHit||alignEdge&&pads[i]>1e-6)&&gap>=-1e-6)return {gap:(value<0?-1:1)*Math.max(0,gap),pad:pads[i],set:false};
+    const flush=tolerance>0&&(Math.abs(gap)<=tolerance||Math.abs(value)<=tolerance);
+    const sign=i===1&&flush?insideSide(w,along(w,local.x,0)):value<0?-1:1;
+    return {gap:sign*(flush?0:Math.max(0,Math.round(gap))),pad:pads[i],set:flush};
+  });
+  return {w,offsets,contact:originHit?.object};
+}
+function inkBase(anchor){
+  const {w,offsets}=anchor;
+  const [x,y]=offsets.map(({gap,pad})=>startFromEdge(gap,pad));
+  if(!Number.isFinite(x+y))throw Error('Check the two start distances.');
+  return {...ink.defaults,wall:w.index,positionSource:offsets.every(o=>o.set)?'measured offsets':'placed on plan',
+    route:{width:ink.width,start:{x,y}}};
+}
+function showInkStart(){
+  const {w,offsets}=ink.anchor,pair=$('inkStart').querySelector('.pair');
+  pair.replaceChildren();
+  const dirs=wallDirections(w);
+  offsets.forEach((offset,i)=>{
+    pair.insertAdjacentHTML('beforeend',signedInput('inkOffset'+i,(i?'From wall':'Along wall')+(offset.pad?' to edge':' to start')+' (mm)'));
+    const input=$('inkOffset'+i);
+    directed(input,...dirs[i]);put(input,offset.gap);
+    if(Object.is(offset.gap,-0))directionControls.get(input).value='-1';
+    input.inputMode=['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
+    input.addEventListener('input',()=>{offset.set=true;});
+    input.parentElement.oninput=()=>{offset.gap=inputMm(input);delete ink.anchor.contact;paintInk();};
+  });
+}
+function inkChain(legs,anchor=ink.anchor){
+  const contacts=[anchor.contact,legs.at(-1)?.contact].filter(Boolean);
+  const base=inheritServiceHeight(inkBase(anchor),contacts);
+  if(contacts.some(o=>o.approximate))base.approximate=true;
+  const last=legs.at(-1);
+  if(last?.contact&&last.stop){
+    const resolved=snapServiceEnd(base,legs,ink.walls,[last.contact],last.stop,.001);
+    if(resolved?.contact!==last.contact)throw Error('This run no longer meets the selected object. Edit its length.');
+    legs=[...legs.slice(0,-1),resolved];
+  }
+  return drawnRoute(base,legs,ink.walls);
+}
+function inkTip(chain){
+  const item=chain.at(-1),r=item.route,p=routePoint(r,routeLength(r));
+  return along(ink.walls[item.wall],p.x,p.y);
+}
+function inkStroke(e,release){
+  const press=ink.press,end=point(e),scale=board.getScreenCTM().a;
+  const swipe=distance(press.pt,end)*scale>=7;
+  const endTolerance=wallSnapDistance(e);
+  if(release){ink.press=null;ink.hover=null;}
+  if(ink.edit){
+    // A second tap can finish a short swipe. Never replace a typed distance.
+    if(release&&endTolerance&&ink.edit.index===ink.legs.length&&!$('inkNumber').value.trim()){
+      try{
+        const hit=snapServiceEnd(inkBase(ink.anchor),inkCandidate(null,false),ink.walls,snapTargets(),end,endTolerance);
+        if(hit){
+          if(hit.contact){ink.edit.leg=hit;put($('inkNumber'),hit.value);}
+          acceptInk(!!hit.toWall);return;
+        }
+      }catch(err){inkWarning(err.message);return;}
+    }
+    if(release)$('inkNumber').focus();
+    return;
+  }
+  if(!swipe&&press.index!=null){
+    if(release)editInk(Number(press.index));
+    return;
+  }
+  if(ink.legs.at(-1)?.toWall||ink.legs.at(-1)?.contact)return;
+  const first=!ink.legs.length,start=ink.start??press.pt;
+  if(!ink.start&&!swipe){
+    if(release){ink.start=start;refreshInk();}
+    return;
+  }
+  try{
+    const tip=first?start:inkTip(inkChain(ink.legs));
+    const ref=swipe?press.pt:tip;
+    if(distance(ref,end)*scale<5)return;
+    const {angle}=wallDirection(end.x-ref.x,end.y-ref.y,true);
+    let anchor=ink.anchor??inkAnchor(start,angle,endTolerance);
+    const axis=angle%180?'y':'x';
+    const turn=!first&&angle!==ink.legs.at(-1).angle;
+    const value=Math.max(1,Math.abs(end[axis]-tip[axis])-(turn?ink.width/2:0));
+    const leg={angle,uid:release?objectId({}):'preview',value};
+    const trial=ink.legs.concat(leg);
+    if(endTolerance){
+      const targets=snapTargets();
+      let snap=snapServiceEnd(inkBase(anchor),trial,ink.walls,targets,end,endTolerance);
+      if(first&&!ink.anchor&&!anchor.contact&&!snap){
+        const aligned=alignServiceStroke(ink.walls,targets,ink.defaults.kind,ink.width,start,end,angle,endTolerance);
+        if(aligned){
+          const next=inkAnchor(aligned.start,angle,endTolerance,true);
+          const hit=snapServiceEnd(inkBase(next),trial,ink.walls,targets,end,endTolerance);
+          if(hit?.contact===aligned.object){anchor=next;snap=hit;}
+        }
+      }
+      if(snap)Object.assign(leg,snap);
+    }
+    inkChain(trial,anchor);
+    if(!release){ink.hover={legs:trial,anchor};paintInk();return;}
+    if(!ink.anchor){ink.start=start;ink.anchor=anchor;showInkStart();}
+    if(ink.sketching&&!leg.contact&&!leg.toWall)leg.sketch=true;
+    if(leg.toWall||leg.contact||leg.sketch){ink.legs.push(leg);refreshInk();}
+    else editInk(ink.legs.length,leg);
+  }catch(err){
+    ink.hover=null;paintInk();inkWarning(err.message);
+  }
+}
+function inkWarning(message){
+  $('inkHint').textContent=message;$('inkHint').classList.add('needs-check');
+}
+function inkCandidate(value,toWall=false){
+  const {index,leg}=ink.edit,legs=ink.legs.slice();
+  legs[index]={...leg,value,toWall};
+  if(toWall||ink.edit.typed)delete legs[index].sketch;
+  if(toWall||value!==leg.value)delete legs[index].contact;
+  return legs;
+}
+function editInk(index,leg=ink.legs[index]){
+  if(ink.edit)return;
+  const creating=index===ink.legs.length;
+  let initial='';
+  if(!creating){
+    try{initial=routeTapeLength(inkChain(ink.legs).find(o=>o.uid===leg.uid).route);}
+    catch(err){inkWarning(err.message);return;}
+  }
+  ink.edit={index,leg};
+  const prev=ink.legs[index-1],next=ink.legs[index+1];
+  const sides=(prev&&prev.angle!==leg.angle?1:0)+(next&&next.angle!==leg.angle?2:0);
+  const label=creating?(sides?'Edge to next edge or end':'Start to edge or end'):edgeLabel(sides);
+  $('inkLabel').textContent=inkArrow(leg.angle)+' '+label+' ('+unitName()+')';
+  $('inkApply').textContent=creating?'Add':'Update';
+  $('inkWall').hidden=!!next;
+  $('inkSame').hidden=!prev||!creating;
+  if(prev)$('inkSame').textContent='Same · '+measure(prev.value);
+  const input=$('inkNumber');
+  input.inputMode=['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
+  put(input,initial);
+  input.placeholder='Measured distance';
+  refreshInk();
+  input.focus();input.select();
+}
+function cancelInkEntry(){
+  ink.edit=null;
+  if(!ink.legs.length)ink.anchor=null;
+  refreshInk();board.focus({preventScroll:true});
+}
+function acceptInk(toWall=false){
+  try{
+    const legs=inkCandidate(toWall?null:val('inkNumber'),toWall);
+    const chain=inkChain(legs);
+    chain.forEach(o=>addFeature(ink.walls,features(),o));
+    ink.legs=legs;ink.edit=null;refreshInk();
+    board.focus({preventScroll:true});
+    return true;
+  }catch(err){inkWarning(err.message);return false;}
+}
+function finishInk(){
+  if(ink.edit&&!acceptInk())return;
+  if(!ink.legs.length)return;
+  try{
+    const chain=inkChain(ink.legs),next=rebuildActions(actions.concat(chain));
+    checkpoint(structuredClone(actions));actions=next;leaveInk();persist();
+  }catch(err){inkWarning(err.message);}
+}
+function refreshInk(){
+  $('inkEntry').hidden=!ink.edit;
+  $('inkDone').disabled=!ink.legs.length&&!ink.edit;
+  $('inkUndo').disabled=!ink.start;
+  $('inkStart').hidden=!ink.anchor;
+  $('inkLegs').replaceChildren();
+  for(const [i,leg] of ink.legs.entries()){
+    const b=choiceButton(inkArrow(leg.angle)+' '+(leg.toWall?'To wall':leg.contact?featureName(leg.contact):(leg.sketch?'≈ ':'')+liveMeasure(leg.value)),()=>editInk(i));
+    b.disabled=!!ink.edit;b.setAttribute('aria-label','Edit run '+(i+1)+' · '+b.textContent);
+    $('inkLegs').append(b);
+  }
+  $('inkLegs').scrollLeft=$('inkLegs').scrollWidth;
+  paintInk();
+}
+function openInkGap(g,legs,current){
+  inkGap={g,legs,current};
+  $('gapTitle').textContent=g.side+' gap';
+  $('gapReference').textContent='End of run to wall W'+(g.wall+1)+' · Adjusts the last length.';
+  $('gapObject').hidden=true;
+  $('flushGap').hidden=false;
+  $('flushGap').textContent='Touch wall · zero gap';
+  put($('gapMm'),g.mm);
+  $('gapError').textContent='';
+  $('gapSheet').showModal();$('gapMm').focus();$('gapMm').select();
+}
+function applyInkGap(mm){
+  const {g,legs,current}=inkGap;
+  const leg=legs.at(-1);
+  const value=routeTapeLength(current.route)+g.mm-mm;
+  const trial=[...legs.slice(0,-1),{uid:leg.uid,angle:leg.angle,value:mm===0?null:value,toWall:mm===0}];
+  const chain=inkChain(trial);
+  chain.forEach(o=>addFeature(ink.walls,features(),o));
+  const after=obstacleClearances(ink.walls,features(),chain.at(-1)).gaps.find(x=>x.side===g.side);
+  if(!after?.end||Math.abs(after.mm-mm)>.005)throw Error('Check this gap against the wall at the end of the run.');
+  ink.legs=trial;ink.edit=null;refreshInk();
+}
+function paintInk(){
+  board.querySelector('.ink-preview')?.remove();
+  const group=svg('g',{class:'ink-preview'}),scale=board.getScreenCTM().a;
+  function mark(type,attrs,text){
+    const el=svg(type,attrs);
+    if(text)el.textContent=text;
+    group.append(el);
+  }
+  $('inkGaps').replaceChildren();
+  $('inkHint').classList.remove('needs-check');
+  $('inkHint').textContent=ink.edit?'Enter the straight edge gap. Bends are automatic.':
+    ink.legs.at(-1)?.toWall?'End attached to wall. Tap Done to save.':
+    !ink.start?'Drag from the start, or tap the start and then the end.':
+    ink.sketching?'Keep drawing · Tap an estimated length to measure it.':'Draw the next direction. Tap a distance to edit it.';
+  if(ink.anchor){
+    const {w,offsets}=ink.anchor;
+    $('inkStart').querySelector('summary').textContent=(offsets.every(o=>o.set)?'Start':'Check start')+' · W'+(w.index+1)+' · '+
+      measure(offsets[0].gap)+' along, '+measure(Math.abs(offsets[1].gap))+' away';
+  }
+  let tip=ink.start,legs=ink.hover?.legs??ink.legs;
+  const sketch=!!ink.hover||ink.edit&&!$('inkNumber').value&&ink.edit.index===legs.length;
+  if(ink.edit&&$('inkNumber').value)legs=inkCandidate(val('inkNumber'));
+  else if(sketch&&ink.edit)legs=inkCandidate(ink.edit.leg.value);
+  try{
+    if(legs.length){
+      const chain=inkChain(legs,ink.hover?.anchor??ink.anchor);
+      const current=chain.find(o=>o.uid===legs[ink.edit?.index??legs.length-1].uid);
+      const {gaps,fit}=obstacleClearances(ink.walls,features(),current);
+      for(const g of gaps){
+        const edit=!ink.hover&&g.end&&current===chain.at(-1)&&g.side===['Right','Bottom','Left','Top'][legs.at(-1).angle/90];
+        const cell=document.createElement(edit?'button':'span');
+        if(edit){
+          cell.type='button';cell.onclick=()=>openInkGap(g,legs,current);
+          cell.setAttribute('aria-label','Edit '+g.side+' end gap, '+liveMeasure(g.mm));
+        }
+        const label=document.createElement('small');label.textContent=g.side;
+        cell.append(label,Number.isFinite(g.mm)?gapReading(g.mm):'–');$('inkGaps').append(cell);
+        if(g.end)mark('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#45847a','stroke-width':1.2,'stroke-dasharray':'4 4','vector-effect':'non-scaling-stroke'});
+      }
+      if(fit?.outside)inkWarning('This run crosses the room boundary. Check the distance or start.');
+      else if(legs.at(-1).toWall&&current===chain.at(-1)){
+        const side=['Right','Bottom','Left','Top'][legs.at(-1).angle/90];
+        const wall=gaps.find(g=>g.side===side)?.wall;
+        const name=wall==null?'wall':'W'+(wall+1);
+        $('inkHint').textContent=(ink.hover?'Release to attach to ':'Attached to ')+name+' · '+
+          measure(routeTapeLength(current.route))+(current.route.edgeSides?' from edge':' from start');
+      }
+      else if(legs.at(-1).contact&&current===chain.at(-1)){
+        $('inkHint').textContent=(ink.hover?'Release at ':'Fits to ')+featureName(legs.at(-1).contact)+' · '+liveMeasure(routeTapeLength(current.route));
+      }
+      else if(sketch)$('inkHint').textContent='Sketch only · Enter the measured gap to confirm.';
+      if(!ink.defaults.heightReading&&ink.defaults.drop==null&&current.heightReading)
+        $('inkHint').textContent+=' · Same height · '+liveMeasure(current.heightReading.mm)+(current.heightReading.from==='floor'?' from floor':' drop');
+      const paths=geometry(steps(),chain,roomDetails(actions).slab).paths;
+      for(const p of paths.filter(p=>p.feature)){
+        const index=legs.findIndex(o=>o.uid===p.feature.uid);
+        const color=p.feature===current&&sketch&&!legs.at(-1).toWall&&!legs.at(-1).contact?'#b26120':'#147467';
+        mark('path',{d:scenePath(p),fill:color,'fill-opacity':.21,stroke:color,'stroke-width':2,'vector-effect':'non-scaling-stroke',
+          ...(index>=0?{'data-leg':index}:{})});
+      }
+      tip=inkTip(chain);
+    }
+  }catch(err){inkWarning(err.message);}
+  if(tip)mark('circle',{cx:tip.x,cy:tip.y,r:5/scale,fill:legs.at(-1)?.toWall||legs.at(-1)?.contact?'#147467':'#f9b736',stroke:'#513e1e','stroke-width':1/scale});
+}
+$('inkEntry').onsubmit=e=>{e.preventDefault();acceptInk();};
+$('inkNumber').oninput=()=>{if(ink.edit)ink.edit.typed=true;paintInk();};
+$('inkWall').onclick=()=>acceptInk(true);
+$('inkSame').onclick=()=>{const prev=ink.legs.at(-1);ink.edit.leg.sketch=!!prev.sketch;put($('inkNumber'),prev.value);acceptInk();};
+$('inkBack').onclick=cancelInkEntry;
+$('inkUndo').onclick=()=>{
+  if(ink.edit){cancelInkEntry();return;}
+  if(ink.legs.length)ink.legs.pop();else ink.start=null;
+  if(!ink.legs.length)ink.anchor=null;
+  refreshInk();
+};
+$('inkDone').onclick=finishInk;
+$('inkCancel').onclick=cancelInk;
+
+// The witness lines extend the visible straight sides past the curved part.
+const edgeTapeGuide=`<details id="edgeTapeGuide">
+  <summary>Where do I measure?</summary>
+  <svg viewBox="0 0 300 206" role="img" aria-label="Example of two turns. Measure start to the near side, the gap between facing sides, then the far side to the end.">
+    <g fill="none">
+      <path d="M16 53H79A30 30 0 0 1 109 83V123A30 30 0 0 0 139 153H284" stroke="#14665b" stroke-width="26"/>
+      <path d="M16 53H79A30 30 0 0 1 109 83V123A30 30 0 0 0 139 153H284" stroke="#d4ece6" stroke-width="23"/>
+      <path d="M16 27V65M97 27V89M46 65H79M46 141H139M121 115V182M284 141V182" stroke="#52706a" stroke-dasharray="3 3"/>
+      <path d="M16 27H97M16 22V32M97 22V32 M46 65V141M41 65H51M41 141H51 M121 182H284M121 177V187M284 177V187" stroke="#a14a13" stroke-width="2"/>
+    </g>
+    <g fill="#74380e" font-size="13" font-weight="600">
+      <text x="16" y="16">Start to edge</text>
+      <text x="36" y="103" transform="rotate(-90 36 103)" text-anchor="middle">Gap</text>
+      <text x="202" y="200" text-anchor="middle">Edge to end</text>
+    </g>
+    <text x="148" y="82" font-size="13" fill="#19483d">Two-turn example</text>
+  </svg>
+  <p class="hint">Line up with the straight sides. Keep the tape straight across each gap, even where the pipe curves.</p>
+</details>`;
+
+// Keep the entire route editable on one sheet. Store ordinary linked sections,
+// so undo, downstream edits, drawings and older devices share one format.
+function routeRows(w,root,update){
+  const list=$('chainRows'),bar=$('chainBar'),rows=[];
+  const automatic=()=>$('autoTurns').checked&&$('routeShape').value==='straight'&&!$('routeEndWidth').value;
+  const edges=()=>automatic()&&!$('centreTape').checked;
+  let lastMode=edges();
+  const read=()=>rows.map(({uid,turn,input,level,corner})=>corner?{uid,turn,corner,value:null}:{
+    uid,turn,value:inputMm(input),toWall:input.dataset.toWall==='true',level:level.value.trim()?inputMm(level):null
+  });
+  function refresh(){
+    $('undoLeg').hidden=!rows.length;
+    const auto=automatic(),turns=rows.some(r=>r.turn);
+    $('autoTurns').disabled=turns;
+    $('routeShape').disabled=turns&&auto;
+    $('routeEndWidth').disabled=turns&&auto;
+    $('autoTurns').parentElement.hidden=$('routeShape').value!=='straight'||!!$('routeEndWidth').value;
+    const edge=edges();
+    $('edgeTapeGuide').hidden=!edge;
+    $('centreTape').parentElement.hidden=!auto;
+    $('turnHelp').textContent=edge?'Measure straight to the near edge of the next run, or to the end. Bends are estimated.':
+      auto?'Measure to the point where the two centre lines would meet. Curves are estimated.':'Enter each straight part up to the curve, then the inside radius.';
+    function legLabel(input,index){
+      const sides=(rows[index-1]?.corner?1:0)+(rows[index+1]?.corner?2:0);
+      const width=val('routeWidth');
+      if(lastMode!==edge&&sides&&width>0&&inputMm(input)>0){
+        const converted=inputMm(input)+(edge?-1:1)*edgeAllowance(width,sides);
+        put(input,converted>0?converted:'');
+      }
+      const name=edge?(sides===0?'Start to edge or end':sides===1?'Edge to next edge or end':edgeLabel(sides)):
+        auto?'To next corner or end':'Straight length';
+      input.closest('label').firstChild.textContent=name+' ('+unitName()+')';
+    }
+    legLabel($('routeLength'),-1);
+    let direction=$('routeDirection').value==='angle'?val('routeAngle'):Number($('routeDirection').value);
+    const name=a=>['→ Right','↓ Down','← Left','↑ Up'][((a/90)%4+4)%4];
+    for(const [i,r] of rows.entries()){
+      if(r.turn)direction+=90*r.turn;
+      if(r.corner)r.row.textContent=(name(direction)??(r.turn>0?'Turn right':'Turn left'))+' · Auto bend';
+      if(!r.turn)legLabel(r.input,i);
+    }
+    lastMode=edge;
+    for(const b of bar.querySelectorAll('[data-turn]')){
+      const turn=Number(b.dataset.turn);
+      if(turn)b.textContent=(auto&&name(direction+90*turn))||(turn<0?'↰ Left':'↱ Right');
+    }
+    $('form').querySelector('[type=submit]').textContent=rows.length?'Save route ('+(1+rows.length)+')':'Save route';
+    const ref=$('routeReading').querySelector('.height-from').value;
+    const key=ref==='beam'?'beam:'+$('routeReading').querySelector('.height-beam').value:ref;
+    for(const r of rows){
+      if(r.corner)continue;
+      const hints=r.row.querySelector('.reading-tools');
+      if(hints)hints.hidden=!!r.input.value||hints.dataset.kind!==$('routeKind').value||Number(hints.dataset.width)!==val('routeWidth');
+      if(r.reference!==key){
+        if(r.reference!=null)r.values.set(r.reference,r.level.value);
+        r.level.value=r.values.get(key)??'';
+        r.reference=key;
+      }
+      r.label.textContent=(ref==='floor'?'Floor to bottom':ref==='beam'?'Drop from beam':'Drop from slab')+' ('+unitName()+')';
+    }
+    const last=rows.at(-1);
+    const attached=(last?.input??$('routeLength')).dataset.toWall==='true';
+    $('toWall').textContent=attached?'Detach end':'To wall';
+    stop.hidden=attached||!features().length||!last&&($('routeShape').value!=='straight'||!!$('routeEndWidth').value);
+    message.textContent='';
+    for(const button of bar.querySelectorAll('[data-turn]'))button.disabled=attached;
+    $('toWall').hidden=!!last?.turn||(!last&&($('routeShape').value!=='straight'||!!$('routeEndWidth').value));
+  }
+  function append(turn){
+    const row=document.createElement('div'),uid=objectId({});
+    if(turn&&automatic()){
+      row.className='auto-elbow';
+      list.append(row);
+      rows.push({uid,turn,row,corner:true});
+      return;
+    }
+    row.className='chain-row';
+    row.innerHTML='<label>'+(turn?(turn<0?'↰ Left':'↱ Right')+' · inside radius':'Straight length')+' ('+unitName()+')<input type="text" autocomplete="off" required data-length data-min-mm="0.01"></label>'+
+      '<button type="button" class="change-level" aria-expanded="false">Height</button>'+
+      '<label hidden><span></span><input type="text" autocomplete="off" data-length data-min-mm="0"></label>';
+    const [input,level]=row.querySelectorAll('input'),toggle=row.querySelector('button');
+    toggle.onclick=()=>{
+      const open=level.parentElement.hidden;
+      level.parentElement.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+      toggle.textContent=open?'Same height':'Height';
+      level.required=open;
+      if(open)level.focus();else{level.value='';update();}
+    };
+    if(turn){
+      const previous=rows.findLast(r=>r.turn)?.input??$('routeRadius');
+      if(inputMm(previous)>0){
+        const same=document.createElement('button');same.type='button';same.className='same-radius';
+        same.textContent='Same radius';
+        same.onclick=()=>{
+          if(!(inputMm(previous)>0))return;
+          put(input,inputMm(previous));update();
+          const next=rows[rows.findIndex(r=>r.uid===uid)+1];
+          if(next)next.input.focus();
+        };
+        row.prepend(same);
+      }
+    }
+    if(turn){
+      const history=features().slice().reverse().filter(o=>o.kind===$('routeKind').value&&o.route?.turn&&o.route.width===val('routeWidth'));
+      const recent=rows.findLast(r=>r.turn)?.input;
+      const options=history.filter(o=>!recent||o.route.radius!==inputMm(recent)).map(o=>[o.route.radius,o.approximate]);
+      const width=val('routeWidth');
+      if(width>0)options.unshift([width,false,pipeKinds.has($('routeKind').value)?'R = diameter':'R = width']);
+      const choices=suggestValues(input,options,$('routeEstimate'),'R');
+      if(choices){
+        row.append(choices);
+        choices.dataset.kind=$('routeKind').value;
+        choices.dataset.width=val('routeWidth');
+      }
+    }
+    input.addEventListener('input',()=>{delete input.dataset.toWall;});
+    setKeypad(input);setKeypad(level);list.append(row);
+    rows.push({uid,turn,row,input,level,values:new Map(),label:row.querySelector('span')});
+    return input;
+  }
+  for(const b of bar.querySelectorAll('[data-turn]'))b.onclick=()=>{
+    const turn=Number(b.dataset.turn);
+    let focus=append(turn);
+    if(turn){const next=append(0);focus??=next;}
+    update();focus.focus();bar.scrollIntoView({block:'nearest'});
+  };
+  $('undoLeg').onclick=()=>{
+    if(!rows.length)return;
+    rows.pop().row.remove();
+    if(rows.at(-1)?.turn)rows.pop().row.remove();
+    update();
+  };
+  const stop=choiceButton('To object',()=>{
+    try{
+      const first=root(),sections=read();
+      const input=rows.at(-1)?.input??$('routeLength');
+      const last=sections.at(-1);
+      if(last)last.value=first.route.width*2;else first.route.length=1;
+      const r=routeChain(first,sections,wallsFor(steps())).at(-1).route;
+      const target=routeStop(wallsFor(steps()),features(),w,r);
+      const length=target.mm+routeTapeLength(r)-r.length;
+      put(input,length);
+      if(target.object.approximate)$('routeEstimate').checked=true;
+      update();
+      message.textContent='Fitted to '+featureName(target.object)+' #'+(target.index+1)+' · '+measure(length)+'. Fixed length after saving.';
+    }catch(err){$('error').textContent=err.message;}
+  });
+  stop.id='toObject';
+  const message=document.createElement('output');message.className='hint';
+  bar.after(stop,message);
+  message.setAttribute('aria-live','polite');
+  $('toWall').onclick=()=>{
+    try{
+      const input=rows.at(-1)?.input??$('routeLength');
+      if(input.dataset.toWall==='true')delete input.dataset.toWall;
+      else{
+        input.dataset.toWall='true';
+        try{
+          const end=routeChain(root(),read(),wallsFor(steps())).at(-1);
+          put(input,routeTapeLength(end.route));
+        }catch(err){delete input.dataset.toWall;throw err;}
+      }
+      update();
+    }catch(err){$('error').textContent=err.message;}
+  };
+  $('flushStart').onclick=()=>{put($('routeAcross'),0);$('routeAcross').dispatchEvent(new Event('input',{bubbles:true}));};
+  return {read,refresh,edges,endInput:()=>rows.at(-1)?.input??$('routeLength')};
+}
+
+// Untouched offsets follow the tapped point. Once a tape reading is
+// entered, hold that face fixed even when the width is entered later.
+function routeStartTape(w,start,editing){
+  const inputs=[$('routeAlong'),$('routeAcross')],touched=new Set();
+  const axes=['x','y'],anchor=$('routeAnchor');
+  let pads=[0,0],wasEdge;
+  inputs.forEach((el,i)=>{
+    const record=()=>{
+      touched.add(el);
+      if(!editing)$('routeMeasured').checked=inputs.every(input=>touched.has(input)&&Number.isFinite(inputMm(input)));
+    };
+    el.addEventListener('input',record);
+    directionControls.get(el).addEventListener('input',()=>{if(!touched.has(el)){
+      // A direction choice alone is not a confirmed distance.
+      start={...start,[axes[i]]:startFromEdge(inputMm(el),pads[i])};
+    }});
+  });
+  const read=()=>Object.fromEntries(inputs.map((el,i)=>[axes[i],startFromEdge(inputMm(el),pads[i])]));
+  function refresh(edge){
+    const angle=$('routeDirection').value==='angle'?val('routeAngle'):Number($('routeDirection').value);
+    const width=val('routeWidth');
+    const next=edge&&width>0&&Number.isFinite(angle)?startFaceOffsets(angle-w.angle,width):[0,0];
+    const prev=read();
+    const names=['Along W'+(w.index+1)+' from its start','Across from W'+(w.index+1)];
+    inputs.forEach((el,i)=>{
+      const from=axes[i],fixed=touched.has(el);
+      const center=fixed?prev[from]:start[from];
+      // A saved start face can straddle the reference line after a move.
+      // Keep its exact position instead of snapping it on reopen.
+      if(editing&&Math.abs(start[from])+1e-7<next[i])next[i]=0;
+      if(!fixed||wasEdge!==edge){
+        const gap=Math.max(0,Math.abs(center)-next[i]);
+        put(el,Number.isFinite(gap)?gap:'');
+        if(center<0||Object.is(center,-0))directionControls.get(el).value='-1';
+      }
+      el.closest('label').firstChild.textContent=names[i]+(next[i]?' to near edge':' to start')+' ('+unitName()+')';
+    });
+    pads=next;wasEdge=edge;
+    const values=inputs.map(inputMm);
+    const hint=anchor.querySelector('p');
+    hint.textContent=edge?width>0?'Use the nearest edge of the start face. Enter 0 where it touches the wall.':'Set the width first to see the edge gaps.':
+      'Measure to the centre of the start face.';
+    if(edge&&editing&&width>0&&startFaceOffsets(angle-w.angle,width).some((v,i)=>v>pads[i])){
+      hint.textContent='The start crosses the reference line. Use the centre for the crossing distance.';
+    }
+    anchor.querySelector('summary').textContent='W'+(w.index+1)+' · '+($('routeMeasured').checked?'Start set':'Check start')+
+      (edge&&width>0?' · Edge gaps':'')+(Number.isFinite(values[0]+values[1])?' · '+measure(values[0])+' along, '+measure(Math.abs(values[1]))+' away':'');
+  }
+  return {read,refresh};
+}
+function beginRoute(parent=null,kind='Duct',defaults=null){
+  if(parent){routeForm(parent,null);return;}
+  resetPlacement();
+  choosePoint('Tap where the duct or pipe starts.',p=>{
+    if(!p)return;
+    const w=nearestWall(p);if(!w)return false;
+    routeForm(null,null,{wall:w.index,start:toOffsets(w,p),kind,defaults});
+  });
+}
+$('routeTool').onclick=()=>beginRoute();
+$('nextSection').onclick=()=>beginRoute(activeObject());
+function routeForm(parent,original,anchor,initialShape='straight'){
+  const shortcut=initialShape;
+  if(['branch','reduce'].includes(initialShape))initialShape='straight';
+  const old=original?.route;
+  if(old?.parent)parent=features().find(f=>f.uid===old.parent);
+  const wall=original?.wall??parent?.wall??anchor.wall;
+  const w=wallsFor(steps())[wall];
+  const kinds=[...routeKinds];
+  const inherited=original||parent||anchor?.defaults;
+  const quick=!parent&&!original;
+  let chainUI,startTape;
+  const useEdges=()=>chainUI?.edges()??(old?.edgeTape===true&&$('routeShape').value==='straight');
+  const initialAngle=old?(parent?old.relativeAngle:old.angle+w.angle):0;
+  const directions=parent?[[0,'Straight ahead'],[90,'Right turn'],[-90,'Left turn'],[180,'Back']]:[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑']];
+  const html=clearancePreview+'<label>Service<select id="routeKind"></select></label>'+
+    (parent?'<label>Connection<select id="junction"><option value="end">Continue from end</option><option value="branch">Join along this section</option></select></label>'+number('station','Distance from start to branch (mm)',0,false):'<details id="routeAnchor"><summary>Set the start with a tape</summary><p class="hint">From the start of W'+(wall+1)+', measure along the wall, then square across to the centre of the duct or pipe.</p>'+number('routeAlong','Along the wall (mm)',0,false)+signedInput('routeAcross','Across the wall (mm)')+'<label><input type="checkbox" id="routeMeasured"> Use these start distances</label></details><p class="hint">Crossings stay separate. Use Continue / branch to join sections.</p>')+
+    '<label>Section<select id="routeShape"><option value="straight">Straight run</option><option value="right">Rounded right bend · 90°</option><option value="left">Rounded left bend · 90°</option></select></label>'+
+    '<label>Direction<select id="routeDirection"></select></label>'+signedInput('routeAngle','Angle clockwise (degrees)')+
+    number('routeLength','Length along centre (mm)',.01,false)+number('routeRadius','Inside bend radius (mm)',.01,false)+number('routeWidth','Width or pipe diameter (mm)',.01)+number('routeEndWidth','Width at other end, if different (mm)',.01,false)+
+    '<label>AC duct shape<select id="routeSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>'+'<details id="ductExtra"><summary>Extra duct measurements</summary>'+number('routeDepth','Body thickness (mm)',.01,false)+number('routeLocalSlab','Local floor to slab (mm)',.01,false)+'</details>'+
+    '<label id="unknownTurn"><input type="checkbox" id="bendUnknown"> Bend size still to measure</label><details id="routeHeights"><summary>Height measurement</summary><div id="routeReading"></div></details>';
+  let read,nextShape=null;
+  const uid=original?.uid||objectId({});
+  const root=()=>{
+    const shape=$('routeShape').value,custom=$('routeDirection').value==='angle';
+    const angle=custom?val('routeAngle'):Number($('routeDirection').value);
+    const station=parent&&$('junction').value==='branch'?val('station'):null;
+    if(parent && $('junction').value==='branch'&&!(Number.isFinite(station)&&station>=0&&station<=routeLength(parent.route)))throw Error('Enter the branch distance along the section.');
+    const start=parent?parent.route.start:startTape.read();
+    const route={start,angle:angle-w.angle,width:val('routeWidth'),length:shape==='straight'?val('routeLength'):null,
+      turn:shape==='straight'?0:shape==='right'?1:-1,radius:shape==='straight'?null:val('routeRadius'),unknownBend:!$('unknownTurn').hidden&&$('bendUnknown').checked,
+      ...(parent?{parent:parent.uid,relativeAngle:angle,station}:{} )};
+    if(useEdges()){
+      route.edgeTape=true;
+      if(old?.edgeSides){
+        if(!(route.length>0))throw Error('Enter a positive edge gap.');
+        route.length+=edgeAllowance(route.width,old.edgeSides);
+      }
+    }
+    if(old?.cornerLength!=null)route.cornerLength=route.length;
+    if(old?.cornerBend){
+      route.cornerBend=true;
+      route.autoBend=!$('routeRadius').value.trim();
+      route.radius=route.autoBend?old.radius:val('routeRadius')-route.width/2;
+    }
+    if(shape==='straight'&&$('routeLength').dataset.toWall==='true')route.toWall=true;
+    if(shape==='straight'&&$('routeEndWidth').value&&$('routeKind').value==='Duct'&&$('routeSection').value==='rect')route.endWidth=val('routeEndWidth');
+    const f=applyHeight({...original,type:'feature',kind:$('routeKind').value,wall,route,positionSource:parent?'connected section':$('routeMeasured').checked?'measured offsets':'placed on plan'},read());
+    if(f.kind==='Duct'){f.section=$('routeSection').value;f.depth=f.section==='round'?route.width:$('routeDepth').value?val('routeDepth'):null;}
+    f.approximate=$('routeEstimate').checked;
+    if(f.kind==='Duct'||$('routeLocalSlab').value||original?.localSlab)f.localSlab=$('routeLocalSlab').value?val('routeLocalSlab'):null;
+    useArea(f,$('routeLocalSlab'));
+    f.uid=uid;
+    assertHeightReference(f,original,features());
+    return f;
+  };
+  const candidate=()=>{
+    const first=root();
+    const staged=chainUI?routeChain(first,chainUI.read(),wallsFor(steps())):[first];
+    if(chainUI&&staged.at(-1).route.toWall)put(chainUI.endInput(),routeTapeLength(staged.at(-1).route));
+    const next=rebuildActions(replaceObject(original,staged[0]).concat(staged.slice(1)));
+    const saved=quick?next.slice(-staged.length):[next.find(a=>a.uid===uid)];
+    if(original&&saved[0].route.toWall)put($('routeLength'),routeTapeLength(saved[0].route));
+    return {next,f:saved.at(-1),earlier:saved.slice(0,-1)};
+  };
+  openForm(original?'Edit route section':parent?'Continue or branch':'Start duct or pipe',html+'<label class="inline-check"><input type="checkbox" id="routeEstimate"> Section includes sketch estimates</label><p class="hint route-preview" id="formGuides" aria-live="polite"></p>',()=>{
+    const {next,f}=candidate(),follow=nextShape;actions=next;
+    queueMicrotask(()=>{inspected=features().find(o=>o.uid===f.uid);if(follow)routeForm(inspected,null,null,follow);else draw();});
+  });
+  const actionsBar=document.createElement('div');actionsBar.className='route-next';
+  if(!original){
+    const title=document.createElement('strong');title.textContent='Save and add';actionsBar.append(title);
+    for(const [shape,label] of [['straight','Straight run'],['left','Left bend'],['right','Right bend'],['branch','Branch'],['reduce','Change width']]){
+      const b=document.createElement('button');b.type='button';b.dataset.nextShape=shape;b.textContent=label;
+      b.onclick=()=>{nextShape=shape;$('form').requestSubmit();nextShape=null;};actionsBar.append(b);
+    }
+    $('form').querySelector('.bar').prepend(actionsBar);
+  }
+  const kind=$('routeKind');for(const k of kinds)kind.add(new Option(catalogue[k].label,k));kind.value=inherited?.kind||anchor?.kind||'Duct';kind.disabled=!!inherited;
+  for(const [value,label] of directions)$('routeDirection').add(new Option(label,String(value)));
+  $('routeDirection').add(new Option('Measured angle','angle'));
+  $('routeDirection').value=directions.some(([a])=>a===initialAngle)?String(initialAngle):'angle';
+  if(!parent){
+    const start=old?.start??anchor.start;
+    const axes=wallDirections(w);
+    directed($('routeAlong'),...axes[0]);directed($('routeAcross'),...axes[1]);
+    put($('routeAlong'),start.x);put($('routeAcross'),start.y);
+    $('routeMeasured').checked=original?.positionSource==='measured offsets';
+    // A tapped start may fall before the wall's first corner.
+    delete $('routeAlong').dataset.minMm;
+    startTape=routeStartTape(w,start,!!original);
+  }
+  $('routeAngle').value=initialAngle;
+  if(old?.toWall){
+    $('routeLength').dataset.toWall='true';
+    const note=document.createElement('small');note.textContent='Calculated to wall. Type a measured length to detach.';
+    $('routeLength').after(note);
+  }
+  $('routeLength').addEventListener('input',()=>{delete $('routeLength').dataset.toWall;});
+  put($('routeDepth'),inherited?.depth??'');$('routeSection').value=inherited?.section||'rect';
+  put($('routeWidth'),old?.width??parent?.route.endWidth??parent?.route.width??anchor?.defaults?.width??'');
+  put($('routeEndWidth'),old?.endWidth??'');
+  if(parent&&!old&&shortcut==='branch')$('routeDirection').value='90';
+  put($('routeLength'),old&&!old.turn?routeTapeLength(old):anchor?.defaults?.length??'');
+  put($('routeRadius'),old?.cornerBend?(old.autoBend?'':old.radius+old.width/2):old?.radius??'');
+  if(old?.cornerLength!=null||old?.cornerBend){
+    $('routeShape').disabled=true;
+    if(parent){$('junction').disabled=true;$('routeDirection').disabled=true;}
+    $('routeWidth').readOnly=true;
+    if(old.cornerBend){
+      const radius=$('routeRadius');
+      radius.closest('label').firstChild.textContent=measureLabel('Curve start to corner (mm)');
+      radius.placeholder='Automatic';
+      radius.closest('label').after(words('p','Optional. Measure straight from where the pipe starts curving to the point where the two centre lines would meet. Leave blank for an estimated bend.'));
+    }else $('routeLength').parentElement.firstChild.textContent=measureLabel(old.edgeSides?edgeLabel(old.edgeSides)+' (mm)':'Distance between corners or ends (mm)');
+  }
+  $('routeShape').value=old?.turn===1?'right':old?.turn===-1?'left':initialShape;
+  if(parent){$('junction').value=shortcut==='branch'||old?.station!=null?'branch':'end';put($('station'),old?.station??'');}
+  $('bendUnknown').checked=old?.unknownBend??true;
+  put($('routeLocalSlab'),inherited?.localSlab??'');$('routeEstimate').checked=!!inherited?.approximate;
+  $('routeHeights').append($('routeLocalSlab').closest('label'));
+  areaPicker($('routeLocalSlab'),inherited);
+  read=mountReading($('routeReading'),inherited?.heightReading??(inherited?.drop!=null?{from:'slab',mm:inherited.drop}:null),original);
+  const update=()=>{
+    const straight=$('routeShape').value==='straight';
+    if(!straight||$('routeEndWidth').value)delete $('routeLength').dataset.toWall;
+    chainUI?.refresh();
+    startTape?.refresh(useEdges());
+    $('routeLocalSlab').closest('label').hidden=kind.value!=='Duct'&&!$('routeLocalSlab').value&&!slabAreas(features()).size;$('routeSection').closest('label').hidden=kind.value!=='Duct';$('ductExtra').hidden=kind.value!=='Duct';$('routeDepth').closest('label').hidden=$('routeSection').value==='round';
+    $('routeEndWidth').closest('label').hidden=old?.cornerLength!=null||!straight||kind.value!=='Duct'||$('routeSection').value!=='rect';
+    $('routeLength').closest('label').hidden=!straight;$('routeRadius').closest('label').hidden=straight;
+    $('routeAngle').closest('label').hidden=$('routeDirection').value!=='angle';
+    if(parent)$('station').closest('label').hidden=$('junction').value!=='branch';
+    $('unknownTurn').hidden=!parent||!straight||$('junction').value==='branch'||$('routeDirection').value==='0';
+    if(quick&&(!$('routeWidth').value||!$(straight?'routeLength':'routeRadius').value)){
+      $('clearanceMap').replaceChildren();$('bendDetail').setAttribute('hidden','');
+      $('mapReadings').textContent='';$('formGuides').textContent='';return;
+    }
+    try{
+      const {f,earlier}=candidate();
+      if(!earlier.length)formClearances(f,original);
+      else{
+        const walls=wallsFor(steps()),objects=features();
+        const {gaps}=obstacleClearances(walls,objects,f);
+        renderClearanceMap(f,original,gaps,earlier);
+        const warnings=earlier.flatMap((o,i)=>objectWarnings(walls,objects,o,roomDetails(actions)).map(m=>'Section '+(i+1)+' · '+m));
+        $('formGuides').textContent=displayMeasures(warnings.join(' / '))+' '+guideText(gaps,f);
+      }
+      $('error').textContent='';
+    }
+    catch(err){$('clearanceMap')?.replaceChildren();$('bendDetail')?.setAttribute('hidden','');$('mapReadings').textContent='';$('formGuides').textContent=err.message;}
+  };
+  if(quick){
+    const fields=$('fields');
+    const pair=(...ids)=>{
+      const line=document.createElement('div');line.className='pair';
+      line.append(...ids.map(id=>$(id).closest('label')));return line;
+    };
+    const start=$('routeAnchor');
+    const ends=nearbyEnds(wallsFor(steps()),features(),along(w,anchor.start.x,anchor.start.y),20/board.getScreenCTM().a);
+    const join=document.createElement('div');join.className='reading-tools';
+    for(const {f,index} of ends.filter(e=>visibleLayer(e.f.kind)).slice(0,3)){
+      const connect=choiceButton('Continue '+featureName(f)+' #'+(index+1),()=>{
+        sheet.close();routeForm(f,null);
+      });
+      connect.dataset.join=index;join.append(connect);
+    }
+    const flush=document.createElement('button');flush.id='flushStart';flush.type='button';
+    flush.textContent='Start on wall · zero gap';
+    $('routeAcross').closest('label').after(flush);
+    const refs=document.createElement('details');
+    refs.innerHTML='<summary>Use a measured wall length as the gap</summary>';
+    const shortcuts=document.createElement('div');shortcuts.className='reading-tools';
+    wallsFor(steps()).forEach(wall=>{
+      if(wall.derived||wall.rise||wall.siteLength!=null)return;
+      const button=choiceButton('W'+(wall.index+1)+' · '+measure(wall.length),()=>{
+        if(wall.approximate)$('routeEstimate').checked=true;
+        const input=$('routeAcross');
+        put(input,(Number(directionControls.get(input)?.value)||1)*wall.length);
+        input.dispatchEvent(new Event('input',{bubbles:true}));refs.open=false;
+      });
+      button.dataset.wallGap=wall.length;shortcuts.append(button);
+    });
+    if(shortcuts.childElementCount){refs.append(shortcuts);flush.after(refs);}
+    const settings=document.createElement('details');settings.id='routeOptions';
+    settings.innerHTML='<summary>More route options</summary><label class="inline-check"><input type="checkbox" id="centreTape"> Use centre measurements</label>';
+    settings.append($('routeShape').closest('label'),$('routeEndWidth').closest('label'),actionsBar);
+    const mode=document.createElement('div');
+    mode.className='turn-mode';
+    mode.innerHTML='<label class="inline-check"><input type="checkbox" id="autoTurns" checked> Auto bends</label><p id="turnHelp" class="hint"></p>'+edgeTapeGuide;
+    const sequence=document.createElement('section');sequence.id='routeSequence';
+    sequence.innerHTML='<div id="chainRows"></div><div id="chainBar">'+
+      '<button type="button" data-turn="-1">↰ Left</button><button type="button" data-turn="0">+ Straight</button><button type="button" data-turn="1">↱ Right</button>'+
+      '<button type="button" id="toWall">To wall</button><button type="button" id="undoLeg">Undo last</button></div>'+
+      '<p class="hint">Choose the next direction. Width and height carry forward.</p>';
+    const widthLabel=$('routeWidth').closest('label');
+    const main=pair('routeWidth','routeDirection');
+    const updateWidth=()=>{
+      const round=pipeKinds.has(kind.value)||kind.value==='Duct'&&$('routeSection').value==='round';
+      widthLabel.firstChild.textContent=(round?'Outside diameter':'Width')+' ('+unitName()+')';
+      wrap(round);
+    };
+    for(const el of [kind,$('routeSection')])el.addEventListener('input',updateWidth);
+    $('routeEstimate').parentElement.lastChild.textContent=' Route includes estimated measurements';
+    const first=pair('routeLength','routeRadius');
+    const type=pair('routeKind','routeSection');
+    const preview=fields.querySelector('.clearance-preview');
+    const estimate=$('routeEstimate').closest('label');
+    fields.replaceChildren(...(join.childElementCount?[join]:[]),type,main,$('routeAngle').closest('label'),start,$('routeHeights'),mode,first,sequence,preview,
+      $('formGuides'),estimate,$('ductExtra'),settings,$('unknownTurn'));
+    const wrap=wrapMeasure($('routeWidth'),main);
+    updateWidth();
+    $('title').textContent='Duct or pipe route';
+    $('routeHeights').addEventListener('toggle',e=>{
+      if(!e.currentTarget.isConnected||e.currentTarget.open)return;
+      const label=$('routeHeights').querySelector('summary');
+      try{
+        const r=read();
+        label.textContent=r?({floor:'Above floor',slab:'Slab drop',beam:'Below beam'}[r.from]+' · '+measure(r.mm)):'Height measurement';
+      }catch{label.textContent='Check height measurement';}
+    });
+    const refreshSizes=()=>{
+      main.querySelectorAll('.reading-tools').forEach(el=>el.remove());
+      const buttons=suggestValues($('routeWidth'),previousSizes(kind.value,'width'),$('routeEstimate'),pipeKinds.has(kind.value)?'Same Ø':'Same width');
+      if(buttons)main.append(buttons);
+    };
+    kind.addEventListener('input',refreshSizes);refreshSizes();
+    chainUI=routeRows(w,root,update);
+  }
+  $('fields').oninput=update;update();
+  if(!original&&inherited?.heightReading){
+    $('routeHeights').querySelector('summary').textContent='Height · '+displayMeasures(readingLabel(inherited,roomDetails(actions).slab,features()));
+    $('routeReading').addEventListener('input',()=>{$('routeHeights').querySelector('summary').textContent='Height measurement';});
+  }
+  if(quick){
+    const first=$('routeWidth').value?$('routeLength'):$('routeWidth');
+    first.focus({preventScroll:true});$('fields').scrollTop=0;
+  }
+  if(parent&&!original){const entry=$(shortcut==='branch'?'station':shortcut==='reduce'&&!$('routeEndWidth').closest('label').hidden?'routeEndWidth':initialShape==='straight'?'routeLength':'routeRadius');entry.focus();entry.select();}
+  if(original){
+    $('remove').hidden=false;$('remove').onclick=()=>removeSiteObject(original);
+  }
+}
+
 draw();
-new ResizeObserver(()=>draw()).observe(board);
+let resizeFrame=0;
+const resizeBoard=()=>{
+  if(resizeFrame)return;
+  resizeFrame=requestAnimationFrame(()=>{
+    resizeFrame=0;draw();
+    if(pinch&&touches.size===2)anchorPinch();
+  });
+};
+let boardWidth=board.clientWidth,boardHeight=board.clientHeight;
+new ResizeObserver(()=>{
+  const w=board.clientWidth,h=board.clientHeight;
+  if(w===boardWidth&&h===boardHeight)return;
+  boardWidth=w;boardHeight=h;
+  if(w&&h)resizeBoard();
+}).observe(board);
+document.fonts?.ready.then(()=>{labelWidths.clear();resizeBoard();});
 
 async function prepareOffline(){
   const status=$('offlineStatus');
@@ -1213,4 +5246,1130 @@ async function prepareOffline(){
     update();window.addEventListener('online',update);window.addEventListener('offline',update);
   }catch{status.textContent='Offline reload unavailable';}
 }
+recoverObject();
 prepareOffline();
+
+function updateSurvey(change){
+  const next={...roomDetails(actions),...change};
+  actions=actions.filter(a=>a.type!=='survey').concat(next);
+}
+function fieldChecks(walls,objects,details){
+  const checks=surveyChecks(walls,objects,details);
+  for(const c of details.connections||[]){
+    const peer=findPeer(c);
+    if(!peer||!peer.valid)
+      checks.push({target:'connections',blocking:true,text:'Check the opposite wall in '+c.room+'. '+(peer?'Its measurements changed.':'Linked survey unavailable or ambiguous on this device.')});
+  }
+  return checks;
+}
+function confirmInventory(){
+  const walls=wallsFor(steps()),objects=features(),details=roomDetails(actions);
+  if(!roomHeight(details)){$('roomDetails').click();focusCorrection('heightRef');return;}
+  const entries=[
+    ['Boundary and openings',walls.length+' walls · '+objects.filter(o=>gapTypes.has(o.kind)).length+' openings'],
+    ['Beams, columns and stairs',objects.filter(o=>catalogue[o.kind].group==='Structure').length+' structural items'],
+    ['AC, pipes and fixtures',objects.filter(o=>catalogue[o.kind].group==='Services').length+' service items'],
+    ['Ceiling zones, drops and floor reference',heightSummary(details)+' · '+objects.filter(o=>catalogue[o.kind].group==='Ceiling').length+' ceiling or other items'],
+    ['Wall views, sides and connections',(details.elevations||[]).length+' front views · '+(details.connections||[]).length+' shared walls']
+  ];
+  const bends=objects.filter(f=>f.route?.autoBend);
+  if(bends.length)entries.splice(3,0,['I checked the space around all estimated bends',
+    bends.length+' automatic turns. If a curve needs correction, tap the bend and enter the distance from the start of the curve to the corner.']);
+  openForm('Check against the site','<p>Check every group in person. Tick zero only if nothing is present. Cancel and add any missing measurements first.</p>'+
+    entries.map(([title,count])=>'<label class="inventory-line"><input type="checkbox" required><span>'+title+'<small>'+count+'</small></span></label>').join(''),()=>{
+      if(!walls.length)throw Error('Measure a wall first.');
+      updateSurvey({confirmed:surveyRevision(walls,objects,details)});
+
+    });
+  $('form').querySelector('[type=submit]').textContent='Confirm check';
+}
+$('inventory').onclick=()=>correctFromGuide({target:'confirm'});
+
+function renderFront(container,view){
+  const chart=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  chart.setAttribute('viewBox',[-40,-40,view.length+80,view.height+80].join(' '));
+  chart.setAttribute('aria-label','Wall front from the marked start');
+  const legend=document.createElement('ol');
+  for(const [i,path] of frontPaths(view).entries()){
+    const edge=document.createElementNS(chart.namespaceURI,path.closed?'polygon':'polyline');
+    edge.setAttribute('points',path.points.map(p=>p.x+','+p.y).join(' '));
+    edge.setAttribute('vector-effect','non-scaling-stroke');
+    chart.append(edge);
+    if(!i)continue;
+    const f=view.items[i-1],a=path.points[0],b=path.points.at(path.closed?2:1);
+    const tag=document.createElementNS(chart.namespaceURI,'text');
+    tag.setAttribute('x',(a.x+b.x)/2);tag.setAttribute('y',(a.y+b.y)/2);
+    tag.setAttribute('style','font-size:'+Math.max(view.length,view.height)*.042+'px');
+    tag.textContent=i;chart.append(tag);
+    legend.append(words('li',f.label+' · '+measure(f.left)+' from start, '+measure(f.bottom)+' above floor · '+
+      (f.shape==='box'?measure(f.width)+' × '+measure(f.height):'to '+measure(f.width)+' across, '+measure(f.height)+' above floor')));
+  }
+  container.replaceChildren(words('strong','W'+(view.wall+1)+' · '+measure(view.length)+' × '+measure(view.height)+' · '+(view.datum||'site')+' floor'),chart,legend);
+  if(view.pending)container.append(words('p','Check · '+view.pending));
+}
+function frontEditor(wallIndex){
+  const walls=wallsFor(steps()),details=roomDetails(actions),all=details.elevations||[];
+  const wall=walls[wallIndex]||walls.find(w=>!w.rise);
+  if(!wall||wall.rise)return;
+  const source=all.find(v=>v.wall===wall.index);
+  openForm('Wall front view','<label>Measured face<select id="frontWall"></select></label>'+
+    '<p class="hint" id="frontHelp"></p><label>Measure from<select id="frontDatum"><option value="finished">Finished floor</option><option value="raw">Raw floor</option></select></label>'+
+    number('frontHeight','Height above floor (mm)',.01)+'<div class="front-chart" id="frontChart"></div><div id="frontRows"></div>'+
+    '<div class="front-actions"><button type="button" id="addBox">＋ Fitting / opening</button><button type="button" id="addRun">＋ Pipe / line</button></div><label>Still to measure<input id="frontPending" maxlength="300" placeholder="Leave blank when complete"></label>',()=>{
+    const v=read();
+    updateSurvey({elevations:all.filter(view=>view.wall!==v.wall).concat(v)});
+  });
+  for(const w of walls.filter(w=>!w.rise)){
+    const opt=new Option('W'+(w.index+1)+' · '+measure(w.length)+(all.some(v=>v.wall===w.index)?' · saved':''),w.index);
+    $('frontWall').add(opt);
+  }
+  $('frontWall').value=wall.index;
+  const activeWall=()=>walls[Number($('frontWall').value)];
+  const read=()=>validateElevation({datum:$('frontDatum').value,pending:$('frontPending').value.trim(),wall:activeWall().index,length:activeWall().length,height:val('frontHeight'),
+    items:Array.from($('frontRows').children,row=>{
+      const [label,...dims]=row.querySelectorAll('input');
+      const [left,bottom,width,height]=dims.map(inputMm);
+      return {label:label.value.trim(),shape:row.dataset.shape,left,bottom,width,height};
+    })});
+  function refresh(){
+    try{renderFront($('frontChart'),read());$('error').textContent='';}
+    catch(err){$('frontChart').textContent=err.message;}
+  }
+  function add(shape,f){
+    const row=document.createElement('fieldset'),run=shape==='run';
+    row.dataset.shape=shape;row.className='front-row';
+    row.innerHTML='<label>Name<input maxlength="60" required></label><div class="pair"></div>';
+    row.querySelector('input').value=f?.label??(run?'Pipe':'');
+    const labels=['From wall start','Above floor',...(run?['End from start','End above floor']:['Width','Height'])];
+    labels.forEach((text,i)=>{
+      const label=words('label',text+' ('+unitName()+')'),input=document.createElement('input');
+      input.dataset.length='';input.dataset.minMm='0';input.required=true;
+      if(f)put(input,[f.left,f.bottom,f.width,f.height][i]);
+      label.append(input);row.querySelector('div').append(label);
+    });
+    row.append(choiceButton('Remove',()=>{$('frontWall').disabled=true;row.remove();refresh();}));
+    $('frontRows').append(row);
+    if(!f){row.querySelector('input').focus();refresh();}
+  }
+  function load(view){
+    const w=activeWall(),d=wallDirections(w)[0];
+    $('frontHelp').textContent='Start at the '+d[1].toLowerCase()+' end of W'+(w.index+1)+' on the plan. Measure '+d[0].toLowerCase()+'. Use one run per pipe segment.';
+    $('frontDatum').value=view?.datum||'finished';$('frontPending').value=view?.pending||'';
+    $('frontRows').replaceChildren();put($('frontHeight'),view?.height??'');
+    for(const f of view?.items||[])add(f.shape,f);
+    $('remove').hidden=!view;
+    $('remove').onclick=()=>{
+      checkpoint(structuredClone(actions));updateSurvey({elevations:all.filter(v=>v!==view)});sheet.close();persist();
+    };
+    refresh();
+  }
+  $('frontWall').onchange=()=>load(all.find(v=>v.wall===activeWall().index));
+  $('fields').oninput=e=>{if(e.target.id!=='frontWall')$('frontWall').disabled=true;refresh();};
+  $('addBox').onclick=()=>{$('frontWall').disabled=true;add('box');};
+  $('addRun').onclick=()=>{$('frontWall').disabled=true;add('run');};
+  load(source);
+}
+$('frontView').onclick=()=>frontEditor();
+window.addEventListener('beforeprint',()=>{
+  $('frontPrint').replaceChildren();
+  for(const v of roomDetails(actions).elevations||[]){
+    const chart=document.createElement('div');chart.className='front-chart';renderFront(chart,v);$('frontPrint').append(chart);
+  }
+});
+
+function findPeer(c){
+  const found=[];
+  for(const r of rooms.filter(r=>r.key!==key)){
+    try{
+      const a=decodeDraft(localStorage.getItem(r.key)).actions;
+      const link=roomDetails(a).connections?.find(link=>link.id===c.id);
+      if(!link)continue;
+      const w=wallsFor(a.filter(o=>o.type==='wall'))[link.wall];
+      const valid=w&&!w.rise&&Math.abs(w.length-c.length)<.001&&link.openings===sharedOpenings(a,link.wall)&&
+        mirroredOpenings(a,link.wall,w.length).every(f=>features().some(o=>o.wall===c.wall&&o.kind===f.kind&&Math.abs(o.run-f.run)<.001&&o.span===f.span&&o.height==f.height&&o.sill==f.sill))&&
+        features().filter(f=>f.wall===c.wall&&gapTypes.has(f.kind)).length===JSON.parse(link.openings).length;
+      found.push({r,valid});
+    }catch{/* Unreadable rooms cannot confirm a shared measurement. */}
+  }
+  return found.length===1?found[0]:null;
+}
+function mirroredOpenings(objects,index,length){
+  return objects.filter(o=>o.wall===index&&gapTypes.has(o.kind)).map(o=>{
+    const run=Math.max(0,length-o.run-o.span);
+    return {type:'feature',kind:o.kind,wall:0,run,span:o.span,height:o.height,sill:o.sill,
+      anchorEnd:'start',anchorDistance:run,positionSource:o.positionSource,approximate:o.approximate};
+  });
+}
+function connectionForm(){
+  const walls=wallsFor(steps()),details=roomDetails(actions),links=details.connections||[];
+  openForm('Shared walls','<div id="peers"></div><p>Start an adjoining room with the same wall and mirrored openings. Use only when both faces share the same endpoints. Changes are checked separately.</p><label>Shared wall<select id="sharedWall"></select></label><label>New room name<input id="peerName" maxlength="64" required></label>'+heightFields(),()=>{
+    const w=walls[Number($('sharedWall').value)],name=$('peerName').value.trim();
+    if(!name||!w)throw Error('Select a straight wall and enter a room name.');
+    if(!roomReadable||unsaved||localStorage.getItem(key)!==savedRaw)throw Error('Save this room before linking it.');
+    const id=objectId({}),next={key:'field-room-'+id,name},first=[{type:'wall',length:w.length,angle:(w.angle+180)%360,rise:0,approximate:w.approximate},...mirroredOpenings(features(),w.index,w.length)];
+    first.push({type:'survey',site:details.site,...readRoomHeight(),connections:[{room:currentName(),wall:0,id,length:w.length,openings:sharedOpenings(first,0)}]});
+    const raw=JSON.stringify({actions:first,history:[]});decodeDraft(raw);
+    const previous=actions,old=savedRaw;
+    updateSurvey({connections:links.concat({wall:w.index,id,room:name,length:w.length,openings:sharedOpenings(features(),w.index)})});
+    const parent=JSON.stringify({actions,history});decodeDraft(parent);
+    try{
+      localStorage.setItem(next.key,raw);localStorage.setItem(key,parent);savedRaw=parent;
+      rooms.push(next);switchRoom(next.key);
+    }catch(err){
+      actions=previous;savedRaw=old;rooms=rooms.filter(r=>r!==next);
+      localStorage.removeItem(next.key);
+      if(localStorage.getItem(key)===parent)localStorage.setItem(key,old);
+      throw err;
+    }
+  });
+  for(const w of walls.filter(w=>!w.rise&&!links.some(link=>link.wall===w.index)))$('sharedWall').add(new Option('W'+(w.index+1)+' · '+measure(w.length),w.index));
+  for(const l of links){
+    const peer=findPeer(l);
+    const row=words('div','W'+(l.wall+1)+' · '+l.room+' · '+(peer?.valid?'Matching':'Check opposite face'));
+    if(peer)row.append(choiceButton('Open',()=>{sheet.close();switchRoom(peer.r.key);}));
+    row.append(choiceButton('Unlink here',()=>{
+      checkpoint(structuredClone(actions));updateSurvey({connections:links.filter(x=>x!==l)});sheet.close();persist();
+    }));
+    $('peers').append(row);
+  }
+  $('form').querySelector('[type=submit]').textContent='Start adjoining room';
+}
+$('connections').onclick=connectionForm;
+
+$('stairSteps').onclick=()=>{
+  const stair=placement?.original||activeObject();
+  if(!stair||stair.kind!=='Stair')return;
+  const old=stair.stairs;
+  openForm('Stair flight','<p>Use a separate footprint for each flight or landing. The arrow points uphill.</p>'+
+    '<label>Uphill direction<select id="uphill"></select></label><div class="pair"><label>Equal treads<input type="number" min="1" max="200" required id="stairCount"></label>'+
+    number('stairRise','Rise per step (mm)',.01)+'</div><p id="stairHint"></p>',()=>{
+      const next={...stair,stairs:{direction:$('uphill').value,count:Number($('stairCount').value),rise:val('stairRise')}};
+      addFeature(wallsFor(steps()),features().filter(f=>f!==stair),next);
+      actions=replaceObject(stair,next);inspected=next;
+    });
+  const pts=footprint(wallsFor(steps())[stair.wall],stair);
+  for(const [key,a,b] of [['along',0,1],['back',1,0],['across',0,3],['return',3,0]]){
+    const angle=Math.atan2(pts[b].y-pts[a].y,pts[b].x-pts[a].x);
+    const direction=['Right →','Down right ↘','Down ↓','Down left ↙','Left ←','Up left ↖','Up ↑','Up right ↗'][(Math.round(angle*4/Math.PI)+8)%8];
+    $('uphill').add(new Option(direction+' · '+measure(distance(pts[a],pts[b])),key));
+  }
+  $('uphill').value=old?.direction||'along';$('stairCount').value=old?.count??'';put($('stairRise'),old?.rise);
+  const hint=()=>{
+    const n=Number($('stairCount').value),length=['along','back'].includes($('uphill').value)?stair.span:stair.width;
+    $('stairHint').textContent=n>0?'Calculated tread depth · '+measure(length/n):'';
+  };
+  $('fields').oninput=hint;hint();
+  if(old){
+    $('fields').append(choiceButton('Remove treads and keep footprint',()=>{
+      const next={...stair};delete next.stairs;
+      checkpoint(structuredClone(actions));actions=replaceObject(stair,next);inspected=next;sheet.close();persist();
+    }));
+  }
+};
+
+$('zones').onclick=()=>{
+  const details=roomDetails(actions);
+  openForm('Ceiling levels','<p>Record a separate shape at every change of height. Use the same floor reference for all readings.</p><div id="zoneList"></div>',()=>false);
+  const list=$('zoneList');
+  for(const [name,a] of slabAreas(features()))list.append(choiceButton(name+' · '+measure(a.mm)+' · '+a.count+' linked',()=>editArea(name,a)));
+  list.append(choiceButton(heightSummary(details),()=>{sheet.close();$('roomDetails').click();}));
+  for(const [i,f] of features().entries()){
+    if(!['Ceiling','Channel','Cove'].includes(f.kind)&&f.localSlab==null)continue;
+    const h=bottomHeight(f,details.slab,features());
+    const source=f.upperLevel??f.localSlab??details.slab;
+    list.append(choiceButton((i+1)+' · '+featureName(f)+' · '+(source?'slab '+measure(source):'slab unknown')+
+      (h!=null?' · bottom '+measure(h):' · bottom unknown'),()=>{sheet.close();featureForm(f.kind,f);}));
+  }
+  list.append(choiceButton('＋ New ceiling zone',()=>{
+    sheet.close();outlineForm();
+    $('outlineKind').value='Ceiling';$('outlineKind').dispatchEvent(new Event('change'));
+    $('outlineName').placeholder='e.g. Lower ceiling by entrance';$('outlineName').focus();
+  }));
+  $('form').querySelector('[type=submit]').textContent='Done';
+};
+
+// Convert a straight measured run in place, keeping both centreline endpoints.
+// Choosing the starting end lets a technician continue in either direction.
+$('connectRoute').onclick=()=>{
+  const source=placement?.original||activeObject(),wall=wallsFor(steps())[source.wall];
+  const [a,b,c,d]=footprint(wall,{...source,mitres:undefined}),mid=(p,q)=>({x:(p.x+q.x)/2,y:(p.y+q.y)/2});
+  const first=mid(a,d),second=mid(b,c);
+  const horizontal=Math.abs(second.x-first.x)>=Math.abs(second.y-first.y);
+  const forward=horizontal?second.x>first.x:second.y>first.y;
+  const ends=horizontal?['Left','Right']:['Top','Bottom'];
+  if(!forward)ends.reverse();
+  openForm('Continue as a route','<p>The existing run will become a measured route. Its ends will stay at their current positions when a wall changes.</p><label>Continue from<select id="continueEnd"><option value="end">'+ends[1]+' end</option><option value="start">'+ends[0]+' end</option></select></label>',()=>{
+    const reverse=$('continueEnd').value==='start';
+    const from=reverse?second:first,to=reverse?first:second;
+    const uid=source.uid||objectId({});
+    const f={...source,uid,fitWall:false,freeRun:false,rotation:0,route:{
+      start:toOffsets(wall,from),angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI-wall.angle,
+      width:distance(a,d),length:distance(a,b),turn:0}};
+    delete f.mitres;delete f.followFaces;
+    if(source.fitWall)f.positionSource=source.clearanceMeasured?'measured offsets':'placed on plan';
+    actions=rebuildActions(replaceObject(source,f));
+    queueMicrotask(()=>{inspected=features().find(o=>o.uid===uid);beginRoute(inspected);});
+  });
+};
+
+// Area membership is explicit. Nearby rooms can have the same height and
+// changing a reading for one object detaches it from its old area.
+function areaPicker(input,source){
+  if(!input)return;
+  const areas=slabAreas(features()),wrap=document.createElement('div');
+  wrap.className='reading-tools area-picker';
+  const use=(name,mm)=>{
+    put(input,mm);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dataset.area=name;
+    refresh();
+  };
+  const refresh=()=>{
+    const mm=inputMm(input);
+    wrap.replaceChildren();
+    if(input.dataset.area){
+      wrap.append(choiceButton(input.dataset.area+' · '+measure(mm)+' ×',()=>use('','')));
+      return;
+    }
+    if(mm>0){
+      let i=1;while(areas.has('Area '+i))i++;
+      wrap.append(choiceButton('Save as Area '+i,()=>use('Area '+i,inputMm(input))));
+    }
+    for(const [name,a] of areas){
+      const button=choiceButton(name+' · '+measure(a.mm),()=>use(name,a.mm));
+      button.dataset.slab=a.mm;wrap.append(button);
+    }
+  };
+  const label=input.closest('label');
+  label.after(wrap);
+  if(source?.slabArea&&source.localSlab===inputMm(input))input.dataset.area=source.slabArea;
+  input.addEventListener('input',()=>{delete input.dataset.area;refresh();});
+  refresh();
+}
+function useArea(f,input,old){
+  const name=input?.dataset.area;
+  if(name&&f.localSlab>0)f.slabArea=name;
+  else if(old?.slabArea&&old.localSlab===f.localSlab)f.slabArea=old.slabArea;
+  else delete f.slabArea;
+}
+function editArea(name,area){
+  sheet.close();
+  openForm(name,number('areaMm','Floor to slab (mm)',.01)+'<p class="hint">Updates all '+area.count+' linked objects. Independent floor readings stay unchanged.</p>',()=>{
+    actions=rebuildActions(resizeArea(actions,name,val('areaMm')));
+  });
+  put($('areaMm'),area.mm);
+}
+
+// Values are offered only on an explicit tap. Approximate sources must not
+// turn into measured dimensions just because they were used twice.
+function suggestValues(input,options,estimate,caption='Same'){
+  if(!input)return;
+  const wrap=document.createElement('div');wrap.className='reading-tools';
+  const used=new Set();
+  for(const [mm,uncertain,source] of options){
+    if(!Number.isFinite(mm)||mm<=0||used.has(mm))continue;
+    used.add(mm);
+    const b=choiceButton(caption+' '+(uncertain?'≈ ':'')+measure(mm),()=>{
+      if(uncertain&&estimate)estimate.checked=true;
+      put(input,mm);input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    if(source)b.textContent=source+' · '+(uncertain?'≈ ':'')+measure(mm);
+    b.dataset.reuse=mm;wrap.append(b);
+    if(used.size===8)break;
+  }
+  if(!used.size)return;
+  const show=()=>{wrap.hidden=!!input.value.trim()||input.disabled||input.closest('label').hidden;};
+  input.addEventListener('input',show);input.closest('label').after(wrap);show();
+  return wrap;
+}
+function previousSizes(kind,field){
+  const options=[];
+  for(const o of features().slice().reverse()){
+    if(o.kind!==kind||o.pointOnly||o.route?.turn)continue;
+    let w=o.route?.width??(o.freeRun?distance(o.outline[0],o.outline[3]):o.width);
+    if(gapTypes.has(kind))w=o.span;
+    if(o.outline&&!o.freeRun&&!o.route)continue;
+    if(field==='width')options.push([w,o.approximate]);
+    else if(!o.outline&&!o.fitWall)options.push([o.span,o.approximate]);
+    if(['Other','Column','AC'].includes(kind)&&!o.outline)options.push([field==='width'?o.span:w,o.approximate]);
+  }
+  // Offer other measured plan sizes as labelled shortcuts, never as defaults.
+  // For a free run, width on the tape is perpendicular to its centreline.
+  if(!gapTypes.has(kind)&&!roundKinds.has(kind)&&(!narrowWorkspace.matches||field==='width')){
+    for(const o of features().slice().reverse()){
+      if(o.kind===kind||o.pointOnly||gapTypes.has(o.kind)||roundKinds.has(o.kind)||
+          o.outline&&!o.route&&!o.freeRun||o.route?.turn)continue;
+      const width=o.route?.width??(o.freeRun?distance(o.outline[0],o.outline[3]):o.width);
+      if(width>0)options.push([Number(width.toFixed(8)),o.approximate,catalogue[o.kind].label]);
+    }
+  }
+  return options;
+}
+
+// Add two tape spans or subtract a recess without leaving the survey.
+// Keep the two operands on the wall for reuse, never infer an offset from
+// coincidentally matching numbers.
+function tapeMath(input){
+  const box=document.createElement('details');
+  box.className='tape-math';
+  box.innerHTML='<summary>Use two measurements</summary><div class="pair">'+
+    number('partA','First (mm)',.01,false)+number('partB','Second (mm)',.01,false)+'</div>'+
+    '<div class="reading-tools"><button type="button" data-op="1">Add</button><button type="button" data-op="-1">Subtract</button></div><output></output>';
+  input.closest('label').after(box);
+  const error=box.querySelector('output');
+  const clearParts=()=>{put($('partA'),'');put($('partB'),'');error.textContent='';};
+  box.querySelector('.reading-tools').append(choiceButton('Clear',clearParts));
+  const history=steps().flatMap(s=>s.parts?.map(mm=>[mm,s.approximate])||[]);
+  const pair=box.querySelector('.pair');
+  for(const el of [$('partA'),$('partB')]){
+    setKeypad(el);
+    el.addEventListener('input',()=>{error.textContent='Tap Add or Subtract to apply.';});
+  }
+  const choices=document.createElement('div');choices.className='reading-tools';
+  const recent=steps().flatMap((s,i)=>s.parts?.map((v,j)=>[v,'W'+(i+1)+(j?'b':'a'),s.approximate])||[[s.length,'W'+(i+1),s.approximate]]);
+  const selected=()=>!$('partA').value?$('partA'):$('partB');
+  for(const [v,src,approx] of recent){
+    const b=choiceButton(src+' · '+measure(v),()=>{
+      const el=selected();put(el,v);
+      if(approx)$('approximate').checked=true;
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    b.dataset.part=v;choices.append(b);
+  }
+  pair.after(choices);
+  let stored;
+  input.addEventListener('input',()=>{stored=null;});
+  for(const b of box.querySelectorAll('[data-op]'))b.onclick=()=>{
+    const a=val('partA'),c=val('partB'),op=Number(b.dataset.op);
+    const value=a+c*op;
+    if(!(a>0&&c>0&&value>0)){error.textContent='Enter two positive measurements with a positive result.';return;}
+    put(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));
+    stored={parts:[a,c],operator:op};
+    box.open=false;clearParts();
+  };
+  if(input.id==='mm'){
+    const reuse=suggestValues(input,history,$('approximate'),'Use part');
+    if(reuse)box.prepend(reuse);
+  }
+  return ()=>stored;
+}
+
+// Edit a grille against one duct section. Until Save the survey is untouched.
+function outletDialog(title,html,submit,label='Apply'){
+  $('outletTitle').textContent=title;
+  $('outletFields').innerHTML=html;
+  $('outletFields').querySelectorAll('input').forEach(setKeypad);
+  $('outletError').textContent='';
+  $('applyOutlet').textContent=label;
+  $('outletForm').onsubmit=e=>{
+    e.preventDefault();
+    try{submit();$('outletSheet').close();}
+    catch(err){$('outletError').textContent=err.message;}
+  };
+  $('outletSheet').showModal();
+}
+$('dismissOutlet').onclick=()=>$('outletSheet').close();
+$('addOutlet').onclick=()=>outletSize(placement?.original||inspected);
+$('outletSize').onclick=()=>outletSize(outletEdit.host,outletEdit.current);
+function outletSize(host,current){
+  const walls=wallsFor(steps()),frame=ductFrame(walls,host);
+  if(!frame){
+    $('guideLevel').textContent='Tap a straight duct section between bends. The width must be constant.';
+    return;
+  }
+  const faces=[['a','Side outlet · '+frame.a+' edge'],['b','Side outlet · '+frame.b+' edge'],['bottom','Underneath · facing down']];
+  outletDialog('AC outlet',
+    '<label>Mount on<select id="outletMount">'+faces.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label>'+
+    number('outletLength','Length along duct (mm)',.01)+number('outletDepth','Projection (mm)',.01)+
+    number('outletDrop','Extra drop below duct (mm)',0,false)+'<p class="hint" id="mountHint"></p>',()=>{
+      const face=$('outletMount').value,length=val('outletLength'),depth=val('outletDepth');
+      const drop=face==='bottom'&&$('outletDrop').value.trim()?val('outletDrop'):0;
+      if(!(length>0&&depth>0&&drop>=0))throw Error('Enter the measured dimensions.');
+      const o={face,length,depth,drop,fromEnd:current?.fromEnd??false,
+        across:face==='bottom'?current?.across??null:null,offset:current?.offset??Math.max(0,(frame.L-length)/2),checked:current?.checked??false};
+      // Keep both measured anchors. Show a conflict instead of silently centring.
+      if(current&&face!==current.face)o.checked=false;
+      validateOutlets(walls,{...host,outlets:[o]});
+      if(current){outletEdit.current=o;paintOutlet();}
+      else editOutlet(host,-1,o);
+    },current?'Apply':'Place on duct');
+  const select=$('outletMount');
+  if(current)select.value=current.face;
+  else if(outletIssue(walls,features(),roomDetails(actions).slab,host,{face:'a',offset:0,length:frame.L,depth:1,drop:0}))select.value='b';
+  select.onchange=()=>{
+    const under=select.value==='bottom';
+    $('outletDepth').parentElement.firstChild.textContent=measureLabel(under?'Width across duct (mm)':'How far it sticks out (mm)');
+    $('outletDrop').parentElement.hidden=!under;
+    $('mountHint').textContent=under?'Centred across the duct. Leave drop empty for flush.':'Measure from the duct edge to the outer face of the grille.';
+  };
+  select.onchange();
+  if(current){
+    put($('outletLength'),current.length);put($('outletDepth'),current.depth);
+    if(current.drop)put($('outletDrop'),current.drop);
+  }
+}
+function editOutlet(host,index,current=host.outlets[index]){
+  const walls=wallsFor(steps()),frame=ductFrame(walls,host);
+  if(!frame||!current||!features().includes(host))return;
+  resetPlacement();
+  const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing,#sketchBar')].filter(el=>!el.inert);
+  locked.forEach(el=>el.inert=true);
+  outletEdit={host,index,current:{...current},walls,frame,locked};
+  inspected=host;
+  $('outletDock').hidden=false;
+  $('removeOutlet').hidden=index<0;
+  $('copyOutlet').hidden=index<0;
+  draw();
+  if(!$('outletDock').getClientRects().length)return;
+  $('outletDock').scrollIntoView({block:'nearest',behavior:'instant'});
+}
+function outletCandidate(remove=false){
+  const {host,index,current}=outletEdit;
+  const outlets=[...(host.outlets||[])];
+  if(remove)outlets.splice(index,1);
+  else if(index<0)outlets.push(current);
+  else outlets[index]=current;
+  const next={...host,outlets};
+  if(!outlets.length)delete next.outlets;
+  return next;
+}
+function leaveOutlet(commit,remove=false){
+  const {host,locked,walls}=outletEdit;
+  let next=host;
+  if(commit){
+    try{
+      next=outletCandidate(remove);
+      addFeature(walls,features().filter(f=>f!==host),next);
+      const updated=replaceObject(host,next);
+      checkpoint(structuredClone(actions));actions=updated;
+    }catch(err){$('outletWarning').textContent=err.message;return;}
+  }
+  locked.forEach(el=>el.inert=false);
+  outletEdit=null;outletPress=null;
+  $('outletDock').hidden=true;
+  inspected=next;
+  if(commit)persist();else draw();
+  resumeGuide();
+}
+$('saveOutlet').onclick=()=>leaveOutlet(true);
+$('removeOutlet').onclick=()=>leaveOutlet(true,true);
+$('cancelOutlet').onclick=()=>leaveOutlet(false);
+$('copyOutlet').onclick=()=>{
+  const {host,current,frame}=outletEdit;
+  const copy={...current,fromEnd:false,checked:false};
+  const occupied=host.outlets.filter(o=>o.face===copy.face).map(o=>outletBox(frame,o)).sort((a,b)=>a.x-b.x);
+  const starts=[0,...occupied.map(b=>b.right)],ends=[...occupied.map(b=>b.x),frame.L];
+  const gaps=starts.map((x,i)=>({x,space:ends[i]-x})).sort((a,b)=>b.space-a.space);
+  if(gaps[0].space<copy.length){
+    $('outletWarning').textContent='No free length on this face. Use + Outlet for a different size or face.';return;
+  }
+  copy.offset=gaps[0].x+(gaps[0].space-copy.length)/2;
+  outletEdit.index=-1;outletEdit.current=copy;
+  $('removeOutlet').hidden=$('copyOutlet').hidden=true;
+  paintOutlet();
+};
+$('outletCheck').onchange=e=>{outletEdit.current.checked=e.target.checked;paintOutlet();};
+document.addEventListener('keydown',e=>{
+  if(!outletEdit||$('outletSheet').open)return;
+  e.stopPropagation();
+  if(e.key==='Escape')leaveOutlet(false);
+},true);
+function outletGap(which){
+  const {frame,current:o}=outletEdit,box=outletBox(frame,o);
+  const across=which==='across',end=which==='end';
+  const name=across?frame.a:end?frame.end:frame.start;
+  const limit=across?frame.W-o.depth:frame.L-o.length;
+  outletDialog(name+' gap',number('outletDistance','Edge to edge (mm)')+
+    '<p class="hint">From the '+name.toLowerCase()+' '+(across?'edge':'end')+' of this duct section. Maximum '+measure(limit)+'.</p>'+
+    (across?'<button type="button" id="resetAcross">Centre across duct</button>':''),()=>{
+      const mm=val('outletDistance');
+      if(!(mm>=0&&mm<=limit+1e-6))throw Error('Enter a gap from 0 to '+measure(limit)+'.');
+      if(across)o.across=mm;
+      else Object.assign(o,{fromEnd:end,offset:mm,checked:true});
+      paintOutlet();
+    });
+  if(across)$('resetAcross').onclick=()=>{o.across=null;$('outletSheet').close();paintOutlet();};
+  put($('outletDistance'),Math.max(0,across?box.y:end?box.endGap:box.x));
+  $('outletDistance').select();
+}
+$('outletStart').onclick=()=>outletGap('start');
+$('outletEnd').onclick=()=>outletGap('end');
+$('outletFace').onclick=()=>{
+  const o=outletEdit.current;
+  if(o.face==='bottom'){outletGap('across');return;}
+  o.face=o.face==='a'?'b':'a';o.checked=false;paintOutlet();
+};
+$('outletCentre').onclick=()=>{
+  const {frame,current:o}=outletEdit;
+  Object.assign(o,{offset:Math.max(0,(frame.L-o.length)/2),fromEnd:false,checked:true});
+  paintOutlet();
+};
+function pressOutlet(e){
+  const hit=e.target.closest('[data-outlet]');
+  const opening=!outletEdit;
+  if(opening&&!hit)return false;
+  const transform=board.getScreenCTM().inverse();
+  const finger=new DOMPoint(e.clientX,e.clientY).matrixTransform(transform);
+  if(opening){
+    if(ink||pickAnchor||tool||pickingRun||sketchKind||changedPlacement()||board.dataset.mode==='pan')return false;
+    const host=hit.dataset.object==='draft'?placement?.original:features()[Number(hit.dataset.object)];
+    if(!host?.outlets)return false;
+    editOutlet(host,Number(hit.dataset.outlet));
+  }
+  if(!outletEdit)return false;
+  const {frame,current:o}=outletEdit;
+  const gap=e.target.closest('[data-outlet-gap]')?.dataset.outletGap;
+  if(gap){outletGap(gap);return true;}
+  const p=frame.project(finger),box=outletBox(frame,o);
+  const grab=opening||!!e.target.closest('[data-outlet-draft]');
+  if(!grab&&(p.x<0||p.x>frame.L||p.y<0||p.y>frame.W))return true;
+  outletPress={transform,id:e.pointerId,x:e.clientX,y:e.clientY,delta:grab?p.x-box.x:o.length/2,grab};
+  if(e.pointerType!=='touch')board.setPointerCapture(e.pointerId);
+  if(!grab)moveOutlet(e);
+  return true;
+}
+function moveOutlet(e){
+  const press=outletPress;
+  if(!press||press.id!==e.pointerId)return;
+  if(press.grab&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<3)return;
+  press.grab=false;
+  const {frame,current:o}=outletEdit;
+  const max=Math.max(0,frame.L-o.length);
+  const finger=new DOMPoint(e.clientX,e.clientY).matrixTransform(press.transform);
+  const x=frame.project(finger).x-press.delta;
+  const snap=Math.min(max/6,6/board.getScreenCTM().a);
+  const offset=x<=snap?0:x>=max-snap?max:Math.abs(x-max/2)<=snap?max/2:Math.min(max,Math.round(x));
+  Object.assign(o,{offset,fromEnd:false,checked:false});
+  paintOutlet();
+}
+function paintOutlet(){
+  const {host,current:o,frame,walls}=outletEdit;
+  const box=outletBox(frame,o),under=o.face==='bottom',at=frame.at;
+  const slab=roomDetails(actions).slab,h=bottomHeight(host,slab,features());
+  let warning=outletIssue(walls,features(),slab,host,o);
+  try{validateOutlets(walls,outletCandidate());}catch(err){warning=err.message;}
+  $('saveOutlet').disabled=!!warning;
+  $('outletWarning').textContent=displayMeasures(warning);
+  $('outletCheck').checked=o.checked;
+  const gaps=faceGuides(walls,{points:box.points});
+  for(const [i,g] of gaps.entries()){
+    $('outletWalls').children[i+1].textContent=g.side+'\n'+(g.end?liveMeasure(g.mm):'—');
+  }
+  if(outletEdit.index>=0)$('copyOutlet').disabled=!!warning||JSON.stringify(o)!==JSON.stringify(host.outlets[outletEdit.index]);
+  $('outletName').textContent=under?'Underneath':'Side · '+frame[o.face];
+  $('outletFace').textContent=under?frame.a+' · '+liveMeasure(box.y):'Flip side';
+  $('outletStart').textContent=frame.start+' gap · '+liveMeasure(Math.max(0,box.x));
+  $('outletEnd').textContent=frame.end+' gap · '+liveMeasure(Math.max(0,box.endGap));
+  $('outletInfo').textContent=measure(o.length)+' × '+measure(o.depth)+(under&&o.drop?' · Drop '+measure(o.drop):'')+
+    (h==null?'':' · '+measure(h-o.drop)+(under?' above floor':' duct bottom'))+'\nDrag along duct or tap a gap to set it.';
+  board.querySelector('#outletOverlay')?.remove();
+  const layer=svg('g',{id:'outletOverlay'});
+  const add=(type,attrs,text)=>layer.append(svg(type,attrs,text));
+  const scale=board.getScreenCTM().a,mid=box.y+o.depth/2;
+  const color=warning?'#b34830':'#00685e';
+  const line=(a,b,attrs)=>add('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:color,
+    'vector-effect':'non-scaling-stroke','pointer-events':'none',...attrs});
+  for(const [key,from,to] of [['start',0,box.x],['end',box.right,frame.L]]){
+    line(at(from,mid),at(to,mid),{'stroke-width':1.6,'stroke-dasharray':'4 3'});
+    const end=key==='start'?0:frame.L;
+    line(at(end,mid-5/scale),at(end,mid+5/scale),{'stroke-width':2});
+    const p=at((from+to)/2,mid),label=liveMeasure(Math.max(0,to-from)),width=label.length*7+12;
+    if((to-from)*scale>width+4){
+      add('rect',{x:p.x-width/2/scale,y:p.y-11/scale,width:width/scale,height:22/scale,rx:7/scale,fill:color,'data-outlet-gap':key,cursor:'pointer'});
+      add('text',{x:p.x,y:p.y+4/scale,'font-size':12/scale,'font-weight':600,'text-anchor':'middle',fill:'#fff','pointer-events':'none'},label);
+    }
+  }
+  add('path',{d:scenePath({points:box.points,closed:true}),fill:warning?'#ffd6c8':'#ffdb64',stroke:color,
+    'stroke-width':2.5,'vector-effect':'non-scaling-stroke','data-outlet-draft':'',cursor:'grab'});
+  for(const [a,b] of box.slats)line(a,b,{'stroke-width':1.5});
+  line(at(box.x,mid),at(box.right,mid),{'stroke-width':24,stroke:'transparent','pointer-events':'stroke','data-outlet-draft':'',cursor:'grab'});
+}
+
+// Fire survey. The marker records a measured point, never a coverage radius.
+$('addHead').onclick=()=>headForm(placement?.original||inspected);
+$('headDetails').onclick=()=>headForm(headEdit.host,headEdit.h);
+$('headCancel').onclick=()=>finishHead(false);
+$('headSave').onclick=()=>finishHead(true);
+$('headRemove').onclick=()=>finishHead(true,true);
+$('headConfirmed').onchange=e=>{headEdit.h.checked=e.target.checked;paintHead();};
+$('headFlip').onclick=()=>{headEdit.h.facing*=-1;paintHead();};
+document.addEventListener('keydown',e=>{
+  if(!headEdit||$('outletSheet').open)return;
+  e.stopPropagation();
+  if(e.key==='Escape')finishHead(false);
+},true);
+function headForm(host,current){
+  const walls=wallsFor(steps()),pipe=['FirePipe','Beam'].includes(host?.kind);
+  const frame=pipe&&straightFrame(walls,host);
+  if(pipe&&!frame){
+    $('guideLevel').textContent='Select the straight part of the pipe between bends, or use Sprinkler to mark a separate head.';return;
+  }
+  const beam=host?.kind==='Beam';
+  const legacy=current&&!['sidewall','pendent'].includes(current.type);
+  const options=(legacy?'<option disabled value="'+current.type+'">Saved · '+headNames[current.type]+'</option>':'')+
+    '<option value="sidewall">Side · out from a face</option><option value="pendent">Hanging · from above</option>';
+  const mount=pipe?'<label>Connection<select id="headMount"><option value="0">Direct on '+(beam?'beam':'pipe')+'</option><option value="-1">'+frame.a+' face</option><option value="1">'+frame.b+' face</option></select></label>'+
+    number('headOffset',(beam?'Beam face':'Pipe edge')+' to head centre (mm)',0,false):number('wallProjection','Wall to head centre (mm)',0,false);
+  outletDialog(beam?'Beam sprinkler':pipe?'Pipe sprinkler':'Sprinkler','<label>Sprinkler type<select id="headType">'+options+'</select></label>'+mount+
+    number('headLevel','Floor to head (mm)',0,false)+'<p class="hint" id="headHint"></p>',()=>{
+    const type=$('headType').value,branch=pipe?Number($('headMount').value):0;
+    const projection=!pipe&&type==='sidewall'?val('wallProjection'):0;
+    if(!Number.isFinite(projection)||projection<0)throw Error('Enter the wall to head distance. Use 0 for a flush head.');
+    const offset=branch?val('headOffset'):0;
+    const level=$('headLevel').value.trim()?val('headLevel'):null;
+    if(!(offset>=0&&Number.isFinite(offset)))throw Error('Enter the distance from the face to the sprinkler centre.');
+    if(level!==null&&!(Number.isFinite(level)&&level>0))throw Error('Enter the height above the floor or leave it for review.');
+    const h={...current,type,level,branch,offset,facing:beam&&branch?branch:(current?.facing??1),checked:current?.checked??false};
+    if(!current&&pipe)Object.assign(h,{station:frame.L/2,fromEnd:false});
+    if(!current){editHead(host,-1,h);headEdit.projection=projection;return;}
+    if(type!==current.type||branch!==current.branch||offset!==current.offset)h.checked=false;
+    if(type!==current.type&&((type==='upright')!==(current.type==='upright')||(type==='concealed')!==(current.type==='concealed'))&&level===current.level&&level!=null&&$('headLevel').value===prefilled.get($('headLevel'))?.text&&!$('headLevel').dataset.entered)
+      throw Error('Height reference changed. Enter the new reading, or clear it to check later.');
+    if(!pipe){
+      if(type==='sidewall'&&headEdit.projection!==projection){
+        h.checked=false;
+        const f=headEdit.pointHost;
+        if(f&&type===current.type){
+          f.gap=projection;
+          headEdit.position=along(walls[f.wall],f.run,f.side*projection);
+        }
+      }
+      headEdit.projection=projection;
+    }
+    headEdit.h=h;
+    if(!pipe&&type!==current.type&&headEdit.position){
+      headEdit.x=headEdit.y=false;
+      placeIndependent(headEdit.position);
+    }
+    paintHead();
+  },current?'Apply':beam?'Place on beam':pipe?'Place on pipe':'Place on plan');
+  const type=$('headType'),level=$('headLevel');
+  if(!pipe)put($('wallProjection'),headEdit?.projection??0);
+  type.value=current?.type??(beam?'sidewall':'pendent');
+  if(pipe){
+    const sel=$('headMount');sel.value=String(current?.branch||0);
+    sel.onchange=()=>{$('headOffset').parentElement.hidden=sel.value==='0';};
+    sel.onchange();
+    put($('headOffset'),current?.offset??0);
+  }
+  type.onchange=()=>{
+    if(!pipe)$('wallProjection').parentElement.hidden=type.value!=='sidewall';
+    if(beam){
+      const sel=$('headMount'),side=type.value==='sidewall';
+      sel.parentElement.hidden=!side;
+      sel.options[0].disabled=side;
+      const outward=[1,-1].find(branch=>!sprinklerIssue(walls,host,{type:'sidewall',branch,offset:1,station:frame.L/2,facing:branch},null));
+      sel.value=side?String(current?.branch||outward||1):'0';
+      sel.onchange();
+    }
+    const target=type.value==='upright'?'top of head':type.value==='concealed'?'cover plate':'lowest point';
+    level.parentElement.firstChild.textContent=measureLabel('Floor to '+target+' (mm)');
+    $('headHint').textContent=(beam?'Slide along the beam. ':pipe?'Slide along this pipe. ':type.value==='sidewall'?'Tap a wall. For a beam, select the beam first and tap + Sprinkler. ':'Tap the head centre on the plan. ')+(type.value==='pendent'?productNote:'');
+    if(type.value==='concealed'&&roomHeight(roomDetails(actions))?.ref==='ceiling'&&!level.value)
+      level.placeholder='Ceiling '+measure(roomHeight(roomDetails(actions)).mm);
+  };
+  level.oninput=()=>{level.dataset.entered='yes';};
+  put(level,current?.level);type.onchange();
+}
+function editHead(host,index,h=host.sprinklers[index]){
+  const walls=wallsFor(steps()),pipe=['FirePipe','Beam'].includes(host?.kind);
+  if(host&&!features().includes(host))return;
+  resetPlacement();
+  const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing,#sketchBar')].filter(el=>!el.inert);
+  locked.forEach(el=>el.inert=true);
+  headEdit={walls,host,index,h:{...h},locked,pipe,frame:pipe?straightFrame(walls,host):null};
+  if(!pipe&&host){
+    headEdit.projection=h.type==='sidewall'?host.gap:0;
+    headEdit.pointHost={...host};
+    headEdit.x=headEdit.y=h.checked;
+    headEdit.position=sprinklerMark(walls,host,h).p;
+  }
+  if(pipe)inspected=host;
+  $('headDock').hidden=false;
+  $('headRemove').hidden=index<0;
+  $('headRepeat').hidden=!pipe||index<0;
+  draw();
+  $('headDock').scrollIntoView({block:'nearest',behavior:'instant'});
+}
+function placeIndependent(point){
+  const e=headEdit,w=nearestWall(point);
+  if(!w)return;
+  const {run,offset}=projectPoint(w,point),isWall=e.h.type==='sidewall';
+  const area=e.walls.reduce((s,w)=>s+w.start.x*w.end.y-w.start.y*w.end.x,0);
+  const f={kind:'Sprinkler',type:'feature',pointOnly:true,span:0,width:0,wall:w.index,
+    run:Math.max(0,Math.min(w.length,run)),side:isWall?(area<0?-1:1):offset<0?-1:1,gap:isWall?(e.projection??0):Math.abs(offset)};
+  if(Math.abs(run-f.run)>1e-6&&!isWall){
+    // A stepped boundary can make the nearest corner miss the projection.
+    // Try another wall so an independent head stays exactly where it was tapped.
+    const other=e.walls.filter(a=>!a.rise).map(a=>({a,...projectPoint(a,point)}))
+      .filter(t=>t.run>=0&&t.run<=t.a.length).sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset))[0];
+    if(other)Object.assign(f,{wall:other.a.index,run:other.run,gap:Math.abs(other.offset),side:other.offset<0?-1:1});
+  }
+  e.position=along(e.walls[f.wall],f.run,f.side*f.gap);
+  e.pointHost=f;
+}
+function headCandidate(remove=false,extra=[]){
+  const {host,pipe,h,pointHost,index}=headEdit;
+  if(!pipe)return remove||!pointHost?null:{...pointHost,sprinklers:[h],positionSource:h.checked?'measured offsets':'placed on plan'};
+  const next={...host,sprinklers:[...(host.sprinklers||[])]};
+  if(remove)next.sprinklers.splice(index,1);
+  else if(index===-1)next.sprinklers.push(h);
+  else next.sprinklers[index]=h;
+  next.sprinklers.push(...extra);
+  if(!next.sprinklers.length)delete next.sprinklers;
+  return next;
+}
+function finishHead(commit,remove=false,extra=[]){
+  const {host,pipe,locked,walls,h}=headEdit;
+  let next=host;
+  if(commit){
+    try{
+      next=headCandidate(remove,extra);
+      if(!remove&&!next)throw Error('Tap a location on the plan first.');
+      if(next)addFeature(walls,features().filter(f=>f!==host),next);
+      if(!remove)for(const item of [h,...extra]){
+        const problem=sprinklerIssue(walls,next,item,roomDetails(actions).slab);
+        if(problem)throw Error(problem);
+      }
+      const updated=next?replaceObject(host,next):actions.filter(a=>a!==host);
+      checkpoint(structuredClone(actions));actions=updated;
+    }catch(err){if(extra.length)throw err;$('headWarning').textContent=err.message;return;}
+  }
+  locked.forEach(el=>el.inert=false);
+  headEdit=null;headPress=null;$('headDock').hidden=true;
+  inspected=pipe?next:null;
+  if(commit)persist();else draw();
+  resumeGuide();
+}
+$('headRepeat').onclick=()=>{
+  const {frame,h}=headEdit;
+  outletDialog(headEdit.host?.kind==='Beam'?'Repeat on beam':'Repeat on pipe','<label>Additional heads<input type="number" min="1" max="100" step="1" id="headCount" value="1" required></label>'+
+    number('headSpacing','Centre to centre (mm)',.01)+
+    '<label>Direction<select id="headDirection"><option value="1">Towards '+frame.end.toLowerCase()+'</option><option value="-1">Towards '+frame.start.toLowerCase()+'</option></select></label><p class="hint">Same type, connection and height. Verify equal spacing on site.</p>',()=>{
+      const n=Number($('headCount').value),gap=val('headSpacing');
+      if(!(gap>0&&Number.isInteger(n)&&n>0&&n<=100))throw Error('Enter a positive spacing and 1 to 100 heads.');
+      const sign=Number($('headDirection').value)*(h.fromEnd?-1:1);
+      finishHead(true,false,Array.from({length:n},(_,i)=>({...h,station:h.station+sign*gap*(i+1)})));
+    },'Save & repeat');
+};
+function headDistance(end){
+  const e=headEdit,{frame,h,pipe,pointHost,walls}=e;
+  const w=pipe?null:walls[pointHost.wall],max=pipe?frame.L:w.length;
+  const a=pipe?(h.fromEnd?max-h.station:h.station):pointHost.run;
+  outletDialog('Set position',number('headDistance','From '+(pipe?(end?frame.end:frame.start).toLowerCase()+(e.host.kind==='Beam'?' beam end':' pipe end'):end?'wall end':'wall start')+' to centre (mm)'),()=>{
+    const mm=val('headDistance');
+    if(!(mm>=0&&mm<=max+1e-6))throw Error('Choose a distance up to '+measure(max)+'.');
+    if(pipe)Object.assign(h,{station:mm,fromEnd:end});
+    else{pointHost.run=end?max-mm:mm;e.position=along(w,pointHost.run,pointHost.side*pointHost.gap);}
+    h.checked=true;paintHead();
+  });
+  put($('headDistance'),Math.max(0,end?max-a:a));$('headDistance').select();
+}
+$('headStart').onclick=()=>headDistance(false);
+$('headEnd').onclick=()=>headDistance(true);
+function setHeadWallGap(g){
+  const e=headEdit;
+  outletDialog(g.side+' wall gap',number('wallToHead','Wall to head centre (mm)'),()=>{
+    const mm=val('wallToHead');
+    if(!(Number.isFinite(mm)&&mm>=0))throw Error('Enter the measured wall distance.');
+    const p={...e.position},axis=['Left','Right'].includes(g.side)?'x':'y';
+    p[axis]=g.end[axis]+(['Left','Top'].includes(g.side)?mm:-mm);
+    const check=faceGuides(e.walls,{points:[p],center:p,radius:0}).find(a=>a.side===g.side);
+    if(!check?.end||Math.abs(check.mm-mm)>.005||check.wall!==g.wall)throw Error('This crosses a wall. Recheck the distance.');
+    const old=e.pointHost,oldPos=e.position;
+    placeIndependent(p);
+    if(distance(e.position,p)>.005){e.pointHost=old;e.position=oldPos;throw Error('Choose a point opposite a straight wall.');}
+    e[axis]=true;e.h.checked=!!(e.x&&e.y);
+    paintHead();
+  });
+  put($('wallToHead'),g.mm);$('wallToHead').select();
+}
+function pressHead(evt){
+  const hit=evt.target.closest('[data-head-index]'),opening=!headEdit;
+  if(opening&&(!hit||outletEdit||ink||pickAnchor||tool||pickingRun||sketchKind||changedPlacement()||board.dataset.mode==='pan'))return false;
+  const transform=board.getScreenCTM().inverse(),finger=new DOMPoint(evt.clientX,evt.clientY).matrixTransform(transform);
+  if(opening){
+    const f=hit.dataset.object==='draft'?placement?.original:features()[Number(hit.dataset.object)];
+    if(!f?.sprinklers)return false;
+    editHead(f,Number(hit.dataset.headIndex));
+  }
+  const e=headEdit;
+  if(!e)return false;
+  const gap=evt.target.closest('[data-head-end]');
+  if(gap){headDistance(gap.dataset.headEnd==='1');return true;}
+  const grab=opening||evt.target.closest('[data-head-draft]');
+  const p=grab?sprinklerMark(e.walls,headCandidate(),e.h).p:finger;
+  headPress={transform,id:evt.pointerId,x:evt.clientX,y:evt.clientY,dx:p.x-finger.x,dy:p.y-finger.y,grab:!!grab};
+  if(evt.pointerType!=='touch')board.setPointerCapture(evt.pointerId);
+  if(!grab)moveHead(evt);
+  return true;
+}
+function moveHead(evt){
+  const pr=headPress,e=headEdit;
+  if(!pr||pr.id!==evt.pointerId)return;
+  if(pr.grab&&Math.hypot(evt.clientX-pr.x,evt.clientY-pr.y)<3)return;
+  pr.grab=false;
+  const finger=new DOMPoint(evt.clientX,evt.clientY).matrixTransform(pr.transform);
+  const point={x:finger.x+pr.dx,y:finger.y+pr.dy};
+  if(e.pipe){
+    e.h.station=Math.min(e.frame.L,Math.max(0,Math.round(e.frame.project(point).x)));
+    e.h.fromEnd=false;
+  }else placeIndependent(point);
+  e.h.checked=false;e.x=e.y=false;paintHead();
+}
+function drawHeadSymbol(layer,mark,h,scale,object,index,draft=false){
+  const {p,base,facing}=mark;
+  const tags=draft?{'data-head-draft':''}:{'data-head-index':index,'data-object':object};
+  const color=draft?'#872d1b':'#b72820';
+  if(base)layer.append(svg('line',{x1:base.x,y1:base.y,x2:p.x,y2:p.y,stroke:color,'stroke-width':3/scale,...tags}));
+  const group=svg('g',{...tags,transform:'translate('+p.x+' '+p.y+') scale('+(1/scale)+')',cursor:'grab',
+    'aria-label':headLabel(h)+' sprinkler'});
+  layer.append(group);
+  const add=(name,attrs,text)=>group.append(svg(name,{'pointer-events':'none',...attrs},text));
+  if(facing!=null)add('path',{d:'M10 0H30M24 -5L30 0L24 5',stroke:color,'stroke-width':2,fill:'none',transform:'rotate('+facing+')'});
+  add('circle',{r:11,fill:draft?'#ffe180':'#fff8ee',stroke:color,'stroke-width':2});
+  if(h.type==='concealed')add('circle',{r:14,stroke:color,fill:'none','stroke-width':1.5});
+  add('text',{'font-size':13,'font-weight':700,x:0,y:4.5,'text-anchor':'middle',fill:color},headLabel(h)[0]);
+  group.append(svg('circle',{r:16,fill:'transparent',...tags}));
+}
+function pathsCrowdHeadLabel(p,width,scale){
+  return features().some(f=>f.sprinklers?.some((h,i)=>{
+    if(f===headEdit.host&&i===headEdit.index)return false;
+    const mark=sprinklerMark(headEdit.walls,f,h);
+    return mark&&Math.abs(p.x-mark.p.x)*scale<width/2+17&&Math.abs(p.y-mark.p.y)*scale<29;
+  }));
+}
+function paintHead(){
+  const e=headEdit,{h,pipe,walls,frame}=e,next=headCandidate(),wall=!pipe&&h.type==='sidewall';
+  const mark=next&&sprinklerMark(walls,next,h),scale=board.getScreenCTM().a;
+  board.querySelector('#headOverlay')?.remove();
+  const layer=svg('g',{id:'headOverlay'});
+  const line=(a,b)=>layer.prepend(svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#9d4030',
+    'stroke-width':1.4/scale,'stroke-dasharray':4/scale+' '+4/scale,'pointer-events':'none'}));
+  let warning='';
+  if(next){
+    try{validateSprinklers(walls,next);warning=sprinklerIssue(walls,next,h,roomDetails(actions).slab);}
+    catch(err){warning=err.message;}
+  }
+  $('headName').textContent=headLabel(h)+' sprinkler';
+  $('headSave').disabled=!mark||!!warning;
+  $('headWarning').textContent=displayMeasures(warning);
+  $('headConfirmed').checked=h.checked;
+  $('headConfirmed').disabled=!mark;
+  $('headFlip').hidden=h.type!=='sidewall'||e.host?.kind==='Beam';
+  $('headFlip').textContent='Flip arrow';
+  $('headRepeat').disabled=!!warning||!h.checked;
+  $('headEnds').hidden=!(mark&&(pipe||wall));
+  $('headWalls').replaceChildren();
+  $('headSummary').textContent=!mark?(wall?'Tap a wall to attach the sprinkler.':'Tap the head centre on the plan.'):
+    (pipe?(h.branch?(h.branch<0?frame.a:frame.b)+' edge to centre '+measure(h.offset):next.kind==='Beam'?'Below beam':'Direct on pipe'):wall?'W'+(next.wall+1)+' · '+measure(next.gap)+' out':'Separate head')+
+    (h.level==null?' · Height pending':' · '+(h.type==='upright'?'Top':h.type==='concealed'?'Plate':'Bottom')+' '+measure(h.level)+' above floor');
+  if(h.type==='pendent')$('headSummary').textContent+=' · Classical only';
+  if(!mark)return;
+  const {p}=mark;
+  if(pipe||wall){
+    const w=walls[next.wall],a=pipe?mark.station:next.run,b=(pipe?frame.L:w.length)-a;
+    const y=pipe?frame.project(p).y:0;
+    const start=pipe?frame.at(0,y):along(w,0,next.side*next.gap),end=pipe?frame.at(frame.L,y):along(w,w.length,next.side*next.gap);
+    const dir=pipe?[frame.start,frame.end]:Math.abs(end.x-start.x)>=Math.abs(end.y-start.y)?
+      (end.x>=start.x?['Left','Right']:['Right','Left']):(end.y>=start.y?['Top','Bottom']:['Bottom','Top']);
+    const ref=pipe?(next.kind==='Beam'?'beam':'pipe'):'W'+(next.wall+1);
+    $('headStart').textContent=dir[0]+' · '+ref+' end\n'+liveMeasure(Math.max(0,a));
+    $('headEnd').textContent=dir[1]+' · '+ref+' end\n'+liveMeasure(Math.max(0,b));
+    if(pipe&&h.branch||wall&&next.gap){line(start,p);line(p,end);}
+    // Label the measured end when there is enough space, including on tilted runs.
+    for(const [endPt,mm] of [[start,a],[end,b]]){
+      const label=liveMeasure(Math.max(0,mm)),width=label.length*7+12;
+      if(mm*scale<width+36)continue;
+      const mid={x:(endPt.x+p.x)/2,y:(endPt.y+p.y)/2};
+      if(pathsCrowdHeadLabel(mid,width,scale))continue;
+      const attrs={'data-head-end':endPt===end?1:0,cursor:'pointer'};
+      layer.append(svg('rect',{...attrs,x:mid.x-width/2/scale,y:mid.y-11/scale,width:width/scale,height:22/scale,rx:7/scale,fill:'#873424'}));
+      layer.append(svg('text',{...attrs,x:mid.x,y:mid.y+4/scale,'font-size':12/scale,'font-weight':600,'text-anchor':'middle',fill:'#fff'},label));
+    }
+  }
+  const profile={center:p,points:[p],radius:0};
+  if(wall&&!next.gap){profile.openingWall=walls[next.wall];profile.winding=next.side;}
+  const caption=document.createElement('span');
+  caption.textContent=pipe||wall?'Wall to centre':'Wall to centre · tap a gap to edit';
+  $('headWalls').append(caption);
+  for(const g of faceGuides(walls,profile)){
+    const edit=!pipe&&!wall&&!!g.end;
+    const btn=document.createElement(edit?'button':'span');
+    btn.textContent=g.side+'\n'+(g.end?liveMeasure(g.mm):'—');
+    if(edit){btn.type='button';btn.onclick=()=>setHeadWallGap(g);}
+    $('headWalls').append(btn);
+    if(g.end)line(p,g.end);
+  }
+  drawHeadSymbol(layer,mark,h,scale,null,null,true);
+}
+
+// Compact measurement row, backed by the same inputs and validation as the
+// placement form. Keep the focused input in the DOM on every preview update.
+function showTapSizes(){
+  const row=$('tapSizes');
+  row.hidden=!placement||!!printView||!!pickAnchor||!!headEdit||!!outletEdit;
+  if(row.hidden){row.replaceChildren();delete row.dataset.signature;return;}
+  const full=$('mode')?.value==='full';
+  const pairs=[['pSpan',placement.gap?'Opening':'Length'],['pWidth',pipeKinds.has(placement.kind)||placement.round?'Diameter':'Width'],
+    ['p_drop','Drop']].filter(([id])=>$(id));
+  const signature=placement.kind+unitName()+pairs.map(p=>p.join()).join();
+  if(row.dataset.signature!==signature){
+    row.dataset.signature=signature;row.replaceChildren();
+    for(const [id,title] of pairs){
+      const label=document.createElement('label'),input=document.createElement('input');
+      label.textContent=title+' ('+unitName()+')';input.id='tap_'+id;
+      input.autocomplete='off';input.setAttribute('aria-label',label.textContent);
+      input.inputMode=['mm','cm','m','in'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
+      input.onfocus=()=>input.select();
+      input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}};
+      input.oninput=()=>{
+        const field=$(id),value=input.value;
+        if(id==='pSpan'&&$('mode')?.value==='full'){
+          $('mode').value='custom';
+          $('mode').dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        field.value=value;
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      label.append(input);row.append(label);
+    }
+    if($('mode')){
+      const fit=choiceButton('Auto-fit',()=>{
+        $('mode').value='full';$('orient').value='wall';
+        $('mode').dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      fit.id='tapAuto';row.append(fit);
+    }
+  }
+  for(const [id] of pairs){
+    const input=$('tap_'+id);
+    if(input!==document.activeElement){
+      input.value=id==='pSpan'&&full?(lastValid?measureValue(lastValid.span):''):$(id).value;
+    }
+    input.placeholder=id==='p_drop'&&lastValid?measureValue(measuredBeamDrop(lastValid,roomDetails(actions).slab,features())):'';
+  }
+  if($('tapAuto')){
+    $('tapAuto').setAttribute('aria-pressed',String(full));
+    $('tapAuto').textContent=full?'✓ Auto':'Auto-fit';
+    $('tapAuto').title=full?'Length follows the walls. Type a length to lock it.':'Fit both ends to the walls';
+  }
+}
+function measureValue(mm){
+  if(!Number.isFinite(mm))return '';
+  return measureUnit==='mm'?String(Number(mm.toFixed(2))):formatLength(mm,measureUnit,4);
+}
+function openTappedFeature(f){
+  featureForm(f.kind,f);
+  if(!sheet.open||!canTrim(f))return;
+  const cut=choiceButton('Cut / split',()=>{
+    sheet.close();inspected=f;draw();$('cutRun').click();
+  });
+  cut.id='editCut';
+  const fields=$('fields'),refresh=fields.oninput;
+  fields.prepend(cut);
+  fields.oninput=e=>{
+    cut.disabled=true;cut.textContent='Save changes before cutting';
+    refresh?.call(fields,e);
+  };
+}
+function canTrim(f){
+  return !!f&&runKinds.has(f.kind)&&f.route?.endWidth==null&&!f.pointOnly&&(!f.outline||f.freeRun||f.route)&&!!straightFrame(wallsFor(steps()),f);
+}
+function drawRunHandles(walls,f,scale){
+  const frame=straightFrame(walls,f);
+  if(!frame||frame.L*scale<38)return;
+  for(const [end,x] of [['start',0],['end',frame.L]]){
+    const p=frame.at(x,frame.W/2);
+    const g=svg('g',{'data-run-end':end,cursor:'grab','aria-label':'Resize '+end});
+    g.append(svg('circle',{cx:p.x,cy:p.y,r:17/scale,fill:'transparent'}));
+    g.append(svg('circle',{cx:p.x,cy:p.y,r:6/scale,fill:'#fff',stroke:'#087561','stroke-width':2.5/scale}));
+  }
+}
+function resizeRunEnd(e){
+  const r=resizeDrag,f=r.feature,walls=wallsFor(steps()),frame=straightFrame(walls,f);
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(r.inverse);
+  const delta=frame.project(p).x-frame.project(r.pt).x;
+  if(!r.started&&Math.abs(delta)/Math.hypot(r.inverse.a,r.inverse.b)<4)return;
+  r.started=true;
+  const start=r.end==='start'?Math.round(delta):0;
+  const end=r.end==='end'?frame.L+Math.round(delta):frame.L;
+  try{
+    const next=runPiece(walls,f,start,end);
+    for(const k of ['outlets','sprinklers'])if(next[k]?.length!==f[k]?.length)
+      throw Error('Move the fitting before shortening this end.');
+    if(obstacleClearances(walls,features(),next,placement.original).fit?.outside)
+      throw Error('End is outside the room. Drag back inside.');
+    $('mode').value='custom';
+    put($('pSpan'),next.span);put($('pos'),next.run);put($('clear'),next.gap);
+    placement.dirty=true;placement.trimmed=next;placement.sketchedSize=true;
+    delete placement.aligned;
+    r.invalid=false;refreshPlacement();
+  }catch(err){r.invalid=true;$('guideLevel').textContent=err.message;}
+}
+
+$('trimCancel').onclick=()=>$('trimSheet').close();
+$('trimForm').onsubmit=e=>e.preventDefault();
+$('cutRun').onclick=()=>{
+  const f=activeObject(),original=placement?placement.original:f;
+  if(!canTrim(f))return;
+  try{requireBeamDrop(f,roomDetails(actions).slab,features());}
+  catch(err){$('guideLevel').textContent=err.message;$('heightTool').click();return;}
+  const walls=wallsFor(steps()),frame=straightFrame(walls,f),target=$('trimTarget'),dialog=$('trimSheet');
+  const deps=original?heightDependants(original):[];
+  const choices=[null];
+  target.replaceChildren(new Option('Point or distance','0'));
+  for(const other of features()){
+    if(other===original||other===f||!visibleLayer(other.kind))continue;
+    const cut=crossingCut(walls,f,other);
+    if(!cut)continue;
+    target.add(new Option(featureName(other)+' · '+measure(cut.lengths[0])+' from '+frame.start.toLowerCase(),String(choices.length)));
+    choices.push(cut);
+  }
+  $('trimSummary').textContent=featureName(f)+' · '+measure(frame.L)+' · '+frame.start+' to '+frame.end.toLowerCase();
+  $('trimFrom').textContent='From '+frame.start.toLowerCase()+' end ('+unitName()+')';
+  const field=$('trimValue');setKeypad(field);put(field,frame.L/2);
+  let estimated=true;
+  function update(){
+    const list=$('trimChoices'),cross=choices[Number(target.value)];
+    $('trimManual').hidden=!!cross;
+    $('trimError').textContent='';list.replaceChildren();
+    $('trimNote').textContent=cross?'Remove the crossing width. The other object stays in place.':
+      (estimated?'Suggested cut · Type a measured distance for an exact cut.':'Distance along the centre line.');
+    try{
+      const cut=cross||splitRun(walls,f,val('trimValue'));
+      const refs=deps.map(dep=>{
+        const label=document.createElement('label');
+        label.textContent=featureName(dep)+' height follows';
+        const select=document.createElement('select');
+        select.add(new Option('Choose piece for split',''));
+        cut.names.forEach((name,i)=>select.add(new Option(name,String(i))));
+        label.append(select);list.append(label);return select;
+      });
+      const commit=which=>{
+        try{
+          commitCut(actions.slice(),cut,original,which,deps,refs,!cross&&estimated,dialog);
+        }catch(err){$('trimError').textContent=err.message;}
+      };
+      const labels=cut.names.map((name,i)=>name+' · '+measure(cut.lengths[i]));
+      list.append(choiceButton('Split · Keep both',()=>commit(null)));
+      labels.forEach((text,i)=>list.append(choiceButton('Keep '+text,()=>commit(i))));
+    }catch(err){$('trimError').textContent=err.message;}
+  }
+  target.onchange=update;
+  field.oninput=()=>{estimated=false;update();};
+  $('trimPoint').onclick=()=>{
+    dialog.close();
+    choosePoint('Tap the cut position on the highlighted run',pt=>{
+      if(pt){
+        const {x,y}=frame.project(pt);
+        if(x<=0||x>=frame.L||y< -20/board.getScreenCTM().a||y>frame.W+20/board.getScreenCTM().a){
+          $('guideLevel').textContent='Tap between the two ends.';return false;
+        }
+        put(field,Math.round(x));estimated=true;
+      }
+      update();dialog.showModal();
+    });
+  };
+  update();dialog.showModal();
+};

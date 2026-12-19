@@ -1,3 +1,5 @@
+@font-face {font-family:Studio Display;src:url("brand/Original-Light.woff2") format("woff2");font-weight:300;font-display:swap}
+@font-face {font-family:Studio Sans;src:url("brand/DM-Sans-Regular.woff2") format("woff2");font-weight:400;font-display:swap}
 :root {
   --ink: #182c29;
   --muted: #55675f;
@@ -87,11 +89,21 @@ h2 { font-size: 18px; font-weight: 620; letter-spacing: -.035em; }
 #board [data-object] { cursor: grab; }
 #board text { user-select: none; }
 #board text:not([data-object]) { pointer-events: none; }
+#board .wall-measure {cursor:pointer}
+#board .wall-measure:focus-visible {outline:none}
+#board .wall-measure:is(:focus-visible,:active) rect {
+  fill:#239c8920; stroke:var(--pine); vector-effect:non-scaling-stroke;
+}
+@media (hover:hover) {
+  #board .wall-measure:hover rect {fill:#209d8a22}
+  #board .wall-measure:hover text {text-decoration:underline}
+}
+#board.space-pan .wall-measure {cursor:grab}
 #startHint { position: absolute; top: 46%; left: 50%; transform: translate(-50%,-50%); width: min(330px,86%); text-align: center; pointer-events: none; }
 .plan-icon { display: block; width: 82px; margin: 0 auto 8px; }
 #startHint h3 { font-size: 25px; letter-spacing: -.05em; font-weight: 620; }
 #startHint p { margin: 4px auto 14px; color: var(--muted); max-width: 260px; font-size: 14px; }
-#box { pointer-events: auto; }
+#box,#firstWall { pointer-events: auto; }
 .scale, .zoom { position: absolute; bottom: 12px; }
 .scale { left: 15px; font: 12px ui-monospace, monospace; color: #43594d; pointer-events: none; background: #fbfcf6df; }
 .scale span { color: #a49778; }
@@ -155,7 +167,7 @@ input[type=checkbox] { display: inline-block; vertical-align: middle; }
   .focus-mode .workspace { position: fixed; inset: 0; z-index: 5; background: var(--ground); padding: 12px; overflow: auto; }
   .focus-mode #board { height: max(64dvh, calc(100dvh - 155px)); }
 }
-@media (max-width: 760px) {
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
   .topbar { gap: 9px; min-height: 49px; }
   .brand { font-size: 17px; gap: 5px; }
   .brand svg { width: 23px; }
@@ -202,11 +214,1121 @@ input[type=checkbox] { display: inline-block; vertical-align: middle; }
   .item { break-inside: avoid; }
   #printReview { display: block; margin: 12px 0; font-size: 11px; white-space: pre-line; }
 }
-#liveGaps {padding:9px 14px;border-top:1px solid var(--line);background:#eef5ed;color:#214c41}
-#guideValues {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13px;font-variant-numeric:tabular-nums}
-#guideLevel:not(:empty) {margin-top:7px;font-size:13px}
-@media print { #liveGaps {display:none} }
 label.inline-check {display:flex;align-items:center;gap:8px}
 .inline-check input {width:18px;height:18px;min-height:0}
 .outline-row:has([data-axis=rise]):has(label:not([hidden]) [data-axis=rise]) {grid-template-columns:repeat(3,minmax(0,1fr)) auto}
 @media(max-width:480px) { .outline-row:has(label:not([hidden]) [data-axis=rise]) {grid-template-columns:repeat(2,minmax(0,1fr))} }
+
+#cutChoices {display:grid;gap:8px;margin:14px 0}
+@media print {#liveGaps,#modeHint {display:none!important}}
+#placeReadings:not(:empty) {display:block;margin:5px 0 10px;color:#215648;font-size:13px;font-variant-numeric:tabular-nums}
+
+.drawing-surface {position:relative}
+#placementDetails > summary {display:none}
+#guideValues button {color:var(--pine);pointer-events:auto;font-size:inherit;min-height:36px;padding:4px 9px;background:var(--paper)}
+#gapError {color:#993b25}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  main {padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .topbar {padding-top:env(safe-area-inset-top)}
+  .canvas {display:flex;flex-direction:column}
+  #liveGaps {position:static;order:2;max-width:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 10px;background:var(--mint)}
+  #guideValues {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:4px}
+  #guideValues button,#guideValues span {min-width:0;line-height:1.25}
+  #guideValues button {min-height:44px;padding:3px;font-size:13px}
+  #guideValues:has(> :only-child),#guideValues:not(:has(> *)) {display:block}
+  #splitColumn,.zoom button,#newRoom {min-width:44px;min-height:44px}
+  #placementDetails > summary {display:list-item;min-height:44px;padding:10px 0}
+  #place {padding:10px 12px}
+  #placeReadings {display:none!important}
+  #place .bar {margin-top:2px}
+  #place .bar button {min-height:44px;flex:1}
+  #print,#dxf {display:none}
+  dialog {max-height:88dvh;border-radius:16px 16px 0 0;width:min(100%,540px);margin:auto auto 0;padding-bottom:max(17px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+  #gapSheet input {font-size:20px}
+  .focus-mode .workspace {padding-bottom:env(safe-area-inset-bottom)}
+}
+@media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px) {#placementDetails:not([open]) > summary {display:list-item}}
+
+#walkShape,#cornerShape {margin:12px 0;padding:0;border:0;min-width:0}
+.shape-side {display:grid;grid-template-columns:1fr 1fr;column-gap:10px;border-top:1px solid var(--line);padding:9px 0;align-items:center}
+.shape-side strong {grid-column:1;grid-row:1}
+.shape-side button {grid-column:2;grid-row:1;justify-self:end;font-size:13px}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  #sheet:has(#shapeMethod) {overflow:hidden}
+  #form:has(#shapeMethod) {display:flex;flex-direction:column;max-height:calc(88dvh - 35px - env(safe-area-inset-bottom))}
+  #form:has(#shapeMethod) #fields {min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 4px;scroll-padding:8px}
+  #form:has(#shapeMethod) > .bar {position:static;flex:none;margin-top:5px;padding-bottom:0}
+}
+
+.view-tools,.scope-pick,#objectActions{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.view-tools{padding:.4rem .8rem;border-bottom:1px solid #d6ded6;background:#f7f9f5}
+.view-tools label,.scope-pick{font-size:.85rem;display:inline-flex;align-items:center;gap:.4rem;margin:0;width:auto}
+.view-tools select,.scope-pick select{width:auto;min-height:34px;padding:.25rem .5rem}
+.view-tools input,#unknownTurn input{width:auto}
+.view-tools button,#objectActions button{min-height:36px;padding:.35rem .55rem}
+#objectActions{grid-column:1/-1}
+.scope-pick{margin-top:.25rem}
+@media print{.view-tools,.scope-pick,#objectActions{display:none!important}}
+
+#objectActions button,#splitColumn{pointer-events:auto}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px){#objectActions button,.view-tools button,.view-tools select,.scope-pick select{min-height:44px}}
+
+.layer-menu{position:relative}
+.layer-menu summary{min-height:44px;display:flex;align-items:center;cursor:pointer;padding:0 .65rem}
+.layer-menu fieldset{position:absolute;top:100%;left:0;z-index:5;min-width:195px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:8px;padding:.4rem .75rem;box-shadow:0 5px 16px #192f2a20}
+.layer-menu fieldset label{display:flex;min-height:44px}
+
+#zoomValue{align-self:center;font-size:.8rem;padding:0 .35rem;font-variant-numeric:tabular-nums}
+#board:focus-visible{outline:2px solid #16756d;outline-offset:-3px}
+#planGestures,.unit-hint{font-size:.8rem;color:#50655d}
+#planGestures{margin:.25rem .8rem}
+@media(pointer:coarse){#planGestures{display:none}}
+@media print{#measureUnit,#planGestures{display:none}}
+
+.desktop-drawing{display:none}
+@media(any-pointer:fine){
+  .desktop-drawing{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}
+  #drawModes{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:#edf1ed}
+  #drawModes button{min-height:32px;background:transparent;border:1px solid transparent;padding:4px 12px}
+  #drawModes button[aria-pressed=true]{background:#fff;color:#155747;border-color:#bfd1c7}
+  #modeHint{font-size:13px;color:#50655d}
+  #board[data-mode=wall]{cursor:crosshair}
+  #board[data-mode=select] [data-wall]{cursor:pointer}
+  #board[data-mode=select] text[data-wall]{pointer-events:all}
+  #board[data-mode=select] path[data-wall]:hover{stroke:#298067}
+  #board[data-mode=select] path[data-wall][stroke=transparent]:hover{stroke:#23806030}
+  #board[data-mode=pan],#board.space-pan{cursor:grab}
+  #board.panning{cursor:grabbing}
+  .empty-plan #startHint{top:16px;left:16px;transform:none;text-align:left;width:min(270px,55%)}
+  .empty-plan #startHint .plan-icon{display:none}
+  .empty-plan #startHint p{margin-left:0}
+}
+@media print{.desktop-drawing,#redo{display:none!important}}
+
+.clearance-preview{margin:0;padding:8px;background:#f1f6f2;border-radius:8px}
+.clearance-preview svg{display:block;width:100%;height:190px}
+.clearance-preview figcaption{font-size:12px;color:#405c50}
+.route-next,.beam-gap{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:8px 0}
+.beam-gap label{flex:1;min-width:100px}
+.route-next strong{align-self:center;font-size:.85rem}
+.beam-gap output{color:#953e22}
+#beamAxisLabel:not([hidden]){display:inline-flex;gap:8px;align-items:center;pointer-events:auto}
+
+.clearance-preview {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.clearance-preview:has(#bendDetail:not([hidden])) {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.clearance-preview #bendDetail:not([hidden]) {border:1px solid #adc2b8;background:#fff}
+.clearance-preview #bendDetail[hidden] {display:none}
+.clearance-preview output,.clearance-preview figcaption {grid-column:1/-1;line-height:1.45}
+.clearance-preview output {font-size:.85rem;color:#175c50}
+
+#sheet:has(#clearanceMap) {width:min(760px,calc(100% - 24px));overflow:hidden}
+#form:has(#clearanceMap) {display:flex;flex-direction:column;max-height:calc(88dvh - 48px)}
+#form:has(#clearanceMap) #fields {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 8px 2px}
+#form:has(#clearanceMap) > .bar {position:static;flex:none;flex-wrap:wrap;margin-top:4px;padding:7px 0 0}
+#form .route-next {margin:0 auto 0 0;gap:4px;align-items:center}
+#form .route-next button {font-size:.85rem;padding-inline:.6rem}
+@media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px){
+  #form:has(#routeShape) #fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:4px 14px}
+  #form:has(#routeShape) :is(.clearance-preview,#routeAnchor,#formGuides,.unit-hint) {grid-column:1/-1}
+  #form:has(#routeShape) #fields>label {margin:3px 0}
+}
+@media(max-width:500px){#form .route-next {width:100%;justify-content:space-between}}
+
+/* Survey workspace */
+.room-picker {position:relative;display:flex;align-items:center;gap:10px;line-height:1.12}
+.room-picker::after {content:'';flex:none;width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.room-picker:focus-within {outline:3px solid #558b81;outline-offset:3px;border-radius:4px}
+.room-picker #rooms {position:absolute;inset:0;opacity:0;width:100%;height:100%;max-width:none;margin:0}
+#roomNameDisplay {overflow-wrap:anywhere}
+@media screen {
+  :root {--ground:#f1f4f3;--paper:#fff;--ink:#192f31;--muted:#506664;--line:#d8e1de;--pine:#11635a;--mint:#e7f2ee;--gold:#edbd76;--radius:13px}
+  .topbar {min-height:52px;background:#153b39;border-color:#32625b}
+  .brand {letter-spacing:-.04em}
+  #saved {padding-left:12px;border-left:1px solid #557571}
+  main {max-width:1680px;padding-inline:clamp(12px,2.5vw,42px)}
+  .heading {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;padding:20px 0}
+  .room-controls {display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  .room-title {gap:12px;margin:4px 0}
+  .room-picker {font-size:clamp(21px,2vw,32px);letter-spacing:-.04em;font-weight:630}
+  #newRoom {width:34px;min-height:34px;border-style:solid;border-radius:50%;background:white}
+  .survey-settings {display:flex;align-items:center;gap:12px}
+  .scope-pick {gap:5px;color:var(--muted);margin:0;font-size:12px}
+  .scope-pick select {min-height:30px;margin:0;padding:2px 5px;border-color:var(--line);font-weight:570}
+  .room-actions button {font-size:13px;min-height:36px}
+  .room-actions .primary,.bar .primary,#box {box-shadow:0 2px 4px #11392e18}
+  .workspace {grid-template-columns:200px minmax(0,1fr);gap:14px}
+  .tools,.plan,.registers>details {border-color:#d2dcd8;box-shadow:0 2px 6px #19332e09}
+  .tools {padding:0 10px 10px;overflow:hidden}
+  .tools h2 {margin:0 -10px;padding:13px 16px;background:#edf3f0;color:#274a44;border-bottom:1px solid var(--line)}
+  .tool-group h3 {font-size:10px;padding:12px 8px 7px}
+  .tool, #outlineTool,#separateFace {letter-spacing:-.012em;gap:9px;min-height:36px}
+  #separateFace {display:flex;align-items:center;text-align:left;font-size:14px;background:transparent;border:1px solid transparent;padding:5px 8px}
+  #separateFace::before {content:'╎';display:grid;place-items:center;width:25px;height:25px;border-radius:5px;background:#edf0e9;color:#49665a;font-weight:bold}
+  .tool.current {box-shadow:inset 3px 0 #22796a}
+  .plan-head {padding:10px 16px}
+  .plan-name {display:flex;align-items:baseline;gap:12px}
+  #counts {font-size:12px}
+  .plan-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 12px;background:#f7f9f8;padding:5px 12px;border-bottom:1px solid var(--line)}
+  .plan-toolbar:empty {display:none}
+  .desktop-drawing,.view-tools {background:transparent;border:0;padding:0}
+  .view-tools {gap:12px}
+  .layer-menu summary {min-height:34px;padding:0;gap:5px;font-size:13px}
+  .layer-menu summary::after {content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+  .layer-menu fieldset {z-index:4}
+  .view-tools label {font-size:13px}
+  .view-tools input {margin:0;accent-color:var(--pine)}
+  #routeTool {font-size:13px;min-height:32px}
+  .canvas {display:flex;flex-direction:column;background:#fafcfb}
+  .drawing-surface {background-color:#fafcfb;background-image:radial-gradient(circle,#a3bcb37a .8px,transparent 1px);background-size:18px 18px;background-position:center}
+  #board {height:clamp(335px,52dvh,730px)}
+  .zoom {border-radius:24px;align-items:center;padding:2px 4px;box-shadow:0 3px 10px #213c3714}
+  .zoom button {min-height:33px;min-width:34px;background:transparent}
+  .scale {background:white;border:1px solid var(--line);padding:4px 9px;border-radius:20px}
+  #liveGaps {position:static;order:2;padding:12px 16px;background:#f0f6f3;border-top:1px solid #c4d9d2;display:grid;grid-template-columns:minmax(145px,1fr) minmax(0,2fr);align-items:center;gap:6px 14px}
+  #guideObject {font-size:15px;color:#1a4c43}
+  #guideValues {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;font-variant-numeric:tabular-nums}
+  #guideValues:not(:has(.gap-cell)) {display:block;color:var(--muted);font-size:13px}
+  #guideValues .gap-cell {display:block;min-width:0;text-align:left;line-height:1.2;padding:6px 9px;background:#fff;border:1px solid #d7e4de;border-radius:7px;font-size:13px}
+  #guideValues button.gap-cell {border-color:#9ebfb4;cursor:pointer}
+  #guideValues button.gap-cell:hover {border-color:var(--pine);background:#f8fffb}
+  .gap-cell small {display:block;font-size:11px;font-weight:560;color:var(--muted)}
+  .gap-cell strong {font-size:15px;font-weight:650;overflow-wrap:anywhere}
+  .gap-cell em {font-size:11px;font-style:normal;color:#516860}
+  #guideLevel {margin:0;font-size:12px;color:#36594c;grid-column:1/-1}
+  #guideLevel:empty {display:none}
+  #objectActions {gap:5px}
+  #objectActions button,#splitColumn {font-size:12px;min-height:32px}
+  #splitColumn {justify-self:start}
+  #beamAxisLabel {grid-column:1/-1}
+  #placeReadings:not(:empty),#planGestures {display:none}
+  #modeHint {display:none;margin:0;padding:6px 14px;color:var(--muted);font-size:12px}
+  #board:focus:not(:focus-visible) {outline:none}
+  #status {background:#fafcfb;font-size:12px;padding:7px 14px}
+  #place {background:white;border-top:1px solid var(--line)}
+  #startHint {background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px #233d3112;padding:18px}
+  .registers>details>summary {color:#324e48;font-size:14px}
+  .item:hover {background:#f0f6f2}
+  dialog {border-color:#cad8d2;box-shadow:0 12px 70px #153c3840}
+  #error:not(:empty),#placeError:not(:empty) {border-left:3px solid #b45239;background:#fff1eb;padding:7px 10px}
+}
+@media screen and (any-pointer:fine) {#modeHint:not(:empty) {display:block}}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  main {padding-inline:8px}
+  .topbar {min-height:44px;padding-inline:12px}
+  .device-status {gap:1px}
+  #saved {border:0;padding:0}
+  .heading {grid-template-columns:1fr;gap:8px;padding:12px 4px}
+  .room-title {margin:2px 0;justify-content:space-between}
+  .room-picker {font-size:21px}
+  .room-controls {align-items:flex-start;gap:4px}
+  .survey-settings {flex-wrap:wrap;gap:5px 12px}
+  .scope-pick select {min-height:44px;font-size:14px}
+  .room-actions {gap:5px}
+  .room-actions button {padding:4px 9px;min-height:44px}
+  .workspace {gap:7px}
+  .tools {padding:3px;gap:3px}
+  #objectTools .tool,.tools #boundaryTools button {flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:3px 7px;font-size:11px;min-width:49px;min-height:48px}
+  #more {padding-inline:8px;background:#edf3f0}
+  .plan-head {padding:6px 9px}
+  .plan-name {display:block}
+  .plan-toolbar {padding:2px 8px}
+  .view-tools {gap:10px}
+  .view-tools label,.layer-menu summary,#routeTool {min-height:44px}
+  .view-tools button {font-size:12px}
+  #board {height:clamp(300px,46dvh,480px)}
+  .zoom button {min-width:44px;min-height:44px}
+  #liveGaps {grid-template-columns:minmax(0,1fr);gap:5px;padding:9px}
+  #guideValues .gap-cell {min-height:44px;padding:5px}
+  .gap-cell small,.gap-cell em {font-size:10px}
+  .gap-cell strong {display:block;font-size:14px}
+  #objectActions button,#splitColumn {min-height:44px}
+  #startHint {width:min(280px,84%)}
+}
+#drawModes svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px;margin-right:5px}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  .room-actions {display:grid;grid-auto-flow:column;grid-auto-columns:max-content;width:100%;justify-content:start}
+  .room-actions button {font-size:12px;padding-inline:7px}
+  #newRoom {min-width:44px;min-height:44px;flex:none}
+  .room-controls {width:100%}
+}
+@media screen and (max-width:355px) {
+  .room-actions {grid-auto-columns:minmax(0,auto)}
+  .room-actions button {padding-inline:5px}
+}
+@media screen and (any-pointer:fine) {
+  .empty-plan #startHint .plan-icon {display:block;width:64px;margin:0 0 10px}
+}
+
+/* Field Studio drawing finishes. All drafting colours below are screen-only. */
+@media screen {
+  :root {--ground:#edf0f1;--paper:#fff;--ink:#1b2b33;--muted:#54656f;--line:#d4dbde;--pine:#18594e;--mint:#e6f1ed;--radius:6px}
+  .topbar {min-height:46px;background:#172c32;color:#f5f8f7;border:0}
+  .brand svg {color:#edba73}
+  #offlineStatus,#saved {color:#cbded9}
+  #saved.save-error {color:#ffd2af}
+  .product {color:#dbe6e5}
+  .heading {padding-block:14px;gap:12px}
+  .room-picker {font-family:inherit;font-size:clamp(21px,2vw,30px);font-weight:650;line-height:1.14;letter-spacing:-.04em}
+  .section-label,.tool-group h3 {color:#566973;letter-spacing:.1em}
+  .room-controls {flex-direction:row;width:auto;align-items:center;gap:8px}
+  .survey-menu {position:relative}
+  .survey-menu summary {display:flex;align-items:center;justify-content:center;gap:9px;min-height:36px;padding:5px 10px;cursor:pointer;font-size:13px;font-weight:600;border-radius:5px}
+  .survey-menu summary::-webkit-details-marker {display:none}
+  .survey-menu summary::after {content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+  .survey-menu[open] summary {background:var(--mint)}
+  .survey-menu-panel {position:absolute;right:0;top:calc(100% + 4px);width:225px;z-index:6;display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:white;box-shadow:0 6px 24px #172c3226}
+  .survey-menu-panel .scope-pick {display:grid;gap:4px}
+  .survey-menu-panel button {text-align:left}
+  #handoff {min-height:36px;padding:6px 12px;font-size:13px}
+  #newRoom {width:30px;min-height:30px;border-radius:5px}
+  .workspace {gap:0;border:1px solid var(--line);border-radius:7px;background:var(--paper)}
+  .tools,.plan {border:0;border-radius:0;box-shadow:none}
+  .tools {padding:0 10px 12px}
+  .tools h2 {font-size:14px;padding:15px 17px;background:white}
+  .tools .tool-group h3 {padding:14px 8px 4px}
+  .tools .tool-group+.tool-group {margin-top:7px}
+  #objectTools .tool.current {background:var(--mint);color:var(--pine);box-shadow:inset 3px 0 var(--pine)}
+  #routeTool {width:100%;text-align:left;background:transparent;border:0;font-size:13px}
+  #more {background:#f3f6f6;border-color:var(--line)}
+  .plan-head {padding:6px 10px;gap:8px;flex-wrap:wrap;min-height:47px}
+  .plan-actions,.plan-view-controls {display:flex;align-items:center;gap:5px}
+  .plan-actions button {border-color:transparent;background:transparent;border-radius:4px}
+  .plan-actions svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+  #undo,#redo {display:grid;place-items:center;width:34px;padding:0}
+  .plan-view-controls {margin-left:auto;gap:12px}
+  .layer-panel {position:absolute;top:100%;right:0;z-index:4;min-width:205px;padding:8px 12px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #172c3221}
+  .layer-menu .layer-panel fieldset {position:static;min-width:0;margin:0;padding:0;border:0;box-shadow:none}
+  .size-toggle {border-top:1px solid var(--line)}
+  .layer-panel label {display:flex;align-items:center;gap:8px;min-height:36px}
+  .layer-panel legend {color:var(--muted);font-size:12px}
+  #drawModes {background:#f0f3f3;border-radius:5px}
+  #drawModes button[aria-pressed=true] {background:#fff;border-color:#aabbb9;color:#1c493e;box-shadow:0 1px 2px #182c2920}
+  .plan-foot {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;padding:5px 12px;background:#f6f8f8}
+  .plan-foot #modeHint {padding:0}
+  .commit-tools {display:flex;gap:6px;grid-column:1/-1;justify-self:end}
+  .commit-tools:not(:has(button:not([hidden]))) {display:none}
+  .commit-tools button {min-height:36px;font-size:13px}
+  #canvasFinish {display:grid;place-items:center;width:36px;padding:0}
+  #canvasFinish svg {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5}
+  #canvasFinish[aria-pressed=true] {background:#e7eee7;color:#2e5344;border-color:#c2d1c5}
+  .drawing-surface {--rule:#52665e}
+  .drawing-surface[data-finish=blueprint] {
+    --sheet:#162e39;--rule:#d1e4e4;
+    background-color:var(--sheet);
+    background-image:linear-gradient(#87bfc315 1px,transparent 1px), linear-gradient(90deg,#87bfc315 1px,transparent 1px),radial-gradient(#a7d6d42d .8px,transparent 1px);
+    background-size:80px 80px,80px 80px,16px 16px;background-position:center;
+  }
+  [data-finish=blueprint] #board [data-plan-layer] {--pen:#e7eeee;stroke:var(--pen)}
+  [data-finish=blueprint] #board [data-plan-layer=Beams] {--pen:#ecc49b}
+  [data-finish=blueprint] #board [data-plan-layer=AC] {--pen:#7ae3d8}
+  [data-finish=blueprint] #board [data-plan-layer=Pipes] {--pen:#91bfff}
+  [data-finish=blueprint] #board [data-plan-layer=Other] {--pen:#d8c5f1}
+  [data-finish=blueprint] #board [data-plan-layer]:not([fill=none]) {fill:var(--pen);fill-opacity:.17}
+  [data-finish=blueprint] #board .selected-wall {stroke:#ffc885}
+  [data-finish=blueprint] #board text {fill:#f1f6f5;stroke:var(--sheet);stroke-linejoin:round}
+  [data-finish=blueprint] #board .jamb,[data-finish=blueprint] #board .dimension-dot {fill:#90e5cc}
+  [data-finish=blueprint] #board .wall-end {fill:#efbe79}
+  [data-finish=blueprint] #board .selection-shape {stroke:#8de8ca;fill:#8de8ca}
+  [data-finish=blueprint] #board .dimension-guide {stroke:#8de8ca}
+  [data-finish=blueprint] #board .dimension-value {fill:#adf4db}
+  [data-finish=blueprint] #board .wall-preview line,[data-finish=blueprint] #board .wall-preview circle {stroke:#ffd18f}
+  .scale {bottom:14px;left:16px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;color:var(--rule);background:none;border:0;border-radius:0;padding:0;font-size:11px;line-height:1.15;letter-spacing:.03em}
+  #scaleRule {box-sizing:border-box;border:solid currentColor;border-width:0 1px 2px;height:5px;color:inherit}
+  #planUnit {font-weight:500}
+  .zoom {border-radius:8px}
+  [data-finish=blueprint] .zoom {background:#19313a;border-color:#50656b;color:#eff7f5}
+  [data-finish=blueprint] .zoom button+button {border-color:#435860}
+  [data-finish=blueprint] .zoom button:enabled:hover {color:#142f32}
+  [data-finish=blueprint] .zoom button:disabled {color:#98aeae}
+  #startHint {background:var(--paper);border-radius:6px;text-align:left}
+  #startHint h3,dialog h2 {font-family:inherit;font-size:22px;line-height:1.18;font-weight:650}
+  #startHint .plan-icon {margin-left:0}
+  #guideValues .gap-cell {border-radius:4px;background:#fff}
+  .gap-cell strong,#zoomValue {font-variant-numeric:tabular-nums}
+  #guideValues .gap-cell small {font-size:10px;letter-spacing:.07em;text-transform:uppercase}
+  #guideValues .gap-cell strong {font-size:17px}
+  #liveGaps {background:#edf3ec}
+  .registers>details>summary {display:flex;align-items:center;gap:8px;list-style:none}
+  .registers>details>summary::-webkit-details-marker {display:none}
+  .registers>details>summary::after {content:'+';margin-left:auto;font-size:18px;color:#456853}
+  .registers>details[open]>summary::after {content:'−'}
+  dialog {background:white;border-color:#c6d0d0;border-radius:10px}
+}
+@media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px) {
+  .workspace {grid-template-columns:186px minmax(0,1fr);align-items:stretch}
+  .tools {border-right:1px solid var(--line);border-radius:7px 0 0 7px}
+  .plan {border-radius:0 7px 7px 0}
+  #objectTools {grid-template-columns:1fr;gap:2px}
+  #objectTools .tool {min-height:33px;border-radius:4px;font-size:13px}
+  #board {height:clamp(390px,calc(100dvh - 265px),950px)}
+  #guideValues .gap-cell {padding:7px 12px}
+  #library {width:min(570px,calc(100% - 28px))}
+}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  main {padding-inline:0}
+  .topbar {min-height:38px;padding-inline:12px}
+  .heading {padding:8px 12px;gap:2px}
+  .section-label {display:none}
+  .room-title {gap:8px;margin:0}
+  .room-picker {font-size:19px;line-height:1.15}
+  .room-controls {width:100%;justify-content:space-between}
+  #newRoom,.survey-menu summary,#handoff {min-height:44px}
+  #newRoom {min-width:44px}
+  .survey-menu-panel {left:0;right:auto}
+  .survey-menu summary {padding-left:0}
+  .workspace {gap:0;border-inline:0;border-radius:0}
+  .tools {padding:3px 6px;border-bottom:1px solid var(--line);border-radius:0}
+  #routeTool {width:auto;min-height:44px;white-space:nowrap}
+  .tools .tool-group+.tool-group {margin:0}
+  #more {margin:0;min-height:44px}
+  .plan-head {padding:1px 6px;gap:0 5px}
+  .plan-view-controls {margin:0;gap:6px}
+  .plan-view-controls .scope-pick {font-size:0;gap:0}
+  .plan-actions {gap:0;margin-left:auto}
+  #canvasFinish,#undo,#redo,#focusPlan {width:44px;min-height:44px}
+  .plan-view-controls .view-tools {gap:8px}
+  #board {height:clamp(325px,50dvh,650px)}
+  .scale {left:10px;bottom:12px}
+  .layer-panel {right:auto;left:0}
+  #liveGaps {grid-template-columns:minmax(0,1fr) auto}
+  #liveGaps #guideObject {grid-column:1;grid-row:1}
+  #liveGaps .commit-tools {grid-column:2;grid-row:1;align-self:center}
+  #guideValues,#objectActions,#splitColumn {grid-column:1/-1}
+  #liveGaps:has(#beamAxisLabel:not([hidden])) #guideObject {grid-row:auto}
+  #liveGaps:has(#beamAxisLabel:not([hidden])) #beamAxisLabel {grid-row:1}
+  .commit-tools button {min-height:44px}
+  #guideValues .gap-cell strong {font-size:15px}
+  .registers {margin-inline:8px}
+}
+@media print {.scale,#canvasFinish,.room-picker::after,.survey-menu,.plan-view-controls,.plan-foot,.commit-tools {display:none}}
+
+/* The plan is a sheet of paper. Keep colour on the active instrument and
+   primary action so that measured objects retain their own drawing colours. */
+@media screen {
+  :root {--ink:#191918;--muted:#615f5b;--ground:#f6f5f2;--paper:#fff;--line:#dfdeda;--pine:#242422;--mint:#fff4c9;--sun:#ffd342;--radius:14px;font-family:-apple-system,BlinkMacSystemFont,"Studio Sans",Arial,sans-serif}
+  .topbar {padding-inline:clamp(16px,3vw,50px);min-height:55px;color:var(--ink);background:#fdfcff;border-bottom:1px solid var(--line)}
+  .brand svg {width:134px;height:auto;padding:0;background:none;border-radius:0}
+  .product {font-family:"Studio Sans",sans-serif;color:#484744;border-color:#cecdc8;font-weight:400}
+  #saved,#offlineStatus {color:#56574e;border-color:var(--line)}
+  #saved.save-error {color:#9a311e}
+  .heading {padding-block:18px}
+  .section-label {color:#686660;font-size:10px;letter-spacing:.15em}
+  .room-picker,dialog h2,#startHint h3 {font:300 clamp(26px,2.8vw,43px)/1.12 "Studio Display",Georgia,serif;letter-spacing:0}
+  #siteSummary,#counts {color:var(--muted)}
+  #newRoom {border:1px solid var(--line);border-radius:50%;color:var(--ink)}
+  .primary,#box {background:var(--sun);border-color:transparent;color:#171714;box-shadow:none}
+  button.primary:hover:enabled,#box:hover:enabled {background:#f7c829;color:#171714}
+  button.primary:disabled {background:#e9e6de;color:#726f66}
+  #handoff {border-radius:24px;padding-inline:17px}
+  #handoff span {color:inherit}
+  .survey-menu summary,.survey-menu-panel button {color:var(--ink)}
+  .survey-menu-panel,.layer-panel {border-radius:14px}
+  .workspace {border-radius:17px;border-color:#d9d7d1;box-shadow:0 6px 25px #322c200a}
+  .plan-head {background:#fff}
+  #drawModes {padding:3px;border-radius:10px;background:#f1f0ed}
+  #drawModes button {border-radius:8px}
+  #drawModes button[aria-pressed=true] {color:#171714;background:#fff;border-color:transparent;box-shadow:0 1px 4px #2222}
+  #canvasFinish[aria-pressed=true] {color:#191916;background:#fff0ad;border-color:#e0c362}
+  .drawing-surface[data-finish=paper] {--rule:#5e5b55;background-color:#f2f1ee;background-image:radial-gradient(#b8b5ab 0.7px,transparent 0.9px);background-size:16px 16px}
+  .room-paper {fill:#fffefa}
+  [data-finish=blueprint] .room-paper {fill:#203a46}
+  .zoom {border-radius:24px;box-shadow:0 2px 8px #26201b15}
+  [data-finish=paper] .zoom {background:#fffefa;border-color:#d9d6cd}
+  .tool-group h3,.tools h2,#more,.registers>details>summary {color:#474440}
+  .tools .tool b {background:transparent}
+  #objectTools .tool.current {background:#fff2bf;color:#312914;box-shadow:inset 3px 0 var(--sun)}
+  #more {border-color:#dad8d0;background:#f6f5f2}
+  #startHint,.empty-plan #startHint {border-radius:16px;background:#fffefa;border-color:#dad7cf;box-shadow:0 5px 20px #3327110c}
+  #startHint h3 {font-size:28px}
+  #box,#firstWall {border-radius:24px}
+  #liveGaps {background:#faf9f5;border-color:#ddd9d0}
+  #guideObject,#guideLevel {color:#35352f}
+  #guideValues button.gap-cell {color:#252520;border-color:#ccc8bb}
+  #guideValues .gap-cell {border-radius:9px}
+  .gap-cell em {color:#5e6057}
+  .commit-tools .primary {border-radius:20px}
+  .plan-foot,#status {background:#fff;color:#585851}
+  #status {border-color:#e5e3dd}
+  .registers>details {border-radius:12px;box-shadow:none}
+  dialog {border:1px solid #d8d6cf;border-radius:19px;box-shadow:0 16px 70px #14120f35}
+  dialog h2 {font-size:27px}
+  dialog::backdrop {background:#1b1a164d}
+  input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible {outline:3px solid #947200;outline-offset:2px}
+}
+@media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px) {
+  .workspace {grid-template-columns:200px minmax(0,1fr)}
+  .tools {border-radius:17px 0 0 17px;background:#fcfbf9}
+  .tools h2 {background:transparent}
+  .plan {border-radius:0 17px 17px 0}
+  #objectTools .tool {border-radius:8px;padding-left:10px;min-height:35px}
+}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  .topbar {min-height:48px;padding-inline:max(14px,env(safe-area-inset-left));gap:8px}
+  .brand svg {width:104px}
+  .product {font-size:12px}
+  .heading {padding:12px 14px 9px}
+  .room-picker {font-size:clamp(24px,6.4vw,32px);overflow:hidden}
+  #roomNameDisplay {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .room-controls {gap:6px}
+  .workspace,.plan {border-radius:0;box-shadow:none}
+  .plan-head {padding-inline:max(8px,env(safe-area-inset-left))}
+  .canvas {background:#f6f5f2}
+  #board {height:clamp(290px,51dvh,600px)}
+  .canvas>.tools {align-self:center;width:calc(100% - 16px);order:1;gap:4px;padding:4px 5px;margin:6px 8px;background:#fffefa;border:1px solid #dad8d2;border-radius:19px;box-shadow:0 2px 7px #3430270f}
+  .canvas>.tools #primaryTools {scrollbar-width:none;overscroll-behavior-inline:contain}
+  #objectTools .tool,.tools #boundaryTools button {min-height:48px;padding-inline:7px;border-radius:12px}
+  #objectTools .tool.current {box-shadow:none;background:#ffecaa}
+  .tools #more {min-width:58px;min-height:48px;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;flex-direction:column-reverse;justify-content:center;gap:0;font-size:10px}
+  #more span {font-size:19px;line-height:22px}
+  #liveGaps {border-top:1px solid #dddacf}
+  #guideValues button.gap-cell {padding:6px}
+  dialog {border-radius:23px 23px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom));max-height:89dvh}
+  dialog::before {content:"";display:block;width:34px;height:4px;background:#d5d4ce;border-radius:4px;margin:0 auto 14px}
+  #sheet input,#sheet select,#place input,#place select {font-size:16px}
+  .focus-mode .workspace {padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+}
+@media print {.room-paper {display:none}}
+#guideLevel.needs-check,.needs-check,#guideValues .outside strong,#reviewItems .needs-check {color:#993514}
+#guideLevel.needs-check,#handoffInfo.needs-check {background:#fff2e6;padding:8px 12px;border-radius:10px}
+#pendingEdit {max-width:min(94vw,440px)}
+#pendingEdit .bar {display:flex;flex-wrap:wrap;gap:8px}
+#pendingDiscard {color:#993514}
+.preview-choices {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.preview-choices [aria-pressed=true] {background:#243932;color:#fff}
+#preSheet input[type=file] {width:100%;min-width:0;height:auto}
+#preSheet .bar,.sheet-summary {display:flex;gap:8px;flex-wrap:wrap}
+#preSheet p {font-size:14px;line-height:1.5}
+.sheet-summary :is(h2,p,ol) {flex-basis:100%;margin:2px 0}
+#options {overflow-wrap:anywhere;min-width:0}
+@media print {.preview-choices,#pendingEdit,#preSheet{display:none!important}}
+
+/* Keep navigation out of the measured viewport. */
+@media screen {
+  .drawing-surface:has(#startHint[hidden]) {padding-bottom:55px}
+  .drawing-surface .zoom {bottom:5px;right:8px}
+  .drawing-surface .scale {bottom:12px}
+  #sideTools {grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px;pointer-events:auto}
+  #sideHint {font-size:13px;font-weight:600;flex:1}
+  #sideTools button {font-size:13px;padding:6px 12px;min-height:38px}
+  .inventory-line {display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+  .inventory-line small {display:block;color:#66665d;margin-top:3px}
+  .inventory-line input {width:20px;height:20px;min-height:20px;flex:none}
+  #frontPrint {display:none}
+  .front-row {margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:15px;min-width:0}
+  .front-actions,#peers>div,.direction-pick {display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-block:10px}
+  .direction-pick button {font-size:13px;min-height:40px}
+  #frontChart {margin-block:12px;background:#f5f5ef;padding:12px;border-radius:12px}
+  #sideTools[hidden],#frontView[hidden] {display:none}
+}
+.front-chart svg {display:block;width:100%;max-height:29vh;margin-block:10px}
+.front-chart svg :is(polyline,polygon) {stroke:#0b7569;fill:none;stroke-width:2}
+.front-chart svg polygon {fill:#bcddd7}
+.front-chart svg polygon:first-child {fill:white;stroke:#344438}
+.front-chart svg text {dominant-baseline:middle;text-anchor:middle;paint-order:stroke;stroke:white;stroke-width:.2em;fill:#173230}
+.front-chart ol {font-size:13px;line-height:1.55;padding-left:20px;overflow-wrap:anywhere}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px){
+  .drawing-surface:has(#startHint[hidden]) #board {height:clamp(260px,calc(51dvh - 55px),550px)}
+  #sideTools button {min-height:44px}
+  #liveGaps:has(#sideTools:not([hidden])) #guideValues {grid-row:2}
+  .front-row .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media print {.front-chart{break-inside:avoid}#sideTools{display:none!important}}
+#zoneList {display:grid;gap:8px}
+#zoneList button {text-align:left;min-height:44px}
+.direction-select {margin-block:5px;min-width:0}
+#fields .outline-row {grid-template-columns:repeat(2,minmax(0,1fr)) auto}
+#fields .outline-row:has(label:not([hidden]) [data-axis=rise]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:520px){
+  #fields .outline-row {grid-template-columns:repeat(2,minmax(0,1fr));padding-block:12px;border-bottom:1px solid var(--line)}
+  #fields .outline-row button {justify-self:start;align-self:end}
+  #form .route-next {flex-wrap:nowrap;overflow:auto;justify-content:flex-start;max-width:100%;padding-bottom:3px}
+  #form .route-next>* {flex:none}
+}
+.clearance-preview:has(#clearanceMap:empty) {display:none}
+#walkTape {padding:8px 0}
+#walkTape summary {cursor:pointer;font-weight:600;padding:8px 0}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  .canvas:has(#saveOnPlan:not([hidden]))>.tools {order:3}
+  #liveGaps:has(#sideTools:not([hidden])) #sideTools {grid-row:3}
+  #liveGaps:has(#sideTools:not([hidden])) #guideLevel {grid-row:4}
+}
+.ac-drop:not([hidden]) {display:block;grid-column:1/-1;font-size:.875rem;font-variant-numeric:tabular-nums;background:#eff6f3;color:#155c51;border-radius:9px;line-height:1.45;padding:10px 12px}
+.ac-drop.needs-check {background:#fff1de;color:#8c411d}
+
+/* Finish survey is opt-in. The count is the only change to the drawing header. */
+@media screen {
+  #handoff {white-space:nowrap}
+  #handoff #finishCount {display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 5px;margin-left:3px;border-radius:12px;background:#191914;color:white;font:600 12px/1 system-ui;vertical-align:middle}
+  #handoffSheet {width:min(540px,calc(100% - 24px));padding-top:0;scroll-padding-block:78px 20px;overscroll-behavior:contain}
+  #handoffSheet>.panelhead {position:sticky;top:0;background:white;z-index:2;padding-block:16px 12px}
+  #handoffSheet h2 {margin:0}
+  #handoffClose {padding-inline:13px;border-radius:24px;min-height:40px}
+  .guide-summary {background:#faf6e7;border-radius:15px;padding:14px 16px;overflow-wrap:anywhere}
+  .guide-summary.complete {background:#e4f2e8}
+  #finishStatus {font-size:18px;letter-spacing:-.4px}
+  #handoffInfo {font-size:13px;color:#56564e;margin:3px 0 0}
+  .finish-actions {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+  .finish-actions button {font-size:14px;flex:1 1 auto;min-height:44px}
+  #reviewItems section {margin-top:16px}
+  #reviewItems h3,.finish-files {font-size:15px;letter-spacing:-.25px;display:flex;align-items:center;gap:8px;padding:6px 0;color:var(--ink)}
+  #reviewItems h3 span {color:#68685e;font-size:13px;font-variant-numeric:tabular-nums}
+  #reviewItems ul {list-style:none;padding:0 12px;margin:0;border:1px solid var(--line);border-radius:14px}
+  #reviewItems button.guide-row {display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:54px;padding:11px 0;line-height:1.35;overflow-wrap:anywhere;font-size:15px;background:transparent}
+  .guide-row small {display:block;font-size:12px;letter-spacing:.1px;font-weight:500;color:#616158;margin-bottom:2px}
+  .guide-row>span:last-child {font-size:24px;color:#77776f;font-weight:400}
+  #reviewItems button:not(.guide-row) {color:#735900;font-size:14px;padding:4px 0 10px}
+  .guide-warning {padding:10px 12px;border-radius:10px;background:#fff3e2;color:#883d14}
+  #handoffSheet .handoff-tools button {font-size:14px}
+}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px){
+  #handoffSheet {width:100%}
+  #handoff {padding-inline:11px}
+  #handoffSheet>.panelhead {padding-block:12px}
+}
+@media screen and (max-width:370px){
+  #handoff,.survey-menu summary {font-size:12px;padding-inline:8px}
+  .finish-actions button {font-size:13px;padding-inline:8px}
+}
+#guideFilter label {display:flex;align-items:center;gap:12px;color:var(--muted)}
+#guideSubset {margin:0;min-width:0;font-size:16px;min-height:44px}
+#handoffSheet button,#handoffSheet summary {-webkit-tap-highlight-color:transparent}
+#handoffSheet button:active {background:#f4f0e6}
+
+#snapHint:not([hidden]) {
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;
+  width:max-content;max-width:92%;padding:7px 14px;border-radius:22px;
+  background:#242820;color:white;font-size:13px;font-weight:600;box-shadow:0 2px 7px #24282020;
+}
+[data-finish=blueprint] .snap-line {stroke:#ffc47a}
+#fields .ac-drop:empty {display:none}
+@media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px) {.layer-panel .phone-keyboard {display:none}}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  .canvas>.tools {padding-bottom:max(5px,env(safe-area-inset-bottom))}
+  .canvas:not(:has(#saveOnPlan:not([hidden])))>.tools {position:sticky;bottom:4px;z-index:3}
+  .canvas>.tools #primaryTools {scroll-snap-type:none}
+  .canvas:not(.empty-plan) #primaryTools .tool-group,
+  .canvas:not(.empty-plan) #primaryTools #objectTools,
+  .canvas:not(.empty-plan) #primaryTools #boundaryTools {display:contents}
+  #primaryTools button[data-kind=Wall] {order:-4}
+  #primaryTools #objectTools button {order:-2}
+  #primaryTools #objectTools button:is([data-kind=Beam],[data-kind=Column],[data-kind=Duct],[data-kind=ACPipe]) {order:-3}
+  #primaryTools :is(#objectTools,#boundaryTools) button {flex:none}
+  #objectActions {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;max-width:100%}
+  #objectActions button {flex:none;font-size:13px}
+  #liveGaps #guideObject {font-size:13px;overflow-wrap:anywhere}
+  #guideValues .gap-cell strong {font-size:clamp(13px,3.6vw,16px);font-variant-numeric:tabular-nums}
+  #sideTools {font-size:12px}
+  #sideTools button {padding:6px 9px}
+  #liveGaps:has(#saveOnPlan:not([hidden])) #guideLevel {grid-row:3}
+  #liveGaps:has(#saveOnPlan:not([hidden])) #sideTools:not([hidden]) {grid-row:4}
+  .canvas:has(#liveGaps:not([hidden])) .drawing-surface #board {height:clamp(245px,42dvh,530px)}
+  #liveGaps .commit-tools button {min-height:44px}
+}
+@media print {#snapHint {display:none!important}}
+
+/* One sheet for a connected duct or pipe. Keep the measured path in order. */
+#form:has(#routeSequence) #fields {display:block;scroll-padding-block:10px}
+#form:has(#routeSequence) .pair {align-items:end}
+#form:has(#routeSequence) .pair label {margin:4px 0}
+#form:has(#routeSequence) .pair label:only-child {grid-column:1/-1}
+#form:has(#routeSequence) .pair label:not([hidden]):has(+label[hidden]),
+#form:has(#routeSequence) .pair label[hidden]+label {grid-column:1/-1}
+#form:has(#routeSequence) #routeAnchor,#form:has(#routeSequence) #routeHeights {padding:9px 10px;border-radius:12px;background:#f4f4ef;font-size:14px}
+#chainBar {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+#chainBar button,.chain-row button {min-height:42px;font-size:14px;padding:6px 10px}
+#chainBar button[data-turn] {flex:1;background:#243932;color:white;white-space:nowrap}
+#chainBar button:not([data-turn]) {flex:1}
+.chain-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 10px;margin-top:10px;padding-top:10px;border-top:1px solid #deded7}
+#fields .chain-row label {margin:0;font-size:14px}
+.chain-row .same-radius {grid-column:2;grid-row:1}
+.chain-row label:first-of-type {grid-column:1;grid-row:1}
+.chain-row .same-radius~.change-level {grid-column:2;grid-row:2}
+.chain-row label:last-of-type {grid-column:1/-1}
+.chain-row .change-level[aria-expanded=true] {background:#fff2bd}
+#routeSequence .hint {font-size:13px;line-height:1.45}
+#routeOptions .route-next {display:flex;flex-wrap:wrap;gap:5px}
+#form:has(#routeSequence) .clearance-preview {margin:10px 0}
+#form:has(#routeSequence) #clearanceMap {height:170px}
+#form:has(#routeSequence) #formGuides {font-size:13px;line-height:1.45}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  body.closed-plan #primaryTools #routeTool {order:-1;font-size:12px;min-height:48px;line-height:1.25;white-space:normal;width:66px;flex-shrink:0;text-align:center;padding:4px}
+  #form:has(#routeSequence) .pair label {font-size:13px}
+  #form:has(#routeSequence) #fields {padding-right:2px}
+  #form:has(#routeSequence) #title {font-size:25px}
+  #form:has(#routeSequence) #chainBar button {padding-inline:6px;font-size:13px;min-height:44px}
+}
+
+/* Shortcuts stay alongside their reading and out of the typing path. */
+.reading-tools {display:flex;gap:6px;overflow:auto;grid-column:1/-1;max-width:100%;scrollbar-width:thin}
+.reading-tools:empty {display:none}
+.reading-tools button,#beamObject,#gapObject,#toObject,#touchHost {
+  min-height:42px;flex:none;white-space:nowrap;font-size:14px;
+  background:#edf5f0;border:1px solid #cbdcd2;color:#204d40;
+  padding:6px 12px;border-radius:12px;font-weight:550}
+#gapObject,#touchHost {margin:6px 0}
+#beamObject {width:100%}
+#toObject {margin-top:6px}
+#toObject+output {display:block;margin-top:6px}
+#toObject+output:empty {display:none}
+.reading-tools button:active,#gapObject:active {background:#d6e7dd}
+.tape-math {margin:4px 0 10px;min-width:0}
+.tape-math summary {font-size:14px;color:#225345;padding:6px 0;cursor:pointer}
+.tape-math[open] {padding:8px 10px;background:#f4f7f4;border-radius:12px}
+.tape-math .reading-tools {margin-top:6px}
+.beam-gap .tape-math {flex-basis:100%;max-width:100%;order:3}
+#alignFirst {margin-bottom:8px;min-height:42px}
+
+/* Keep height links and wall shortcuts usable on a phone. */
+#fields label.inline-check, #placeFields label.inline-check {
+  display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer
+}
+#fields label.inline-check input[type=checkbox],#placeFields label.inline-check input[type=checkbox] {
+  width:20px;height:20px;min-height:0;flex:none;margin:0;accent-color:#176956
+}
+.level-link {color:#175a4a;font-size:15px;font-weight:550}
+#wallAnchors {flex-wrap:wrap}
+#wallAnchors button {flex:1 1 auto}
+#fields .reading-tools,#placeFields .reading-tools {min-width:0}
+#fields [hidden],#placeFields [hidden] {display:none!important}
+.turn-mode {margin-top:8px}
+#edgeTapeGuide {font-size:14px;color:#185849;margin:-6px 0 6px}
+#edgeTapeGuide summary {padding:10px 0;cursor:pointer}
+#edgeTapeGuide svg {display:block;width:100%;max-width:356px;margin:0 auto 8px;background:white;border-radius:12px}
+#fields .wrap-measure {grid-column:1/-1;margin:4px 0;color:#185849;font-size:14px}
+.wrap-measure summary {padding:10px 0;cursor:pointer}
+.wrap-measure div {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+#fields .wrap-measure label {margin:0}
+.wrap-measure button {min-height:44px;font-size:14px}
+.turn-mode .hint {margin:0 0 10px;line-height:1.4}
+.auto-elbow {margin-top:10px;padding:7px 12px;border-radius:9px;background:#eaf4f0;color:#185849;font-weight:600;font-size:14px}
+.auto-elbow+.chain-row {margin-top:0;border:0;padding-top:5px}
+#form:has(#autoTurns:checked) #chainBar button[data-turn]:not([data-turn="0"]) {background:#eaf4f0;color:#185849}
+#fields .draw-bends {display:block;width:100%;min-height:44px;color:#185849;background:#eaf4f0;border-color:#cbdcd2;border-radius:12px;margin-bottom:8px}
+@media screen {
+  .drawing-route .workspace {grid-template-columns:minmax(0,1fr)}
+  .drawing-route :is(.tools,.plan-head,.plan-foot,#status,#options,.registers) {display:none!important}
+  .drawing-route #board {cursor:crosshair}
+  .drawing-route .heading {opacity:.65}
+  .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(230px,53dvh,680px)}
+  #inkDock {background:white;border-top:1px solid var(--line);padding:10px 16px max(12px,env(safe-area-inset-bottom));font-size:14px}
+  #inkDock button {font-size:14px;min-height:44px;padding:6px 12px}
+  .ink-head,#inkLegs,.ink-choices {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .ink-head strong {flex:1;min-width:88px}
+  #inkLegs:not(:empty) {margin-top:8px}
+  #inkLegs button {font-variant-numeric:tabular-nums;background:#eef6f1;color:#175748;border-color:#cbded4}
+  #inkEntry:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:6px;margin-top:10px}
+  #inkEntry label,#inkStart label {display:grid;gap:4px;min-width:0;font-size:13px}
+  #inkDock :is(input,select) {width:100%;min-width:0;min-height:44px;border:1px solid #bbc8be;background:white;border-radius:9px;padding:7px 9px;font-size:16px}
+  #inkEntry .ink-choices {grid-column:1/-1}
+  #inkEntry .ink-choices button {color:#175748;border-color:transparent;background:#edf6f1}
+  #inkBack {min-width:44px}
+  #inkHint {margin-top:7px;color:#4a5551}
+  #inkHint.needs-check {color:#a04517}
+  #inkGaps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;color:#185849;font-variant-numeric:tabular-nums}
+  #inkGaps span {padding-top:6px;overflow-wrap:anywhere}
+  #inkGaps small {display:block;color:#53665f;font-size:12px}
+  #board [data-route-label] {cursor:pointer;pointer-events:all}
+  #board [data-route-label]:hover {fill:#097761;text-decoration:underline}
+  #inkStart {margin-top:8px;padding:0 10px;background:#f7f6f2;border-radius:10px}
+  #inkStart summary {cursor:pointer;padding:11px 0}
+  #inkStart .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:10px}
+  @media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+    .drawing-route .heading {display:none}
+    #inkLegs {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain}
+    #inkLegs button {flex:none}
+    #inkDock {padding-inline:10px}
+    #inkDock button {padding:6px 9px;font-size:13px}
+    #inkGaps {font-size:12px}
+    .ink-head strong {font-size:13px}
+    .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(210px,41dvh,455px)}
+  }
+}
+@media print {#inkDock {display:none!important}}
+
+/* Phone workspace. Keep the drawing, measurements and commit controls together. */
+.phone-settings {display:none}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  :root {--safe-b:max(8px,env(safe-area-inset-bottom));--phone-gutter:max(12px,env(safe-area-inset-left),env(safe-area-inset-right))}
+  body {padding-bottom:var(--safe-b)}
+  button,summary {touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  button:enabled:active,summary:active {background-color:#e9e6dc}
+  .topbar {padding:env(safe-area-inset-top) var(--phone-gutter) 0;min-height:calc(43px + env(safe-area-inset-top))}
+  .topbar .brand svg {width:100px}
+  .device-status {line-height:1.35;font-size:11px}
+  .heading {grid-template-columns:minmax(0,1fr) auto;gap:3px;padding:6px var(--phone-gutter) 9px;background:#fffefa}
+  .survey-name,.room-title,.room-picker {min-width:0}
+  .room-picker {font-size:clamp(20px,5.8vw,26px);min-height:44px;gap:7px;padding-right:3px}
+  #roomNameDisplay {display:block;white-space:nowrap;text-overflow:ellipsis}
+  #siteSummary {font-size:12px;line-height:16px;margin-top:-3px;overflow-wrap:anywhere}
+  .room-title,.room-controls {gap:2px}
+  .room-controls {align-self:start}
+  #newRoom {width:44px;background:transparent;border:0;font-size:22px}
+  .survey-menu summary {width:44px;height:44px;border-radius:50%;padding:0}
+  .survey-menu summary span,.survey-menu summary::after,.survey-word {display:none}
+  .phone-settings {display:block;width:21px;height:21px}
+  .survey-menu-panel {left:auto;right:-72px;width:min(280px,89vw);max-height:65dvh;overflow:auto}
+  #handoff {padding:0 12px;font-size:14px}
+  #handoff #finishCount {margin-left:1px}
+  .workspace {border-radius:0;box-shadow:none}
+  .plan-head {flex-wrap:nowrap;padding:2px var(--phone-gutter);min-height:49px}
+  .plan-actions {flex-wrap:nowrap}
+  .plan-view-controls {min-width:0;gap:7px}
+  .plan-view-controls .scope-pick select {width:65px;min-height:44px;font-size:16px;border:0;background-color:#f4f3f0;border-radius:11px}
+  .layer-menu summary {min-width:61px;min-height:44px;font-size:13px;justify-content:center}
+  .layer-panel {left:-60px;width:min(300px,90vw);max-height:calc(100dvh - 182px - env(safe-area-inset-top));overflow:auto;overscroll-behavior:contain}
+  .layer-panel label {min-height:44px}
+  .layer-panel #canvasFinish {display:flex;gap:10px;width:100%;justify-content:start;align-items:center;font-size:14px;padding:6px 0;background:transparent;border:0}
+  #canvasFinish svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5}
+  #canvasFinish::after {content:'Blueprint canvas'}
+  #drawModes {width:100%}
+  #drawModes button {min-height:44px;flex:1;font-size:13px;white-space:nowrap;padding:6px}
+  #drawModes svg {display:none}
+  #closeRoom {position:absolute;left:10px;bottom:7px;min-height:44px;border-radius:30px;padding:6px 12px;font-size:14px;background:#ffda52;border:0;color:#272416}
+  .drawing-surface:has(#closeRoom:not([hidden])) .scale {display:none}
+  .drawing-surface:has(#startHint[hidden]) #board {height:clamp(222px,calc(100dvh - 342px - env(safe-area-inset-top) - var(--safe-b)),64dvh)}
+  .focus-mode .drawing-surface:has(#startHint[hidden]) #board {height:calc(100dvh - 210px - env(safe-area-inset-top) - var(--safe-b))}
+  .empty-plan #board {height:clamp(294px,calc(100dvh - 240px),620px)}
+  body.empty-plan .canvas>.tools,.empty-plan .drawing-surface :is(.zoom,.scale),.empty-plan .plan-foot {display:none}
+  .empty-plan #box:not([hidden])+#firstWall {margin-top:8px;background:#f3f2ec;color:#22241e}
+  .empty-plan #startHint {inset:50% auto auto 50%;width:min(310px,84%);transform:translate(-50%,-50%);text-align:center;padding:18px;border-radius:19px}
+  .empty-plan #startHint .plan-icon {margin:0 auto 8px;width:55px;height:45px}
+  .empty-plan #startHint p {margin:5px auto 13px}
+  .empty-plan #startHint button {min-height:46px;width:100%;border-radius:14px}
+  .drawing-surface .zoom {padding:1px 2px;bottom:5px}
+  .zoom button {min-width:44px;min-height:44px}
+  .canvas>.tools {padding:5px 5px 5px 3px;margin:6px 8px 8px}
+  .canvas:not(:has(#saveOnPlan:not([hidden])))>.tools {bottom:var(--safe-b)}
+  #primaryTools {scroll-padding-inline-start:3px}
+  #objectTools .tool,.tools #boundaryTools button {min-height:56px;min-width:56px;font-size:12px;gap:4px;padding:4px 8px}
+  .tools #more {font-size:11px;min-height:54px;min-width:65px;background:#f5f4ee;border:0;border-radius:14px}
+  #more span {font-size:22px}
+  .plan-foot {padding:6px 12px;justify-content:center}
+  #counts {font-size:12px}
+  #modeHint {font-size:12px}
+  #status {padding:5px 12px;font-size:13px;text-align:center;overflow-wrap:anywhere}
+  .canvas:has(#liveGaps:not([hidden]))>.tools,
+  .plan:has(#liveGaps:not([hidden])) .plan-foot {display:none}
+  .placing-object .heading {display:none}
+  .canvas:has(#liveGaps:not([hidden])) .drawing-surface:has(#startHint[hidden]) #board {height:clamp(180px,calc(100dvh - 435px - env(safe-area-inset-top) - var(--safe-b)),55dvh)}
+  #liveGaps {padding:8px 10px var(--safe-b);border-radius:18px 18px 0 0;background:white;box-shadow:0 -4px 14px #39383209}
+  #liveGaps:has(#beamAxisLabel:not([hidden])) #beamAxisLabel {grid-column:1/-1;min-width:0}
+  #liveGaps #guideObject {font-size:14px}
+  #liveGaps .commit-tools button {padding:7px 12px;border-radius:22px}
+  #guideValues .gap-cell {border-radius:12px;padding:7px 5px;text-align:left;overflow-wrap:anywhere}
+  #guideValues button.gap-cell {background:#f1f8f5;border-color:#b6d2c7;color:#0d5045}
+  #guideValues button.gap-cell:active {background:#cfeadf}
+  #guideValues .gap-cell strong {line-height:1.4}
+  #guideValues .gap-cell em {font-size:11px;font-style:normal}
+  #objectActions {padding-bottom:2px}
+  #objectActions button,#sideTools button {min-height:44px;border-radius:12px}
+  #place:has(#placementDetails:not([open])) :is(#placeTitle,#placeReadings,.bar) {display:none}
+  #placementDetails summary {min-height:44px;padding-block:11px}
+  #place {padding:3px 12px}
+  .plan:has(#place:not([hidden])) #status {font-size:12px}
+  .registers {margin:10px 10px 0;min-width:0}
+  .registers>details {min-width:0}
+  .registers>details>summary {min-height:50px}
+  #inkDock {border-radius:19px 19px 0 0;box-shadow:0 -5px 20px #1c252412}
+  .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(160px,calc(var(--phone-height,100dvh) - 453px - env(safe-area-inset-top) - var(--safe-b)),57dvh)}
+  .drawing-route #inkGaps:not(:empty) {margin-top:7px;padding:8px 0;border-radius:12px;background:#edf6f2;font-size:13px;font-weight:600}
+  #inkGaps span {padding:0 5px;text-align:center}
+  #inkGaps span+span {border-left:1px solid #ceded6}
+  #inkGaps button {padding:3px 1px;font:inherit;min-height:42px;color:#065e4e;background:white;border:1px solid #8dbab0;border-radius:9px;overflow-wrap:anywhere}
+  #inkGaps:has(button) {align-items:center}
+  #inkGaps small {font-weight:400}
+  #inkStart .pair {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #inkName {overflow-wrap:anywhere}
+  #inkEntry:not([hidden]) {grid-template-columns:minmax(0,1fr) auto auto}
+  #inkLabel {line-height:1.25}
+  #inkEntry input {height:48px}
+  #inkEntry button {border-radius:12px;min-height:46px}
+  #inkEntry .ink-choices:has(button:not([hidden])) button {flex:1}
+  #inkEntry .ink-choices:not(:has(button:not([hidden]))) {display:none}
+  .ink-head .primary {min-width:60px}
+  #inkHint {font-size:13px}
+  /* Only the form body scrolls. Preserve the actual measurement behind rounded previews. */
+  dialog[open],dialog#handoffSheet[open],dialog#sheet[open] {
+    width:100%;max-width:min(100%,560px);max-height:calc(var(--phone-height,100dvh) - 12px - env(safe-area-inset-top));
+    margin:auto auto 0;inset:auto 0 var(--phone-inset,0px);border:0;box-sizing:border-box;
+    border-radius:25px 25px 0 0;padding:11px 16px var(--safe-b);overscroll-behavior:contain
+  }
+  dialog[open]::before {margin-bottom:10px}
+  dialog[open]::backdrop {background:#191b1f61;backdrop-filter:blur(3px)}
+  dialog[open] :is(input,textarea,select):not([type=checkbox],[type=radio]),#place input,#place select {min-height:46px;font-size:16px;max-width:100%;border-radius:12px}
+  dialog[open] button,dialog[open] summary {min-height:44px}
+  dialog[open] .bar {gap:7px;flex-wrap:wrap}
+  dialog[open] .bar button {border-radius:14px;font-size:15px}
+  #sheet[open] {overflow:hidden}
+  #sheet #form {display:flex;flex-direction:column;max-height:calc(var(--phone-height,100dvh) - 50px - var(--safe-b) - env(safe-area-inset-top));min-height:0}
+  #sheet #form #fields {overflow-y:auto;min-height:0;margin:7px -4px 0;padding:0 5px 6px;overscroll-behavior:contain;scroll-padding:12px}
+  #sheet #form > .bar {position:static;flex:none;margin-top:4px;background:white;padding:10px 0 2px;justify-content:flex-end}
+  #sheet #form > .bar .primary {flex:1;min-height:48px}
+  #sheet #form > .bar #cancel {min-width:85px}
+  #sheet #form #error:not(:empty) {padding:6px 0;max-height:72px;overflow:auto}
+  #sheet .unit-hint {font-size:12px}
+  .reading-tools {flex-wrap:nowrap;overflow-x:auto}
+  .reading-tools button {flex:none}
+  #sheet #form #fields .inline-check {min-height:42px}
+  #library #search {margin-top:0}
+  #library .palette {gap:6px}
+  #library .tool {white-space:normal;font-size:14px;padding:6px}
+  .keyboard-open .drawing-route .topbar,.keyboard-open .drawing-route .zoom,.keyboard-open .drawing-route .scale {display:none}
+  .keyboard-open .drawing-route .drawing-surface:has(#startHint[hidden]) {padding-bottom:0}
+  .keyboard-open .drawing-route #inkDock:focus-within {padding-bottom:calc(12px + var(--phone-inset,0px))}
+  .keyboard-open .drawing-route #inkDock:has(#inkEntry:not([hidden])) :is(#inkLegs,.ink-head) {display:none}
+  .keyboard-open .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(105px,calc(var(--phone-height) - 260px),40dvh)}
+}
+@media screen and (max-width:360px) {
+  .topbar .product {display:none}
+  #handoff {padding-inline:9px;font-size:13px}
+  .plan-head {padding-inline:6px}
+  #measureUnit {max-width:57px}
+  #zoomValue {display:none}
+  #liveGaps .commit-tools button {padding-inline:9px}
+  #inkDock button {padding-inline:7px}
+  .drawing-route #inkGaps:not(:empty) {font-size:12px}
+  #guideValues .gap-cell strong {font-size:12px;letter-spacing:-.02em}
+}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
+  #primaryTools {overflow-anchor:none;mask-image:linear-gradient(to right,black calc(100% - 10px),transparent);padding-right:10px}
+  #inkDock:has(#inkEntry:not([hidden])) #inkLegs {display:none}
+  #inkEntry:not([hidden]) label {display:contents}
+  #inkLabel {grid-column:1/-1}
+  #inkEntry input {min-width:0}
+  #inkDock .ink-head {flex-wrap:nowrap}
+  #inkName {min-width:0;font-size:13px}
+  .placing-object .plan {overflow-anchor:none}
+  #handoffSheet .panelhead,#library .panelhead {gap:5px}
+  .survey-menu-panel :is(button,select) {min-height:44px}
+  #inkDock .ink-choices {flex-wrap:nowrap}
+  #inkDock .ink-choices button {overflow-wrap:anywhere;min-width:0}
+  .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(158px,calc(var(--phone-height,100dvh) - 432px - env(safe-area-inset-top) - var(--safe-b)),60dvh)}
+  .drawing-route:not(:has(#inkEntry:not([hidden]))) .drawing-surface:has(#startHint[hidden]) #board {height:clamp(200px,calc(100dvh - 367px - env(safe-area-inset-top) - var(--safe-b)),65dvh)}
+  .keyboard-open .drawing-route .drawing-surface:has(#startHint[hidden]) #board {height:clamp(105px,calc(var(--phone-height) - 255px),40dvh)}
+  .keyboard-open #sheet[open]::before {display:none}
+  .keyboard-open #sheet #title {font:600 18px/1.25 'Studio Sans',sans-serif}
+  .keyboard-open #sheet #form {max-height:calc(var(--phone-height) - 28px - var(--safe-b) - env(safe-area-inset-top))}
+  #library[open] {display:flex;flex-direction:column}
+  #library #catalog {min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  #library :is(.panelhead,#search) {flex:none}
+  #measureUnit {padding-inline:4px}
+}
+/* On a phone turned sideways, leave the drawing beside the controls. */
+@media screen and (min-width:560px) and (max-width:950px) and (max-height:500px) {
+  .topbar {display:none}
+  .survey-name {display:flex;align-items:center;gap:8px}
+  .heading {padding-block:env(safe-area-inset-top) 0}
+  .heading #siteSummary {margin:0;max-width:34vw;font-size:11px}
+  .heading .room-title {justify-content:start}
+  .plan-head {padding-block:0;min-height:44px}
+  .canvas {display:grid;grid-template-columns:minmax(0,1fr) clamp(256px,40vw,360px);align-items:start;--work-height:calc(100dvh - 91px - env(safe-area-inset-top) - var(--safe-b));padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  .placing-object .canvas,.focus-mode .canvas {--work-height:calc(100dvh - 46px - var(--safe-b) - env(safe-area-inset-top))}
+  .drawing-route .canvas {--work-height:calc(var(--phone-height,100dvh) - var(--safe-b) - env(safe-area-inset-top))}
+  .canvas>.drawing-surface {grid-area:1/1;align-self:start}
+  body .canvas .drawing-surface #board {height:max(122px,calc(var(--work-height) - 55px))!important}
+  .canvas>.tools,.canvas>#liveGaps,.canvas>#inkDock {grid-area:1/2;max-height:var(--work-height);overflow-y:auto;overscroll-behavior:contain;margin:0;width:100%;border-radius:14px;padding:6px 8px}
+  body .canvas>.tools {display:block;position:static!important;align-self:start;border-radius:0}
+  body .canvas .tools #primaryTools {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;mask-image:none}
+  .empty-plan .canvas>.drawing-surface {grid-column:1/-1}
+  .empty-plan .canvas .drawing-surface #board {height:max(210px,var(--work-height))!important}
+  .canvas .tools #more {display:flex;flex-direction:row;gap:8px;width:100%;min-height:44px}
+  .canvas #primaryTools button {min-width:0;max-width:100%;padding-inline:3px;white-space:normal;overflow-wrap:anywhere}
+  .canvas #primaryTools #routeTool {width:100%}
+  .canvas #liveGaps {grid-template-columns:minmax(0,1fr)}
+  .canvas #liveGaps :is(#guideObject,.commit-tools,#guideValues,#sideTools,#guideLevel) {grid-column:1;grid-row:auto}
+  .canvas #liveGaps .commit-tools {justify-self:stretch}
+  .commit-tools button {flex:1}
+  #guideValues .gap-cell strong {font-size:12px}
+  .canvas #inkDock .ink-head {flex-wrap:wrap}
+  #inkDock #inkName {flex-basis:100%}
+  #inkDock .ink-head button {flex:1}
+  .drawing-route .canvas #inkDock {padding-bottom:8px}
+  .keyboard-open .drawing-route .canvas #inkDock {padding-bottom:8px}
+  #inkDock #inkStart .pair {grid-template-columns:1fr}
+  #inkDock #inkGaps {font-size:12px}
+  .empty-plan .canvas #startHint {padding:8px;top:50%;left:50%;transform:translate(-50%,-50%);width:min(420px,90%)}
+  .empty-plan .canvas #startHint svg {display:none}
+  .empty-plan .canvas #startHint h3 {font-size:20px}
+  .empty-plan .canvas #startHint p {margin:3px auto 6px;font-size:12px}
+  .empty-plan .canvas .zoom,.empty-plan .canvas .scale {display:none}
+  .layer-panel {max-height:calc(100dvh - 100px)}
+}
+@media screen and (max-width:360px) {
+  #objectTools .tool {min-width:49px;padding-inline:5px;font-size:11px}
+  .tools #more {min-width:59px;padding-inline:4px}
+  #inkDock .ink-choices button {font-size:12px}
+  #fields .room-height-fields {grid-template-columns:1fr;gap:0}
+}
+@media screen and (max-width:559px) {
+  /* Keep whole buttons visible at rest. The rest of the row scrolls sideways. */
+  .closed-plan #objectTools .tool {width:calc((100vw - 95px) / 5);padding-inline:2px;min-width:0;font-size:clamp(11px,3vw,13px);white-space:normal}
+}
+@media screen and (max-width:370px) {
+  .closed-plan #objectTools .tool {width:calc((100vw - 95px) / 4);font-size:11px}
+}
+#quickTools:not([hidden]){
+  grid-column:1/-1;display:flex;gap:3px;align-items:center;justify-content:center;
+  width:fit-content;max-width:100%;margin:auto;padding:3px;border-radius:16px;
+  background:#fff;border:1px solid #e2e3df;box-shadow:0 3px 14px #1b382817;
+  position:sticky;bottom:calc(4px + env(safe-area-inset-bottom));z-index:4;pointer-events:auto
+}
+#quickTools button{min-height:42px;font-size:13px;border:0;background:transparent;padding:6px 10px;border-radius:12px}
+#quickTools button:is(:hover,[aria-pressed=true]){background:#d9eee6;color:#12493e}
+#quickTools #quickDelete{color:#a33326}
+#liveGaps:has(#quickTools:not([hidden])) :is(#editShape,#copySize,#rotateObject){display:none}
+.position-state{display:inline-block;margin-left:6px;padding:3px 7px;border-radius:9px;font-size:11px;line-height:1.2;letter-spacing:0}
+.position-state.measured{color:#086347;background:#e2f4ed}
+.position-state.calculated{color:#214e94;background:#e4eefc}
+.position-state.pending{color:#865011;background:#fff0d5}
+.position-state.conflict{color:#a02923;background:#ffe6e2}
+#board [data-gap]{cursor:pointer}
+#board [data-gap]:hover{fill:#00845b12}
+#dragLens{position:fixed;z-index:50;pointer-events:none;width:116px;height:116px;border:3px solid white;
+  background:#fafaf7;border-radius:50%;overflow:hidden;box-shadow:0 3px 14px #101c2852}
+#dragLens svg{width:100%;height:100%}
+#dragLens::after{content:"";position:absolute;inset:calc(50% - 4px);border:2px solid #125f53;border-radius:50%;box-shadow:0 0 0 1px white}
+@media(max-width:460px){
+  #quickTools button{font-size:clamp(11px,3.25vw,13px);padding:5px clamp(3px,1.7vw,8px)}
+  #liveGaps #guideObject{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+  #liveGaps .position-state{margin-left:0}
+}
+@media print{#quickTools,#dragLens,.position-state{display:none!important}}
+#sketchBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 12px;border-bottom:1px solid #e5e3de;background:#fffefa}
+#sketchBar button,#sketchBar select{min-height:36px;font-size:13px;border:1px solid #dcdad4;border-radius:12px;background:white;padding:5px 11px;width:auto;white-space:nowrap}
+#sketchBar button{display:inline-flex;gap:6px;align-items:center;justify-content:center}
+#sketchBar button[aria-pressed=true]{background:#144f41;color:white;border-color:#144f41}
+#sketchTip{font-size:13px;line-height:1.3;color:#535955;flex:1}
+#board [data-pin]{cursor:pointer}
+#sketchBar [hidden],#sketchBar[hidden],.sketching #startHint,.drawing-route #sketchBar{display:none!important}
+.sketching.empty-plan #board{touch-action:none}
+#pinFormList{display:grid;gap:10px}
+@media(max-width:760px){
+  #sketchBar{gap:4px 7px;padding:4px 10px}
+  #sketchBar button,#sketchBar select{min-height:42px;padding:4px 9px}
+  #sketchBar select{font-size:16px;min-width:0;max-width:108px}
+  #sketchTip{font-size:12px;min-width:120px}
+  #sketchBar #markSpot{margin-left:auto}
+  #sketchTip:empty{display:none}
+  .sketching .drawing-surface:has(#startHint[hidden]) #board{height:clamp(210px,calc(100dvh - 412px - env(safe-area-inset-top) - var(--safe-b)),60dvh)}
+}
+@media print{#sketchBar{display:none!important}}
+
+/* Duct-mounted outlets */
+#quickTools:not([hidden]){flex-wrap:wrap}
+#quickTools #addOutlet{background:#dcf3eb;color:#07584d}
+#liveGaps:has(#outletDock:not([hidden]))>:not(#outletDock){display:none!important}
+#liveGaps:has(#outletDock:not([hidden])){display:block;padding:10px 12px}
+#outletDock{max-width:580px;margin:auto;color:#173931}
+#outletDock .outlet-row{display:flex;gap:5px;align-items:center;margin-bottom:6px}
+#outletDock strong{margin-right:auto;font-size:16px}
+#outletDock button{font-size:14px;min-height:44px;padding:5px 12px;border-radius:12px}
+#outletDock .outlet-distances button{flex:1;background:#e4f4ed;color:#065c50;border:1px solid #c4e4d8;font-variant-numeric:tabular-nums}
+#outletDock .outlet-tools button{font-size:13px;padding-inline:5px;flex:auto}
+#outletDock #removeOutlet{color:#a13423}
+#outletInfo{white-space:pre-line;color:#435f57;font-size:13px;line-height:1.45}
+#outletDock .inline-check{display:flex;align-items:center;gap:8px;margin:0;min-height:38px;font-size:14px}
+#outletDock input{width:18px;height:18px;margin:0}
+#outletWarning,#outletError{color:#a13423;font-size:14px;margin:4px 0}
+#outletWarning:empty,#outletError:empty{display:none}
+#items .outlet-item{display:block;padding-left:22px;color:#15655a}
+#outletFields label[hidden]{display:none}
+#outletFields label{margin-bottom:12px}
+#outletFields .hint{margin:6px 0 14px}
+@media(max-width:600px){
+  #outletDock .outlet-distances button{font-size:13px;padding-inline:4px}
+  #outletDock .outlet-tools button{font-size:12px}
+}
+#outletWalls{display:grid;grid-template-columns:auto repeat(4,1fr);align-items:center;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;white-space:pre-line;border-block:1px solid #dce8e2;padding:5px 0;margin:5px 0}
+#outletWalls span:first-child{font-weight:600}
+#outletDock .outlet-tools button{padding-inline:4px}
+
+/* Sprinkler survey. Keep tape readings distinct from the marker diameter. */
+#quickTools #addHead{background:#ffede3;color:#892e22}
+#liveGaps:has(#headDock:not([hidden]))>:not(#headDock){display:none!important}
+#liveGaps:has(#headDock:not([hidden])){display:block;padding:10px 12px}
+#headDock{margin:auto;max-width:600px;color:#27352d;font-variant-numeric:tabular-nums}
+#headDock .head-row:not([hidden]){display:flex;align-items:center;gap:5px;margin-bottom:6px}
+#headName{margin-right:auto;font-size:16px}
+#headDock button{min-height:44px;font-size:13px;padding:4px 9px;border-radius:11px}
+#headDock #headEnds button{background:#fff3e6;color:#872d1b;border:1px solid #ecd8cd;flex:1;white-space:pre-line}
+#headDock #headRemove{color:#9b3026}
+#headWalls:not(:empty){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:6px}
+#headWalls>*{text-align:center;white-space:pre-line;font-size:13px}
+#headDock #headWalls button{padding-inline:2px;background:#e9f4ef;color:#13534b}
+#headWalls span:first-child{grid-column:1/-1;text-align:left;color:#576d65;font-size:12px}
+#headSummary{font-size:13px;color:#435f57}
+#headDock .inline-check{display:flex;align-items:center;gap:8px;margin:0;min-height:36px;font-size:14px}
+#headDock input{width:18px;height:18px;margin:0}
+#headWarning{color:#9b3026;font-size:14px;margin:4px 0}
+#headWarning:empty{display:none}
+@media(max-width:390px){#headDock button{font-size:12px;padding-inline:5px}}
+
+/* Survey sheet. The double line is a drawing convention, independent of scale. */
+.drawing-surface[data-finish=paper] {background-color:#f8f8f5;background-image:radial-gradient(#283f4420 .8px,transparent .95px);background-size:18px 18px}
+#board .room-paper {fill:#fff}
+[data-finish=blueprint] #board .room-paper{fill:#203a46}
+[data-finish=blueprint] #board .wall-band:first-of-type{stroke:#dceaea}
+#board .beam-caption,#board .object-callout {stroke-linejoin:round;font-variant-numeric:tabular-nums}
+#board .wall-measure {font-variant-numeric:tabular-nums}
+#drawingKey:not([hidden]):not(:empty){flex:1;min-width:90px;text-align:center;white-space:pre-wrap;line-height:1.35;font-size:12px;color:#922d23;font-weight:600;text-wrap:balance}
+#sketchBar:has(#drawingKey:not([hidden])) #sketchTip:empty{display:none}
+#fields .beam-reference {float:right;margin:-6px 0 2px 4px;min-height:32px;color:#14654c;font-size:13px;background:#eef7f2;border:0;border-radius:10px;padding:4px 8px}
+#fields .beam-reference+label{display:block;line-height:1.6}
+#fields .beam-reference+label input {clear:both;display:block}
+#items .register-gaps {grid-column:1/-1;padding-top:4px;font-variant-numeric:tabular-nums;color:#355a50}
+.tool[data-kind=Column] b svg {fill:#101518;color:#101518}
+.tool[data-kind=Beam] b svg {fill:#c1ebc9;color:#327a52}
+.tool:is([data-kind=FirePipe],[data-kind=Sprinkler]) b svg{color:#c52133}
+#guideValues .gap-cell.outside{background:#fff2ec;color:#952b21;border-color:#f0c5b9}
+#headWalls>*:not(:first-child){font-variant-numeric:tabular-nums;border-radius:10px;background:#f4f6f5;padding:5px 1px;line-height:1.36}
+#headDock .head-row {flex-wrap:wrap}
+#headSummary {line-height:1.45}
+#fitBeam {color:#115441;background:#e2f5e9}
+@media(max-width:760px){
+  #quickTools:not([hidden]){justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;box-shadow:none;border:0;padding:0;width:100%}
+  #quickTools button{flex:1 0 auto;min-height:44px;font-size:13px;padding:5px 7px}
+  #liveGaps #guideValues{gap:5px}
+  #guideValues .gap-cell:not(.outside){border:1px solid transparent;background:#f4f5f4}
+  #guideValues button.gap-cell:not(.outside){border-color:#b7d7ca;background:#edf8f3}
+  #guideValues .gap-cell strong{font-size:clamp(12px,3.55vw,15px);font-variant-numeric:tabular-nums}
+  #guideValues .gap-cell small{font-weight:600;letter-spacing:.06em}
+  #liveGaps #guideLevel{font-size:13px;line-height:1.4}
+  #headDock .head-row button{font-size:13px;padding:4px 8px}
+  #liveGaps:has(#headDock:not([hidden])){padding:9px 10px max(6px,env(safe-area-inset-bottom))}
+  .placing-object #board:focus{outline:none}
+  #headEnds button {min-width:0}
+  #liveGaps .commit-tools{position:sticky;top:0;z-index:5;background:white}
+}
+@media(max-width:359px){#headDock .head-row button{font-size:12px;padding-inline:5px}}
+
+@media print {#drawingKey{display:none!important}#board{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+[data-finish=blueprint] #board [data-ink=Beam]{--pen:#a2e9b3}
+[data-finish=blueprint] #board [data-ink=FirePipe]{--pen:#ff686c}
+[data-finish=blueprint] #board [data-ink=Column]:not([fill=none]){stroke:#f0f2ef;fill:#090c0d;fill-opacity:1}
+[data-finish=blueprint] #board .wall-band[stroke="#262e30"]{stroke:#dceaea}
+[data-finish=blueprint] #board .wall-band[stroke="#faf8f2"]{stroke:#162e39}
+
+#tapSizes:not([hidden]){display:flex;grid-column:1/-1;align-items:end;gap:7px;min-width:0}
+#tapSizes label{display:grid;flex:1;gap:4px;min-width:0;font-size:12px;line-height:1.25;color:#394b46}
+#tapSizes input{min-width:0;width:100%;height:44px;padding:6px 8px;font-size:16px;font-variant-numeric:tabular-nums;background:#fff;border:1px solid #bccbc5;border-radius:10px;color:#152621}
+#tapAuto,#quickTools #cutRun{min-height:44px;font-size:13px;padding:6px 10px;white-space:nowrap;background:#edf3f0;color:#185846}
+#tapAuto[aria-pressed=true],#trimChoices button:first-of-type{background:#125847;color:white}
+#trimForm,#trimChoices,#trimManual:not([hidden]){display:grid;gap:10px}
+#trimForm p,#trimForm h2{margin:0}
+#trimForm :is(button,select,input){width:100%;min-height:46px}
+#trimError{color:#a23123}
+#trimError:empty{display:none}
+#trimSheet{max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+@media(max-width:760px){
+  #tapSizes label{font-size:11px}
+  #tapSizes input{padding-inline:6px}
+  #tapSizes{gap:4px}
+  #tapAuto{padding-inline:7px}
+}
+@media(max-width:760px){
+  #liveGaps:has(#tapSizes:not([hidden])) #tapSizes{grid-row:3}
+  #liveGaps:has(#tapSizes:not([hidden])) #quickTools{grid-row:4;position:static}
+  #liveGaps:has(#tapSizes:not([hidden])) #guideValues{grid-row:2}
+  #liveGaps:has(#tapSizes:not([hidden])) #guideLevel{grid-row:5}
+  .canvas:has(#tapSizes:not([hidden])) .drawing-surface:has(#startHint[hidden]) #board{height:clamp(178px,calc(100dvh - 486px - var(--safe-b)),52dvh)}
+}

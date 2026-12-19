@@ -1,0 +1,8 @@
+test/
+*.md
+*.py
+__pycache__/
+*.field.json
+*.dxf
+*.dwg
+*.zip

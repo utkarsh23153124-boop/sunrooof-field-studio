@@ -54,7 +54,7 @@ test('every catalogue type gets four boundary readings from its own plan geometr
       f.ends=[{x:400,y:400},{x:1000,y:400}];
       expected=[400,2000,400,1600];
     }else if(gapTypes.has(kind)){
-      expected=[400,2000,undefined,2000];
+      expected=[400,2000,0,2000];
     }else if(roundKinds.has(kind)){
       Object.assign(f,{width:0,span:0,pointOnly:true});
       expected=[400,2600,300,1700];
@@ -70,4 +70,46 @@ test('a separate wall face limits another object, and a round column uses its tr
   const {gaps,profile}=obstacleClearances(walls,[face],column);
   assert.equal(profile.radius,200);
   assert.deepEqual(gaps.map(g=>g.mm),[200,700,300,1300]);
+});
+
+test('column tape is rechecked against both its rim and its separate reference face',()=>{
+  const face={kind:'WallFace',wall:0,uid:'face',ends:[{x:100,y:100},{x:1500,y:100}],span:1400};
+  const column={kind:'Column',wall:0,run:500,gap:400,side:1,width:200,span:200,shape:'round',
+    tapeReading:{face:'face',wall:null,from:{x:600,y:400},to:{x:600,y:100},mm:300}};
+  const notes=objects=>geometry(steps,objects,3000).notes.find(n=>n.feature?.kind==='Column').text;
+  assert.match(notes([column,face]),/Recorded tape to separate wall face/);
+  for(const objects of [[column],[{...column,gap:600},face],[column,{...face,ends:[{x:100,y:120},{x:1500,y:120}]}]]){
+    assert.match(notes(objects),/Recheck tape.*300 mm/);
+    assert.ok(reviewRoom(walls,objects,{slab:3000}).some(r=>r.text.includes('edge-to-wall tape')));
+  }
+});
+
+test('repositioning a door jamb marks the old tape in the exported CAD notes',()=>{
+  const door={kind:'Door',wall:0,run:300,span:600,tapeReading:{wall:3,from:{x:300,y:0},to:{x:0,y:0},mm:300}};
+  assert.match(exportDxf(geometry(steps,[door],3000)),/Recorded tape to W4/);
+  assert.match(exportDxf(geometry(steps,[{...door,run:500}],3000)),/Recheck tape/);
+});
+
+test('opening on a recessed wall stops at its own outside face even with another wall beyond it',()=>{
+  const corners=[[0,0],[3000,0],[3000,2500],[1800,2500],[1800,1000],[1200,1000],[1200,2500],[0,2500]];
+  for(const reversed of [false,true]){
+    const ps=reversed?[corners[0],...corners.slice(1).reverse()]:corners;
+    const ws=wallsFor(ps.map(([x,y],i)=>{
+      const [a,b]=ps[(i+1)%ps.length];
+      return {angle:(Math.atan2(b-y,a-x)*180/Math.PI+360)%360,length:Math.hypot(a-x,b-y),rise:0};
+    }));
+    const host=ws.find(w=>w.start.x===1800&&w.end.x===1800);
+    const f={kind:'Window',wall:host.index,run:500,span:500};
+    const g=obstacleClearances(ws,[],f).gaps;
+    assert.equal(g[0].mm,0);assert.equal(g[0].onWall,true);assert.equal(g[0].wall,host.index);
+    assert.equal(g[1].mm,1200);
+  }
+});
+test('open survey face keeps its unmeasured side open and a closed room labels the actual jamb targets',()=>{
+  const f={kind:'Door',wall:0,run:400,span:600};
+  const open=obstacleClearances(walls.slice(0,2),[],f).gaps;
+  assert.equal(open[2].mm,undefined);
+  const closed=obstacleClearances(walls,[],f).gaps;
+  assert.deepEqual(closed.map(g=>g.wall),[3,1,0,2]);
+  assert.deepEqual(closed.map(g=>g.mm),[400,2000,0,2000]);
 });
