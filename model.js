@@ -629,8 +629,11 @@ export function exportDxf(scene) {
     const f=n.feature;
     if(!f||n.outletIndex!=null||n.headIndex!=null)return {};
     const gaps=obstacleClearances(scene.walls,objects,f).gaps;
-    const drop=f.kind==='Beam'?measuredBeamDrop(f,scene.slab,objects):null;
-    return {gaps,drop,opening:gapTypes.has(f.kind)};
+    const level=resolveLevels(f,scene.slab,objects);
+    const drop=f.kind==='Beam'?measuredBeamDrop(f,scene.slab,objects):level.drop;
+    return {gaps,drop,slab:scene.slab,opening:gapTypes.has(f.kind),heightConflict:level.heightConflict,
+      label:catalogue[f.kind]?.label||f.kind,pipe:pipeKinds.has(f.kind),round:roundKinds.has(f.kind),
+      tape:f.route&&!f.route.turn?routeTapeLength(f.route):null};
   });
 }
 

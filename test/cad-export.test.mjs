@@ -87,3 +87,37 @@ test('Post draft panels keep their real positions and multiline notes cannot inj
   points[0].x=NaN;
   assert.throws(()=>exportDxf(scene),/coordinate/);
 });
+
+test('model space shows measured sizes and drops locally, with all gaps in an optional block',()=>{
+  const scene=geometry(rectangleWalls(6000,5000),[
+    {...fixture,kind:'Column',span:500,width:620,run:2320,gap:2200,height:3500},
+    {...fixture,kind:'Beam',span:2000,width:400,run:500,gap:500,heightReading:{from:'floor',mm:3120}},
+    {...fixture,kind:'Door',span:1000,run:2900,height:2250},
+    {...fixture,kind:'ACPipe',span:1800,width:100,run:650,gap:4200,drop:350}
+  ],3500);
+  const review='Review: Verify the duct.';
+  scene.review=['DRAFT',review,review];
+  const dxf=exportDxf(scene);
+  const all=entities(dxf);
+  const labels=all.filter(e=>e.type==='TEXT'&&e.fields[8][0]==='Field_Keys');
+  const line=value=>labels.find(e=>e.fields[1][0]===value);
+  assert.ok(line('C1  COLUMN'));
+  assert.ok(line('500 x 620'));
+  assert.ok(line('DR1  DOOR  1000 x 2250'));
+  assert.ok(line('DIA 100  RUN 1800'));
+  const beam=line('BEAM B1  DROP 380');
+  assert.ok(beam.num(10)>500&&beam.num(10)<2500&&-beam.num(20)>500&&-beam.num(20)<900);
+  assert.ok(all.some(e=>e.fields[1]?.includes('2x '+review)));
+  assert.ok(!all.some(e=>e.type==='INSERT'||e.fields[1]?.some(v=>v.startsWith('Gaps ')||v.startsWith('MEASUREMENTS'))));
+  assert.match(dxf,/\nBLOCK\n[^]*?\nFIELD_MEASUREMENTS\n[^]*?Gaps /);
+});
+
+test('tilted beam text follows the run and a conflicting level never becomes a confirmed drop',()=>{
+  const f={...fixture,kind:'Beam',rotation:25,span:3100,width:450,run:500,gap:300,drop:380};
+  const keys=feature=>entities(exportDxf(geometry(rectangleWalls(5000,4400),[feature],3500)))
+    .filter(e=>e.type==='TEXT'&&e.fields[8][0]==='Field_Keys');
+  near(keys(f).find(e=>e.fields[1][0].includes('BEAM B1')).num(50),-25);
+  const values=keys({...f,underside:2700}).map(e=>e.fields[1][0]);
+  assert.ok(values.includes('BEAM B1  CHECK HEIGHT'));
+  assert.ok(!values.some(v=>v.includes('DROP 380')));
+});

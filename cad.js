@@ -16,7 +16,7 @@ const palette={
   Wall:[7,50],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
-  Dimensions:[8,15,0x657884],Keys:[7,20],Leaders:[8,13,0x89979b],
+  Dimensions:[5,15,0x315baf],Keys:[6,20,0xae286f],Leaders:[8,13,0x89979b],
   Ruling:[9,13,0xb0bdbd],Headings:[96,25,0x117063],FieldNotes:[7,18],
   Symbols:[1,25,0xc22c38],Review:[34,18,0xb25924],Shading:[7,0]
 };
@@ -31,6 +31,15 @@ function span(points){
   return limits;
 }
 const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+// Test the actual line, so a slanted edge or leader does not reserve its
+// entire bounding rectangle when choosing a spot for the next label.
+function crosses(a,b,box){
+  if(Math.max(a.x,b.x)<box.left||Math.min(a.x,b.x)>box.right||
+     Math.max(a.y,b.y)<box.top||Math.min(a.y,b.y)>box.bottom)return false;
+  const x=b.y-a.y,y=a.x-b.x;
+  const d=x*(box.left+box.right-2*a.x)+y*(box.top+box.bottom-2*a.y);
+  return Math.abs(d)<=Math.abs(x)*(box.right-box.left)+Math.abs(y)*(box.bottom-box.top);
+}
 const width=s=>[...s].reduce((n,c)=>n+(/[ ilI.,|:]/.test(c)?.54:/[WM@]|[^\x00-\xff]/.test(c)?1.55:1.02),0);
 function wrap(value,limit){
   const lines=[];
@@ -47,6 +56,61 @@ function wrap(value,limit){
   if(current)lines.push(current);
   return lines;
 }
+// Compact plan labels use measured fields, never values parsed out of the register.
+function planLabel(n,id,info){
+  const f=n.feature,r=f.route,head=f.sprinklers?.[n.headIndex],outlet=f.outlets?.[n.outletIndex];
+  const size=(a,b)=>mm(a)+' x '+mm(b);
+  const key=(f.approximate?'~ ':'')+id;
+  const name=info.label?.toUpperCase();
+  const rows=[];
+  if(head){
+    rows.push(key+'  '+head.type.toUpperCase()+' SPRINKLER');
+    const part=head.type==='upright'?'TOP':head.type==='concealed'?'PLATE':'BOTTOM';
+    rows.push(head.level==null?'CHECK HEIGHT':part+' '+mm(head.level)+' ABOVE FLOOR');
+    if(!head.checked)rows.push('CHECK POSITION');
+  }else if(outlet){
+    const under=outlet.face==='bottom';
+    rows.push(key+(under?'  UNDER DUCT':'  SIDE OUTLET'),size(outlet.length,outlet.depth)+
+      (under&&outlet.drop!=null?'   DROP '+mm(outlet.drop)+' FROM DUCT':''));
+    if(!outlet.checked)rows.push('CHECK POSITION');
+  }else if(info.opening){
+    rows.push(key+'  '+name+'  '+mm(f.span)+(f.height!=null?' x '+mm(f.height):''));
+    if(f.sill!=null)rows.push('SILL '+mm(f.sill)+' ABOVE FLOOR');
+  }else if(f.kind==='WallFace'){
+    rows.push(key+'  WALL FACE  '+mm(f.span));
+  }else{
+    const beam=f.kind==='Beam';
+    const level=info.heightConflict?'CHECK HEIGHT':info.drop>=0&&Number.isFinite(info.drop)?'DROP '+mm(info.drop):
+      beam?'CHECK DROP':f.heightReading?.from==='floor'?'BOTTOM '+mm(f.heightReading.mm)+' ABOVE FLOOR':
+      f.underside!=null?'BOTTOM '+mm(f.underside)+' ABOVE FLOOR':'';
+    rows.push((beam?'BEAM '+key:key+'  '+name)+(level?'  '+level:''));
+    if(f.pointOnly)rows.push('CENTRE ONLY');
+    else if(r){
+      const section=(info.pipe?'DIA ':'W ')+mm(r.width)+(r.endWidth?' TO '+mm(r.endWidth):'');
+      rows.push(section+'  '+(r.turn?(r.autoBend||r.unknownBend?'~ BEND':'INSIDE R '+mm(r.radius)):
+        (r.edgeSides?'EDGE ':r.cornerLength!=null?'TO CORNER / END ':'RUN ')+mm(info.tape)));
+    }else if(f.outline){
+      if(f.freeRun)rows.push(size(...[1,3].map(i=>Math.hypot(f.outline[i].x-f.outline[0].x,f.outline[i].y-f.outline[0].y))));
+      else {
+        if(f.outline.some(p=>p.rise))rows.push('CURVED OUTLINE');
+        else {
+          const box=span(f.outline);
+          rows.push('EXTENTS '+size(box.right-box.left,box.bottom-box.top));
+        }
+      }
+    }else if(info.round||f.shape==='round')rows.push('DIA '+mm(f.width));
+    else if(info.pipe||f.section==='round'){
+      rows.push(f.approximate&&f.width>f.span?size(f.span,f.width)+'  CHECK DIA':'DIA '+mm(f.width)+'  RUN '+mm(f.span));
+    }else if(f.mitres?.some(Boolean))rows.push('CL '+mm(f.span)+' x '+mm(f.width));
+    else rows.push(size(f.span,f.width));
+    if(f.stairs)rows.push(f.stairs.count+' TREADS');
+    if(f.height!=null)rows.push('HT '+mm(f.height));
+    if(f.localSlab!=null&&f.localSlab!==info.slab)rows.push('LOCAL SLAB '+mm(f.localSlab));
+  }
+  if(!head&&!outlet&&f.name&&f.name.toUpperCase()!==name)rows.push(...wrap(f.name,24));
+  return rows;
+}
+
 export function writeCad(scene,details){
   let handle=0x3000;
   const id=()=>(handle++).toString(16).toUpperCase();
@@ -62,10 +126,11 @@ export function writeCad(scene,details){
     const s=clean(value),w=width(s)*height;
     const dx=Math.abs(w*Math.cos(angle))+Math.abs(1.5*height*Math.sin(angle));
     const dy=Math.abs(w*Math.sin(angle))+Math.abs(1.5*height*Math.cos(angle));
-    bounds.push(pt(p.x-(center?dx/2:0),p.y-dy),pt(p.x+(center?dx/2:dx),p.y+dy));
+    if(!owner||owner!==registerOwner)bounds.push(pt(p.x-(center?dx/2:0),p.y-dy),pt(p.x+(center?dx/2:dx),p.y+dy));
     return entity('TEXT',layer,owner)+tag(100,'AcDbText')+xyz(p)+tag(40,height)+tag(1,s)+tag(50,-angle*180/Math.PI)+
       tag(7,'Standard')+(center?tag(72,1)+xyz(p,11):'')+tag(100,'AcDbText')+(center?tag(73,2):'');
   }
+  let registerOwner;
   const walls=scene.walls||[];
   const measured=[];
   for(const path of scene.paths){
@@ -107,13 +172,14 @@ export function writeCad(scene,details){
   const count=scene.notes.filter(n=>n.feature).length;
   const h=size/(count>22?138:count>10?112:88);
   const winding=walls.reduce((v,w)=>v+w.start.x*w.end.y-w.end.x*w.start.y,0)<0?-1:1;
-  const schedule=[],serial={};
+  const schedule=[],serial={},labels=[];
 
-  const edges=[];
+  const edges=[],solids=[],leaders=[];
   for(const path of scene.paths){
     if(path.layer==='Elevation'||path.center)continue;
+    if(path.closed&&fill[path.layer])solids.push(span(path.points));
     path.points.forEach((p,i)=>{
-      if(i||path.closed)edges.push(span([p,path.points.at(i-1)]));
+      if(i||path.closed)edges.push([p,path.points.at(i-1),path]);
     });
   }
   // Native linear dimensions aligned with the wall with anonymous picture blocks for readers
@@ -131,7 +197,7 @@ export function writeCad(scene,details){
     const labelAt=short?offset(mid,normal,1.45*font):mid;
     const dx=Math.abs(u.x)*gapText+Math.abs(u.y)*font,dy=Math.abs(u.y)*gapText+Math.abs(u.x)*font;
     const box={left:labelAt.x-dx,top:labelAt.y-dy,right:labelAt.x+dx,bottom:labelAt.y+dy};
-    if(!fallback&&(occupied.some(o=>intersects(o,box))||short&&edges.some(o=>intersects(o,box))))return false;
+    if(!fallback&&(occupied.some(o=>intersects(o,box))||edges.some(([a,b])=>crosses(a,b,box))))return false;
     occupied.push(box);
     const name='*D'+(records.length+1),owner=id();
     records.push(tag(0,'BLOCK_RECORD')+tag(5,owner)+tag(330,'9')+tag(100,'AcDbSymbolTableRecord')+tag(100,'AcDbBlockTableRecord')+
@@ -143,7 +209,7 @@ export function writeCad(scene,details){
       const d=pt(u.x+normal.x,u.y+normal.y);
       stroke(offset(q,d,-.43*font),offset(q,d,.43*font));
     }
-    edges.push(span([A,B]),span([a,A]),span([b,B]));
+    edges.push([A,B],[a,A],[b,B]);
     if(short)stroke(A,B);
     else{stroke(A,offset(mid,u,-gapText));stroke(offset(mid,u,gapText),B);}
     body.push(text(labelAt,label,font,null,true,angle,owner),entity('ENDBLK',null,owner)+tag(100,'AcDbBlockEnd'));
@@ -167,34 +233,74 @@ export function writeCad(scene,details){
     }
   }
   const features=scene.notes.filter(n=>n.feature);
-  function marker(p,caption,away){
-    const r=width(caption)*h*.54+.46*h;
-    const test=(x,y)=>({left:x-r,right:x+r,top:y-h,bottom:y+h});
+  // Fit text along the object's long axis first. A small or crowded symbol
+  // gets a short leader to the nearest free text box, never an ID on its own.
+  function marker({n,rows,opening}){
+    const f=n.feature;
+    const shape=f&&scene.paths.find(a=>a.feature===f&&a.outletIndex===n.outletIndex&&a.headIndex===n.headIndex&&!a.branch);
+    const points=shape?.points||[];
+    const p=n.outletIndex!=null&&points.length===4?
+      pt((points[0].x+points[2].x)/2,(points[0].y+points[2].y)/2):n.p;
+    let angle=0;
+    if(points.length===4&&!shape.center&&!shape.bulges){
+      const [a,b,,d]=points;
+      const end=Math.hypot(b.x-a.x,b.y-a.y)>=Math.hypot(d.x-a.x,d.y-a.y)?b:d;
+      angle=Math.atan2(end.y-a.y,end.x-a.x);
+      if(angle>Math.PI/2)angle-=Math.PI;
+      if(angle<=-Math.PI/2)angle+=Math.PI;
+    }
+    const maxWidth=Math.max(...rows.map(width))+.9;
+    const across=rows.length*1.65+.35;
+    const base=h*(count>28?.78:.98);
     let best,score=Infinity;
-    for(let k=away?1:0;k<=9;k++){
-      const delta=2.1*k*h;
-      for(const [dx,dy] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]]){
-        const x=p.x+delta*dx,y=p.y+delta*dy,box=test(x,y);
-        if(occupied.some(o=>intersects(box,o)))continue;
-        const cost=k+edges.some(o=>intersects(box,o))*4;
-        if(cost<score){score=cost;best={x,y,box};}
-        if(score===k)break;
-      }
-      if(score<=k)break;
+    const consider=(q,font,rotation,inside)=>{
+      const ux=Math.abs(Math.cos(rotation)),uy=Math.abs(Math.sin(rotation));
+      const rx=(ux*maxWidth+uy*across)*font/2,ry=(uy*maxWidth+ux*across)*font/2;
+      const box={left:q.x-rx,right:q.x+rx,top:q.y-ry,bottom:q.y+ry};
+      if(occupied.some(o=>intersects(box,o)))return;
+      const dx=p.x-q.x,dy=p.y-q.y;
+      const m=Math.min(rx/Math.abs(dx),ry/Math.abs(dy),1);
+      const tip=pt(q.x+dx*m,q.y+dy*m);
+      const crossed=edges.some(([a,b,path])=>!(inside&&shape===path)&&crosses(a,b,box));
+      if(crossed)return;
+      const cost=Math.hypot(p.x-tip.x,p.y-tip.y)/h+
+        (leaders.some(([a,b])=>crosses(a,b,box))?24:0)+
+        (!inside&&solids.some(o=>intersects(o,box))?8:0)+
+        (!inside&&occupied.some(o=>crosses(p,tip,o)&&!(o.left<=p.x&&o.right>=p.x&&o.top<=p.y&&o.bottom>=p.y))?18:0);
+      if(cost<score){best={box,q,font,rotation,tip,inside};score=cost;}
+    };
+    if(!opening&&points.length===4&&!shape.center&&!shape.bulges&&!f.outline&&f.kind!=='Column'&&n.outletIndex==null){
+      const [a,b,c,d]=points;
+      const length=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y);
+      const sizes=[Math.min(length(a,b),length(d,c)),Math.min(length(a,d),length(b,c))].sort((a,b)=>b-a);
+      const font=Math.min(base,sizes[0]/maxWidth,sizes[1]/across);
+      if(font>=base*.76)consider(p,font,angle,true);
     }
     if(!best){
-      let y=p.y;
-      while(occupied.some(o=>intersects(test(p.x,y),o)))y+=2.3*h;
-      best={x:p.x,y,box:test(p.x,y)};
+      const font=base*.93;
+      const dirs=[[0,-1],[0,1],[1,0],[-1,0]];
+      for(let k=0;k<18&&k+.8<score;k++){
+        for(const [x,y] of dirs){
+          const delta=(k+.8)*h;
+          const position=pt(p.x+x*(maxWidth*font/2+delta),p.y+y*(across*font/2+delta));
+          consider(position,font,0,false);
+          for(const shift of [-1,1,-2,2]){
+            const sideways=shift*(k+1)*h;
+            consider(pt(position.x+y*sideways,position.y+x*sideways),font,0,false);
+          }
+        }
+      }
+      // Even in a dense plan never cover another label.
+      for(let k=18;!best;k+=2)consider(pt(p.x,p.y+k*h),font,0,false);
     }
-    occupied.push(best.box);
-    const q=pt(best.x,best.y);
-    if(q.x!==p.x||q.y!==p.y){
-      const dx=p.x-q.x,dy=p.y-q.y;
-      const m=Math.min(r/Math.abs(dx),h/Math.abs(dy),1);
-      rule(p,pt(q.x+dx*m,q.y+dy*m),'Leaders');
+    const {q,box,font,rotation,tip,inside}=best;
+    occupied.push(box);
+    if(!inside){
+      rule(p,tip,'Leaders');
+      leaders.push([p,tip]);
     }
-    model.push(text(q,caption,h,'Keys',true));
+    const normal=pt(-Math.sin(rotation),Math.cos(rotation));
+    rows.forEach((s,i)=>model.push(text(offset(q,normal,(i-(rows.length-1)/2)*font*1.65),s,font,'Keys',true,rotation)));
   }
   // Dimensions for openings reference the actual jambs on the measured face.
   for(const n of features){
@@ -207,6 +313,7 @@ export function writeCad(scene,details){
   }
   for(const p of scene.paths.filter(p=>p.headPoint||p.feature?.pointOnly)){
     const c=p.center,r=.75*h;
+    occupied.push(span([pt(c.x-r,c.y-r),pt(c.x+r,c.y+r)]));
     model.push(circle(c,r,'Symbols'));
     rule(pt(c.x-r,c.y),pt(c.x+r,c.y),'Symbols');
     rule(pt(c.x,c.y-r),pt(c.x,c.y+r),'Symbols');
@@ -216,16 +323,15 @@ export function writeCad(scene,details){
     if(!n.feature){
       if(n.panel){
         const id='SR'+(serial.SR=(serial.SR||0)+1);
-        marker(n.p,id,false);schedule.push({id,lines:[n.text]});
+        labels.push({n,rows:[id,...wrap(n.text,24)]});schedule.push({id,lines:[n.text]});
       }else model.push(text(n.p,n.text,Math.min(h,45),'FieldNotes'));
       continue;
     }
-    const f=n.feature,{gaps,drop,opening}=details(n);
+    const f=n.feature,info=details(n),{gaps,drop,opening}=info;
     const prefix=n.headIndex!=null?'S':n.outletIndex!=null?'G':codes[f.kind]||'X';
     const id=prefix+(serial[prefix]=(serial[prefix]||0)+1);
     const beam=drop!=null&&f.kind==='Beam';
-    const caption=beam&&f.span>h*18&&f.width>=h*2.5?id+'   DROP '+mm(drop):id;
-    marker(n.p,caption,!!opening||prefix==='S'||prefix==='C'||prefix==='G'||f.pointOnly);
+    labels.push({n,rows:planLabel(n,id,info),opening});
     const note=n.text.replace(/ · start -(\d+(?:\.\d+)?) mm · /,' · $1 mm before wall start · ');
     const lines=note.split(' · ').map(s=>s.replace(/(-?\d+\.\d{5,})(?= mm| ×|$)/g,v=>mm(+v))).filter(Boolean);
     if(f.approximate&&f.width>f.span&&!f.route&&!f.outline&&prefix!=='S'&&prefix!=='G'){
@@ -240,62 +346,64 @@ export function writeCad(scene,details){
     schedule.push({id,lines});
   }
 
-  // Keep the register and site checks outside every measured path and front.
-  const area=span(bounds);
-  const tableX=area.right+6*h,top=area.top-1.5*h,wide=59*h;
-  const headings=(x,y,title)=>{
-    model.push(text(pt(x,y),title,h*1.2,'Headings'));
-    rule(pt(x,y+h),pt(x+wide,y+h),'Headings');
-  };
-  const rowHeight=1.76*h;
-  let x=tableX,y=top;
-  const nextColumn=()=>{
-    if(y!==top)x+=wide+5*h;
-    headings(x,top,'MEASUREMENTS    /    mm');
-    y=top+3.35*h;
-  };
-  if(schedule.length)nextColumn();
-  const limit=top+Math.max(size+7*h,76*h);
-  for(const row of schedule){
-    const lines=[];
-    for(const field of row.lines){
-      const part=clean(field);
-      if(lines.length&&width(lines.at(-1)+'   /   '+part)<59)lines[lines.length-1]+='   /   '+part;
-      else lines.push(...wrap(part,59));
-    }
-    if(y>top+4*h&&y+lines.length*rowHeight>limit)nextColumn();
-    model.push(text(pt(x,y),row.id,h,'Headings'));
-    for(const [i,s] of lines.entries()){
-      model.push(text(pt(x+5.3*h,y),s,i===0?.92*h:.85*h,'FieldNotes'));
-      y+=rowHeight;
-    }
-    rule(pt(x,y-.92*h),pt(x+wide,y-.92*h));
-    y+=1.04*h;
-  }
+  // Reserve beam and duct interiors before placing nearby callouts.
+  const priority=({n})=>n.outletIndex!=null||n.headIndex!=null?2:['Beam','Duct'].includes(n.feature?.kind)?0:1;
+  labels.sort((a,b)=>priority(a)-priority(b)).forEach(marker);
+
+  // Retain the complete register as an insertable block. Its contents do not
+  // extend model-space limits or compete with the survey at Zoom Extents.
   const reviews=scene.review||[];
   const draft=reviews.some(v=>/^DRAFT\b/.test(v))||scene.notes.some(n=>n.panel);
-  if(reviews.length){
-    const checks=reviews.flatMap(v=>wrap(v,69));
-    for(const [i,s] of checks.entries()){
-      if(!i||y>=limit){
-        if(y+Math.min(checks.length+3,9)*rowHeight>=limit||i){x+=wide+5*h;y=top;}
-        else if(y>top)y+=1.7*h;
-        headings(x,y,'FIELD NOTES    /    '+(i?'CONTINUED':draft?'DRAFT':'SURVEY'));
-        y+=3.2*h;
+  const register='FIELD_MEASUREMENTS';
+  if(schedule.length||reviews.length){
+    const owner=id();
+    registerOwner=owner;
+    records.push(tag(0,'BLOCK_RECORD')+tag(5,owner)+tag(330,'9')+tag(100,'AcDbSymbolTableRecord')+tag(100,'AcDbBlockTableRecord')+
+      tag(2,register)+tag(340,0)+tag(70,0)+tag(281,1));
+    const body=[entity('BLOCK',null,owner)+tag(100,'AcDbBlockBegin')+tag(2,register)+tag(70,0)+xyz(pt(0,0))+tag(3,register)+tag(1,'')];
+    let x=0,y=0;
+    const heading=()=>{
+      body.push(text(pt(x,0),'MEASUREMENTS    /    mm',1.2*h,'Headings',false,0,owner));
+      y=3*h;
+    };
+    heading();
+    for(const row of [...schedule,...(reviews.length?[{id:'SITE',lines:reviews}]:[])]){
+      const lines=row.lines.flatMap(v=>wrap(v,59));
+      for(const [i,s] of lines.entries()){
+        const split=y>Math.max(size,80*h);
+        if(split){x+=70*h;heading();}
+        if(!i||split)body.push(text(pt(x,y),row.id,h,'Headings',false,0,owner));
+        body.push(text(pt(x+6*h,y),s,.9*h,'FieldNotes',false,0,owner));
+        y+=1.75*h;
       }
-      model.push(text(pt(x,y),s,.79*h,'FieldNotes'));y+=1.58*h;
+      body.push(line(pt(x,y-h),pt(x+64*h,y-h),'Ruling',owner));
+      y+=h;
     }
+    blocks.push(body.join('')+entity('ENDBLK',null,owner)+tag(100,'AcDbBlockEnd'));
   }
-  const title=clean(scene.title||'Measured plan');
-  const titleY=top-6*h;
-  const right=Math.max(x+wide,area.right);
-  model.push(text(pt(area.left,titleY),'SUNROOOF    /    FIELD STUDIO',1.36*h,'Headings'));
-  const titleLines=wrap(title,Math.max(18,(right-area.left)/h-46));
-  titleLines.forEach((s,i)=>model.push(text(pt(area.left+36*h,titleY-1.7*h*(titleLines.length-i-1)),s,h,'Keys')));
-  rule(pt(area.left,titleY+1.35*h),pt(right,titleY+1.35*h),'Headings');
-  const planTitle='PLAN    /    1:1 mm'+(scene.slab?'    /    FLOOR TO SLAB '+mm(scene.slab)+' mm':'')+(draft?'    /    DRAFT':'');
-  const available=(tableX-area.left)/h-2;
-  model.push(text(pt(area.left,top),width(planTitle)<=available?planTitle:'PLAN    /    1:1 mm',h,'Headings'));
+  const area=span(bounds),left=area.left,right=Math.max(area.right,left+64*h);
+  const title=wrap(scene.title||'Measured plan',(right-left)/h-32);
+  const titleY=area.top-6*h;
+  model.push(text(pt(left,titleY),'SUNROOOF',1.55*h,'Headings'));
+  title.forEach((s,i)=>model.push(text(pt(left+21*h,titleY-1.9*h*(title.length-1-i)),s,1.05*h,'Keys')));
+  rule(pt(left,titleY+1.35*h),pt(right,titleY+1.35*h),'Headings');
+  const subtitle='PLAN    /    1:1 mm'+(scene.slab?'    /    FLOOR TO SLAB '+mm(scene.slab)+' mm':'')+(draft?'    /    DRAFT':'');
+  model.push(text(pt(left,titleY+3.3*h),subtitle,h,'Headings'));
+  let y=area.bottom+3*h;
+  if(reviews.length||registerOwner){
+    rule(pt(left,y-h),pt(right,y-h),'Headings');
+    y+=1.2*h;
+    model.push(text(pt(left,y),'FIELD NOTES    /    '+(draft?'DRAFT':'SURVEY'),h,'Headings'));
+    y+=2*h;
+    const counts=new Map();
+    for(const v of reviews)counts.set(v,(counts.get(v)||0)+1);
+    for(const [v,times] of counts){
+      for(const s of wrap((times>1?times+'x  ':'')+v,(right-left)/h)){
+        model.push(text(pt(left,y),s,.82*h,'FieldNotes'));y+=1.6*h;
+      }
+    }
+    model.push(text(pt(left,y+.55*h),'Full details and gaps    /    INSERT  '+register,.83*h,'Headings'));
+  }
   return assemble(layers,records,blocks,model,span(bounds),h,id);
 }
 
