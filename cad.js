@@ -1,5 +1,5 @@
 import {DXF_TEMPLATE,MODEL_OWNER} from './dxf-template.js';
-import {arcExtrema,radiusFromRise} from './curves.js';
+import {arcExtrema,arcFrame,curvedIntersections,radiusFromRise} from './curves.js';
 
 // The drawing stays in measured model space. Only text and symbols scale with
 // the sheet. Use the same single Y-axis conversion for entities and dimensions.
@@ -13,7 +13,7 @@ const tag=(k,v)=>{
 };
 const xyz=(p,k=10)=>tag(k,p.x)+tag(k+10,-p.y)+tag(k+20,0);
 const palette={
-  Wall:[7,50],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
+  Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
   Dimensions:[5,15,0x315baf],Keys:[6,20,0xae286f],Leaders:[8,13,0x89979b],
@@ -111,6 +111,74 @@ function planLabel(n,id,info){
   return rows;
 }
 
+// A separate graphic outside the measured face. Start with the already
+// split wall paths so no wall line can run across an opening.
+function wallGraphic(paths,walls,winding,spacing){
+  const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const same=(a,b)=>length(a,b)<1e-6;
+  const parts=paths.filter(p=>p.layer==='Wall'&&p.wallIndex!=null&&!same(...p.points)).map(path=>{
+    const [a,b]=path.points,w=walls[path.wallIndex];
+    if(!path.bulge){
+      const unit=winding/length(a,b);
+      const normal=pt((b.y-a.y)*unit,(a.x-b.x)*unit);
+      return {a,b,n1:normal,n2:normal};
+    }
+    const c=arcFrame(w),sign=-winding*Math.sign(w.rise);
+    const radial=q=>pt(sign*(q.x-c.x)/c.radius,sign*(q.y-c.y)/c.radius);
+    if(sign<0)spacing=Math.min(spacing,.45*c.radius);
+    return {a,b,n1:radial(a),n2:radial(b),c,sign,rise:w.rise};
+  });
+  // Keep a short return in a recessed corner from reversing direction.
+  const joins=[];
+  for(const [i,p] of parts.entries()){
+    const next=parts[(i+1)%parts.length];
+    if(!same(p.b,next.a))continue;
+    const u=p.n2,v=next.n1,d=1+u.x*v.x+u.y*v.y;
+    const join=d>.5?pt((u.x+v.x)/d,(u.y+v.y)/d):null;
+    if(join&&winding*(u.x*v.y-u.y*v.x)<-1e-8){
+      const trim=Math.hypot(join.x-u.x,join.y-u.y);
+      spacing=Math.min(spacing,.45*Math.min(length(p.a,p.b),length(next.a,next.b))/trim);
+    }
+    joins.push({p,next,join});
+    p.endJoined=next.startJoined=true;
+  }
+  const lines=[];
+  const connect=(a,b)=>{if(!same(a,b))lines.push([a,b]);};
+  for(const p of parts){
+    p.start=offset(p.a,p.n1,spacing);
+    p.end=offset(p.b,p.n2,spacing);
+    if(p.c){
+      p.radius=p.c.radius+p.sign*spacing;
+      p.rise*=p.radius/p.c.radius;
+    }
+    p.length=length(p.start,p.end);
+    if(!p.startJoined)connect(p.a,p.start);
+    if(!p.endJoined)connect(p.b,p.end);
+  }
+  // Intersect adjacent offsets using their untrimmed frames. Editing an
+  // endpoint first would change the radius used to join the opposite end.
+  for(const {p,next,join} of joins){
+    if(same(p.end,next.start))continue;
+    if(p.c||next.c){
+      const hits=curvedIntersections(p,next).sort((a,b)=>length(p.b,a)-length(p.b,b));
+      if(hits.length&&length(p.b,hits[0])<2*spacing){
+        p.trimEnd=next.trimStart=hits[0];
+        continue;
+      }
+    }
+    if(!join){connect(p.end,next.start);continue;}
+    const corner=offset(p.b,join,spacing);
+    if(p.c)connect(p.end,corner);else p.trimEnd=corner;
+    if(next.c)connect(corner,next.start);else next.trimStart=corner;
+  }
+  for(const p of parts){
+    p.start=p.trimStart??p.start;
+    p.end=p.trimEnd??p.end;
+    if(!p.c)connect(p.start,p.end);
+  }
+  return {lines,arcs:parts.filter(p=>p.c),spacing};
+}
+
 export function writeCad(scene,details){
   let handle=0x3000;
   const id=()=>(handle++).toString(16).toUpperCase();
@@ -182,6 +250,23 @@ export function writeCad(scene,details){
       if(i||path.closed)edges.push([p,path.points.at(i-1),path]);
     });
   }
+  const graphic=wallGraphic(scene.paths,walls,winding,Math.min(size/90,1.35*h));
+  for(const [a,b] of graphic.lines){
+    rule(a,b,'WallGraphic');
+    edges.push([a,b]);
+  }
+  for(const {c,start,end,radius,rise} of graphic.arcs){
+    // DXF arcs travel counterclockwise in the upward-positive CAD frame.
+    const degrees=p=>(Math.atan2(c.y-p.y,p.x-c.x)*180/Math.PI+360)%360;
+    const [a,b]=rise>0?[start,end]:[end,start];
+    model.push(entity('ARC','WallGraphic')+tag(100,'AcDbCircle')+xyz(c)+tag(40,radius)+
+      tag(100,'AcDbArc')+tag(50,degrees(a))+tag(51,degrees(b)));
+    bounds.push(start,end);
+    for(const angle of [0,90,180,270]){
+      if((angle-degrees(a)+360)%360<=(degrees(b)-degrees(a)+360)%360)
+        bounds.push(pt(c.x+radius*Math.cos(angle*Math.PI/180),c.y-radius*Math.sin(angle*Math.PI/180)));
+    }
+  }
   // Native linear dimensions aligned with the wall with anonymous picture blocks for readers
   // which display the stored graphics instead of regenerating dimensions.
   function dimension(a,b,normal,gap,prefix,scale=1,fallback=false){
@@ -205,7 +290,7 @@ export function writeCad(scene,details){
     const body=[entity('BLOCK',null,owner)+tag(100,'AcDbBlockBegin')+tag(2,name)+tag(70,1)+xyz(pt(0,0))+tag(3,name)+tag(1,'')];
     const stroke=(p,q)=>{bounds.push(p,q);body.push(line(p,q,null,owner));};
     for(const [p,q] of [[a,A],[b,B]]){
-      stroke(offset(p,normal,.45*font),offset(q,normal,.65*font));
+      stroke(offset(p,normal,graphic.spacing+.28*font),offset(q,normal,.65*font));
       const d=pt(u.x+normal.x,u.y+normal.y);
       stroke(offset(q,d,-.43*font),offset(q,d,.43*font));
     }
@@ -390,6 +475,10 @@ export function writeCad(scene,details){
   const subtitle='PLAN    /    1:1 mm'+(scene.slab?'    /    FLOOR TO SLAB '+mm(scene.slab)+' mm':'')+(draft?'    /    DRAFT':'');
   model.push(text(pt(left,titleY+3.3*h),subtitle,h,'Headings'));
   let y=area.bottom+3*h;
+  if(graphic.lines.length||graphic.arcs.length){
+    model.push(text(pt(left,y),'Measure to inside face. Outer line is symbolic.',.82*h,'FieldNotes'));
+    y+=2.6*h;
+  }
   if(reviews.length||registerOwner){
     rule(pt(left,y-h),pt(right,y-h),'Headings');
     y+=1.2*h;

@@ -121,3 +121,48 @@ test('tilted beam text follows the run and a conflicting level never becomes a c
   assert.ok(values.includes('BEAM B1  CHECK HEIGHT'));
   assert.ok(!values.some(v=>v.includes('DROP 380')));
 });
+
+const wallInk=scene=>entities(exportDxf(scene)).filter(e=>e.fields[8]?.[0]==='Field_WallGraphic');
+
+test('outer wall graphics meet at corners in both directions without covering jambs',()=>{
+  for(const turn of [1,-1]){
+    const steps=rectangleWalls(5400,3600).map(w=>({...w,angle:w.angle*turn}));
+    const openings=[{...fixture,kind:'Door',run:500,span:1000},{...fixture,kind:'Window',run:2000,span:1200}];
+    const scene=geometry(steps,openings,3000);
+    const saved=structuredClone(scene),ink=wallInk(scene);
+    assert.deepEqual(scene,saved);
+    const top=ink.filter(e=>Math.abs(e.num(20)-60*turn)<1e-6&&Math.abs(e.num(21)-60*turn)<1e-6);
+    assert.equal(top.length,3);
+    for(const [i,[a,b]] of [[-60,500],[1500,2000],[3200,5460]].entries()){
+      near(top[i].num(10),a);near(top[i].num(11),b);
+    }
+    for(const x of [500,1500,2000,3200]){
+      assert.ok(ink.some(e=>e.num(10)===x&&e.num(11)===x&&e.num(20)===0&&e.num(21)===60*turn));
+    }
+  }
+});
+
+test('curved wall ink is concentric with the measured corner and keeps its sweep',()=>{
+  const scene=geometry(rectangleWalls(5400,3600,[0,700,0,0]),[],3000);
+  const arc=wallInk(scene).find(e=>e.type==='ARC');
+  near(arc.num(10),4700);near(arc.num(20),-700);
+  near(arc.num(40),760);
+  near((arc.num(51)-arc.num(50)+360)%360,90);
+  const face=scene.paths.find(p=>p.bulge);
+  near(face.bulge,-Math.tan(Math.PI/8));
+});
+
+test('tilted outer lines join without changing interior dimensions',()=>{
+  const steps=rectangleWalls(5000,5000);
+  steps[2].length=7000;steps[3].derived=true;
+  const scene=geometry(steps,[],3500),ink=wallInk(scene);
+  assert.equal(ink.length,4);
+  for(const [i,e] of ink.entries()){
+    const next=ink[(i+1)%4],w=scene.walls[i];
+    near(e.num(11),next.num(10));near(e.num(21),next.num(20));
+    const dx=w.end.x-w.start.x,dy=w.end.y-w.start.y;
+    for(const k of [10,11]){
+      near(((e.num(k)-w.start.x)*dy+(e.num(k+10)+w.start.y)*dx)/w.length,7000/90);
+    }
+  }
+});

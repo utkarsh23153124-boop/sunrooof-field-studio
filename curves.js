@@ -31,7 +31,7 @@ export function rectangleWalls(width,height,radii=[0,0,0,0]){
 
 const tolerance=1e-6;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-function frame(w){
+export function arcFrame(w){
   const dx=(w.end.x-w.start.x)/w.length,dy=(w.end.y-w.start.y)/w.length;
   const mid={x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2};
   const radius=radiusFromRise(w.length,w.rise);
@@ -53,9 +53,9 @@ function lineCircle(line,c){
     .map(t=>({x:line.start.x+dx*t,y:line.start.y+dy*t}));
 }
 export function curvedIntersections(a,b){
-  if(!a.rise)return lineCircle(a,frame(b)).filter(p=>onArc(b,p));
-  if(!b.rise)return lineCircle(b,frame(a)).filter(p=>onArc(a,p));
-  const c=frame(a),e=frame(b),d=dist(c,e);
+  if(!a.rise)return lineCircle(a,arcFrame(b)).filter(p=>onArc(b,p));
+  if(!b.rise)return lineCircle(b,arcFrame(a)).filter(p=>onArc(a,p));
+  const c=arcFrame(a),e=arcFrame(b),d=dist(c,e);
   if(d<tolerance){
     if(Math.abs(c.radius-e.radius)>tolerance)return [];
     return [a.start,a.end,b.start,b.end,c.crest,e.crest].filter(p=>onArc(a,p)&&onArc(b,p));
@@ -92,7 +92,7 @@ function insidePolygon(p,points){
 // The shortest distance can occur at either endpoint, an intersection or a
 // common normal between an edge and the circular face.
 export function arcFootprintGap(w,path){
-  const c=frame(w);
+  const c=arcFrame(w);
   if(path.center)return Math.max(0,pointArcGap(path.center,w,c)-path.radius);
   const points=path.points;
   if(insidePolygon(w.start,points))return 0;
@@ -110,7 +110,7 @@ export function arcFootprintGap(w,path){
 // Additional points for drawing extents. All possible horizontal/vertical extremes lie here.
 export function arcExtrema(w){
   if(!w.rise)return [];
-  const c=frame(w);
+  const c=arcFrame(w);
   return [[1,0],[-1,0],[0,1],[0,-1]].map(([x,y])=>({x:c.x+c.radius*x,y:c.y+c.radius*y})).filter(p=>onArc(w,p));
 }
 
@@ -122,7 +122,7 @@ export function loopEdges(points) {
   }).filter(e=>e.length>tolerance);
 }
 function pointGap(p,e){
-  return e.rise?pointArcGap(p,e,frame(e)):dist(p,closestOnSegment(p,e.start,e.end));
+  return e.rise?pointArcGap(p,e,arcFrame(e)):dist(p,closestOnSegment(p,e.start,e.end));
 }
 function hits(a,b){
   if(a.rise||b.rise)return curvedIntersections(a,b);
@@ -139,9 +139,9 @@ export function edgeGap(a,b){
   let best=Math.min(pointGap(a.start,b),pointGap(a.end,b),pointGap(b.start,a),pointGap(b.end,a));
   if(!a.rise&&!b.rise)return best;
   if(!a.rise)[a,b]=[b,a];
-  const c=frame(a);
+  const c=arcFrame(a);
   if(!b.rise)return Math.min(best,pointArcGap(closestOnSegment(c,b.start,b.end),a,c));
-  const d=frame(b),n=dist(c,d);
+  const d=arcFrame(b),n=dist(c,d);
   if(n>tolerance)for(const sign of [-1,1]){
     const p={x:c.x+sign*c.radius*(d.x-c.x)/n,y:c.y+sign*c.radius*(d.y-c.y)/n};
     if(onArc(a,p))best=Math.min(best,pointArcGap(p,b,d));
@@ -159,7 +159,7 @@ export function containsPoint(edges,p){
       continue;
     }
     // Split at horizontal tangents so each half-open interval crosses once.
-    const c=frame(edge);
+    const c=arcFrame(edge);
     const split=[a,...arcExtrema(edge).filter(q=>Math.abs(q.x-c.x)<tolerance&&dist(q,a)>tolerance&&dist(q,b)>tolerance),b];
     for(let i=1;i<split.length;i++){
       const l=split[i-1],r=split[i];
@@ -173,7 +173,7 @@ export function containsPoint(edges,p){
 function edgeMiddle(e,a,b){
   const p={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
   if(!e.rise)return p;
-  const c=frame(e),n=dist(c,p);
+  const c=arcFrame(e),n=dist(c,p);
   if(n<tolerance)return c.crest;
   return {x:c.x+(p.x-c.x)*c.radius/n,y:c.y+(p.y-c.y)*c.radius/n};
 }
