@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = Path(__file__).resolve().parent
-SHELL = {'app.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
+SHELL = {'cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
          'manifest.webmanifest', 'field-180.png', 'field-192.png', 'field-512.png',
          'brand/wordmark.png', 'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
          'offline-worker.js', 'survey-storage.js', 'dxf-template.js'}

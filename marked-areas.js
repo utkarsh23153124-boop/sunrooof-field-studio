@@ -1,3 +1,4 @@
+import {labelTransform,viewSide,screenAngle} from './plan-view.js';
 // All boxes are in the measured room's reference frame, in mm. Keep the
 // original box immutable so pointer cancellation and undo are lossless.
 const eps=1e-6;
@@ -45,7 +46,7 @@ export function markHit(regions,index,p,scale,touch){
   return i<0?null:{index:i,handle:'move'};
 }
 
-export function markEditor({state,panel,board,measure,button,words,put,inputMm,unit,paint,point}){
+export function markEditor({state,panel,board,world,measure,button,words,put,inputMm,unit,paint,point}){
   const {frame,regions,redo,marks}=state;
   const room=frame.room;
   const snapshot=()=>({regions,index:marks.index,billing:state.billing,active:state.active});
@@ -96,7 +97,20 @@ export function markEditor({state,panel,board,measure,button,words,put,inputMm,u
   }
   const message=words('p','');message.setAttribute('role','alert');
   const apply=words('button','Apply');apply.className='primary';
-  form.append(words('small','Offsets start at the top left of the room bounds.'),message,
+  const originHint=words('small','');
+  let currentView;
+  function orientFields(){
+    const pose=world.viewPose;
+    if(currentView===pose)return;
+    currentView=pose;
+    const left=viewSide('Left',pose).toLowerCase(),top=viewSide('Top',pose).toLowerCase();
+    for(const [k,name] of [['x','From '+left],['y','From '+top],['w',pose.rotation%180?'Height':'Width'],['h',pose.rotation%180?'Width':'Height']]){
+      inputs[k].previousSibling.textContent=name+' ('+unit+')';
+    }
+    originHint.textContent='Offsets start at the '+(pose.rotation%180?left+' '+top:top+' '+left)+' of the room bounds.';
+  }
+  orientFields();
+  form.append(originHint,message,
     button('Remove area',()=>state.setMarks(regions.filter((_,i)=>i!==marks.index),Math.min(marks.index,regions.length-2))),apply);
   const dimensions=b=>measure(b.w)+' × '+measure(b.h);
   const describe=(b,error='')=>{
@@ -132,7 +146,10 @@ export function markEditor({state,panel,board,measure,button,words,put,inputMm,u
   const hit=e=>markHit(regions,marks.index,frame.local(point(e)),scale(),e.pointerType==='touch');
   state.markCursor=e=>{
     const handle=hit(e)?.handle;
-    board.style.cursor=handle==='move'?'move':handle?handle+'-resize':'';
+    if(!handle||handle==='move'){board.style.cursor=handle||'';return;}
+    const [x,y]=handles[handle];
+    const angle=screenAngle(frame.angle+Math.atan2(y-.5,x-.5)*180/Math.PI,world.viewPose);
+    board.style.cursor=['ew','nwse','ns','nesw'][Math.round(angle/45)%4]+'-resize';
   };
   state.startMark=e=>{
     const match=hit(e);
@@ -174,6 +191,7 @@ export function markEditor({state,panel,board,measure,button,words,put,inputMm,u
     else describe(selected());
   };
   state.drawGrips=(group,box)=>{
+    orientFields();
     const s=scale(),d=state.markPress,colour=d?.error?'#b13625':'#006959';
     const add=(name,attrs)=>{
       const el=document.createElementNS(group.namespaceURI,name);
@@ -190,7 +208,7 @@ export function markEditor({state,panel,board,measure,button,words,put,inputMm,u
       const text=dimensions(box),width=text.length*6.9+22;
       const transform='translate('+p.x+' '+p.y+') scale('+(1/s)+')';
       add('rect',{x:-width/2,y:-14,width,height:28,rx:8,transform,fill:colour});
-      add('text',{transform,'text-anchor':'middle',y:4,fill:'white','font-size':12,'font-weight':600}).textContent=text;
+      add('text',{transform:transform+' '+labelTransform(0,world.viewPose),'text-anchor':'middle',y:4,fill:'white','font-size':12,'font-weight':600}).textContent=text;
     }
   };
 }

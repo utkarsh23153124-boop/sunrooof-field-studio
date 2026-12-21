@@ -2,6 +2,20 @@
 
 Draw a measured room on site and export its editable geometry to DXF. The standalone app runs in a browser and saves rooms in local browser storage.
 
+## Cloud rooms
+
+Use **Sign in** on the deployed HTTPS site. On first use, enter an approved email and choose **Email me a sign-in link**. Open the link on the device that needs access. Under **Cloud rooms**, set a Field Studio password to sign in on other devices. The Supabase dashboard has separate credentials.
+
+Guest work stays local. **Copy a room from this device** creates a cloud copy of a guest drawing in the signed-in workspace. Subsequent edits to the guest original stay separate. Signed-in room edits and the last valid SUNROOOF placement save first on the device, then upload after a short delay. Cloud data contains measurements and placement parameters. Generate the PDF and DXF on demand. Keep offline devices signed in, reconnect and wait for **Synced** before switching devices. Open **Synced → Refresh** and select the latest room on the other device. Select **SUNROOOF** to recheck and display the saved placement.
+
+**Conflict → Keep both versions** saves the device version as another room. **History** can copy any of up to five earlier synced revisions. This rolling history does not replace external backups. Export important final drafts separately. Sign out on shared devices after all edits sync. Browser storage is device-specific and may be cleared by the OS.
+
+### Supabase operations
+
+The reviewed schema in `supabase/migrations` targets a dedicated project and restricts new Auth accounts to enabled staff. The initial admin is provisioned separately. Only the dashboard operator can edit staff. Use lowercase verified work emails with roles `admin`, `surveyor` or `designer`. Configure custom SMTP before onboarding staff outside the Supabase organization. To assign a room via the SQL editor, set `designer` to an enabled designer email and set `revision = revision + 1, mutation = gen_random_uuid()` in the same update, filtering on room ID and expected revision. Owners and assigned designers can edit their rooms. Admins see all. Revoking access prevents future cloud reads but cannot erase an offline copy.
+
+The browser bundle uses the public key and the unmodified MIT-licensed Supabase JS 2.117.2 UMD distribution. Never add server keys to this repository. The service worker caches only the static app. Keep Auth's Site URL set to the production origin.
+
 ## Run locally
 
 From this directory, run the following command and open [Field Studio](http://localhost:5098/field/).
@@ -77,7 +91,7 @@ node --test test/*.mjs
 
 Run `node build.mjs` and serve `dist/` at the site root. Vercel builds this static app from the repository. It includes panel geometry, rules and on-device exports. Pricing is available only with the private planner.
 
-Use the rotate arrow next to the zoom controls to turn the drawing clockwise by 90°. Four taps return to the original view. With the drawing focused, press R or Shift+R to turn either way. Fit keeps the current orientation. The view is remembered per room on this device. Survey coordinates and CAD and PDF orientation stay unchanged.
+Use the rotate arrow next to the zoom controls to turn the drawing clockwise by 90°. Four taps return to the previous orientation. **Flip H** swaps left and right. **Flip V** swaps top and bottom. Tap the same button again to undo a flip. Both flips follow the screen even after rotation. With the drawing focused, press R or Shift+R to turn either way. Fit keeps the current orientation. The view is remembered per room on this device. Survey coordinates and CAD and PDF orientation stay unchanged.
 
 Tap a distance on the plan, including after zooming. For a gap between two SUNROOOFs, choose which frame should move and enter the edge-to-edge distance. The other frame stays fixed. Only valid placements can be applied.
 
@@ -129,7 +143,7 @@ Choose **Facing** in **Align centre with** to line up with the midpoint of a doo
 
 Use **+ Area** to add a mark. Tap a mark or use the area list to select it. **Remove area** is under **Edit size & position**. Undo and Redo track mark changes during this session, including Clear. Pinch zoom and cancelled drags preserve the original area. Every proposed product must lie inside a mark and every mark must receive a product. Actual walls and obstacles still govern clearances. A mark is a search limit, so the product keeps its catalogue size.
 
-Select a design card and a finish to see its frame, glazing and panels. In Automatic or Marked, **Move or rotate SUNROOOF** adjusts the recommended products directly while keeping the catalogue sizes, clearance checks and any area constraints. **Back to suggestions** drops these manual adjustments and returns to the area controls. Use **Save post draft** first to keep a copy. Finish changes rerun the fit check. **Post DXF** exports the selected product linework and **Save post draft** records the marked areas and placements. Tap any portion to see its four wall gaps measured from the middle of its outer edges, plus distances to the mark if present. Expand **All gaps** to see the shortest distances to walls, measured obstacles and other portions. A vertical gap is labelled **below**. The saved draft carries the four readings in mm. Reopening recalculates all distances from the survey. Save a draft to keep the selection across reloads. With a linked pre-layout, **Approved** checks the original selection. The other three modes create new proposals.
+Select a design card and a finish to see its frame, glazing and panels. In Automatic or Marked, **Move or rotate SUNROOOF** adjusts the recommended products directly while keeping the catalogue sizes, clearance checks and any area constraints. **Back to suggestions** drops these manual adjustments and returns to the area controls. Use **Save post draft** first to keep a copy. Finish changes rerun the fit check. **Post DXF** exports the selected product linework and **Save post draft** records the marked areas and placements. Tap any portion to see its four wall gaps measured from the middle of its outer edges, plus distances to the mark if present. Expand **All gaps** to see the shortest distances to walls, measured obstacles and other portions. A vertical gap is labelled **below**. The saved draft carries the four readings in mm. Reopening recalculates all distances from the survey. The selected layout is saved with the room. Download a draft for a separate backup. With a linked pre-layout, **Approved** checks the original selection. The other three modes create new proposals.
 
 ### Review and matching an approved design
 

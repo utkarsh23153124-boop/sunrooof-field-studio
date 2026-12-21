@@ -1,4 +1,4 @@
-import {screenScale,readableAngle,viewSide,viewOrder} from './plan-view.js';
+import {screenScale,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {parseLength,formatLength,units as lengthUnits} from './model.js';
 export {markEditor} from './marked-areas.js';
 // The private planner supplies the same panel and glazing geometry as the
@@ -9,7 +9,7 @@ const add=(parent,tag,attrs)=>{
   parent.append(el);
   return el;
 };
-const viewRotation=board=>Number(board.dataset.rotation)||0;
+
 const box=r=>({x:r.x,y:r.y,width:r.w,height:r.h});
 const rectPath=r=>`M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}Z`;
 const line=(g,attrs)=>add(g,'path',{'vector-effect':'non-scaling-stroke',fill:'none',...attrs});
@@ -147,14 +147,14 @@ function paintDimensions(board,frame,u,readings,invalid,measure,edit){
         cx=to.x;cy=to.y;
       }
     }
-    const mid=add(group,'g',{transform:'translate('+cx+' '+cy+') rotate('+readableAngle(turn?-90:0,frame.angle+viewRotation(board))+') scale('+(1/scale)+')'});
+    const mid=add(group,'g',{transform:'translate('+cx+' '+cy+') '+labelTransform(turn?-90:0,board.viewPose,frame.angle)+' scale('+(1/scale)+')'});
     if(edit){
       const side=sideNames.indexOf(g.side);
       mid.setAttribute('data-edit-product-gap',g.side);
       if(portion)mid.setAttribute('data-to-portion',g.end.portion+1);
       mid.setAttribute('tabindex','0');
       mid.setAttribute('role','button');
-      mid.setAttribute('aria-label','Edit '+viewSide(g.side,viewRotation(board))+' gap to '+g.end.label+', '+label);
+      mid.setAttribute('aria-label','Edit '+viewSide(g.side,board.viewPose)+' gap to '+g.end.label+', '+label);
       const pad=vertical&&!turn?Math.min(17,Math.max(10,span/2-14)):17;
       add(mid,'rect',{x:-width/2,y:-pad,width,height:2*pad,fill:'transparent','pointer-events':'all'});
       mid.addEventListener('editgap',()=>edit(side));
@@ -200,11 +200,10 @@ export function gapInspector(ctx){
   }
   const launch=button('Centre & gaps',()=>openAlignment(ctx,shown),'open-centre');
   if(state.mode!=='approved')root.append(launch);
-  let orientation=viewRotation(board);
+  let orientation=board.viewPose;
   state.repaint=()=>{
-    const angle=viewRotation(board);
-    if(orientation!==angle){
-      orientation=angle;
+    if(orientation!==board.viewPose){
+      orientation=board.viewPose;
       state.orientManual?.();
       state.alignment?.orient();
       if(shown)return showReadings(shown.units,shown.index,shown.level,shown.invalid);
@@ -214,7 +213,7 @@ export function gapInspector(ctx){
   };
   return showReadings;
   function showReadings(units,index,level,invalid=false){
-    orientation=viewRotation(board);
+    orientation=board.viewPose;
     root.hidden=false;
     const u=units[index],data=geometry.productGaps({...frame,underDucts:true,underBeams:true,top:level.top},units,index);
     const objectRefs=new Map();
@@ -349,7 +348,7 @@ export function manualEditor(ctx){
   precise.append(el('summary','Set an exact wall gap'),form);
   for(const name of sideNames)side.add(new Option(name,name));
   state.orientManual=()=>{
-    for(const option of side.options)option.textContent=viewSide(option.value,viewRotation(board));
+    for(const option of side.options)option.textContent=viewSide(option.value,board.viewPose);
   };
   state.orientManual();
   side.setAttribute('aria-label','Wall side');value.setAttribute('aria-label','Distance to wall');
@@ -532,7 +531,7 @@ function openAlignment(ctx,shown){
   form.append(sideName,input,el('button','Set'));body.append(form);
   const actions=lineRow('centre-axis');
   for(const [label,mode,icon] of [['Horizontal','x','↔'],['Vertical','y','↕'],['Both','both','✥']]){
-    const b=button('',()=>align(mode==='both'||viewRotation(board)%180===0?mode:mode==='x'?'y':'x'));b.dataset.axis=mode;
+    const b=button('',()=>align(mode==='both'||board.viewPose.rotation%180===0?mode:mode==='x'?'y':'x'));b.dataset.axis=mode;
     b.append(el('span',icon),el('strong',label));actions.append(b);
   }
   const runs=frame.obstacles.filter(o=>['Beam','Duct'].includes(o.kind)&&o.edges?.length===4&&
@@ -610,7 +609,7 @@ function openAlignment(ctx,shown){
   function choose(i){
     selected=selected===i?-1:i;refresh(false);
   }
-  const names=sideNames.map(name=>viewSide(name,viewRotation(board)));
+  const names=sideNames.map(name=>viewSide(name,board.viewPose));
   const buttons=names.map((name,i)=>{
     const b=button('',()=>choose(i));b.dataset.edge=name;b.style.order=sideNames.indexOf(name);grid.append(b);return b;
   });
@@ -698,7 +697,7 @@ function openAlignment(ctx,shown){
   function orient(){
     const value=input.value;
     buttons.forEach((b,i)=>{
-      names[i]=viewSide(sideNames[i],viewRotation(board));
+      names[i]=viewSide(sideNames[i],board.viewPose);
       b.dataset.edge=names[i];b.style.order=sideNames.indexOf(names[i]);
     });
     refresh(false);
@@ -720,7 +719,7 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
   const drop=catalog.designs.find(d=>d.code===units[0].family).installationDrop;
   const dialog=el('dialog',null,'product-gap');
   dialog.setAttribute('aria-labelledby','gapTitle');
-  const orientation=viewRotation(ctx.board);
+  const orientation=ctx.board.viewPose;
   const form=el('form'),title=el('h2','Edit '+viewSide(reading.side,orientation).toLowerCase()+' gap');
   title.id='gapTitle';
   const name=index===null?'All portions':units[index].code+(units.length>1?' · Portion '+(index+1):'');

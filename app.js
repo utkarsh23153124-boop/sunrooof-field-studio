@@ -1,4 +1,5 @@
-import {viewBoxFor,panBy,screenScale,readableAngle,viewSide,viewOrder} from './plan-view.js';
+import {account,workspace as roomWorkspace,editRecord} from './cloud-store.js';
+import {viewBoxFor,panBy,screenScale,viewPose,changeView,screenAngle,roomAngle,viewTransform,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
 import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
@@ -44,7 +45,7 @@ function directed(el,positive,negative){
 function wallDirections(w){
   const axis=[0,90,180,270].map(directionName);
   const d=(Math.round(w.angle/90)%4+4)%4;
-  if(Math.abs(w.angle/90-Math.round(w.angle/90))>.001)return [['Along wall','Before start'],['Right of wall','Left of wall']];
+  if(Math.abs(w.angle/90-Math.round(w.angle/90))>.001)return [['Along wall','Before start'],handed('Right of wall','Left of wall')];
   return [[axis[d],axis[(d+2)%4]],[axis[(d+1)%4],axis[(d+3)%4]]];
 }
 function put(input,mm,digits=8){
@@ -168,6 +169,12 @@ function drawScale(pxPerMm){
 // Local training link uses its own room index so trying the example cannot replace a survey.
 const localDemo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo');
 const suffix=localDemo==='sunrooof'?'-product-demo':localDemo==='outlets'?'-outlet-demo':localDemo==='sprinklers'?'-sprinkler-demo-v2':'';
+const workspaceId=suffix?'':account();
+const roomStore=roomWorkspace(workspaceId);
+let cloud;
+function draftRecord(data,old){
+  return editRecord(data,old?JSON.parse(old)?.sync:null,workspaceId);
+}
 const firstKey='sunrooof-field-v1'+suffix, roomsKey='sunrooof-survey-rooms-v1'+suffix;
 function exampleSprinklers(){
   const common={type:'feature',wall:0,side:1,positionSource:'measured offsets'};
@@ -210,16 +217,16 @@ function drawingMode(closed){return preferredMode==='auto'||preferredMode==='wal
 let zoom=1, pan={x:0,y:0}, panStart, history=[];
 let savedRaw=null, roomReadable=false, unsaved=false;
 try {
-  if(suffix&&localStorage.getItem(firstKey)===null&&localStorage.getItem(roomsKey)===null){
+  if(suffix&&roomStore.getItem(firstKey)===null&&roomStore.getItem(roomsKey)===null){
     const demoActions=localDemo==='sunrooof'?
       [{type:'survey',site:'Sunrooof demo',slab:3200},...rectangleWalls(6200,5000)]:
       localDemo==='sprinklers'?exampleSprinklers():exampleOutlets();
-    localStorage.setItem(firstKey,JSON.stringify({actions:demoActions,history:[]}));
-    localStorage.setItem(roomsKey,JSON.stringify({current:firstKey,rooms:[{key:firstKey,name:demoActions[0].site}]}));
+    roomStore.setItem(firstKey,JSON.stringify({actions:demoActions,history:[]}));
+    roomStore.setItem(roomsKey,JSON.stringify({current:firstKey,rooms:[{key:firstKey,name:demoActions[0].site}]}));
   }
-  const index=readRooms(localStorage.getItem(roomsKey), firstKey);
+  const index=readRooms(roomStore.getItem(roomsKey), firstKey);
   rooms=index.rooms;key=index.current;
-  savedRaw=localStorage.getItem(key);
+  savedRaw=roomStore.getItem(key);
   ({actions,history}=decodeDraft(savedRaw));
   roomReadable=true;
 } catch {
@@ -228,15 +235,16 @@ try {
 const planWorld=document.createElementNS(board.namespaceURI,'g');
 board.append(planWorld);
 const planScale=()=>screenScale(planWorld.getScreenCTM());
-function storedRotation(){
+function storedView(){
   try{
-    const angle=Number(localStorage.getItem(key+':view-angle'));
-    if([90,180,270].includes(angle))return angle;
-  }catch{/* Rotation still works without device storage. */}
-  return 0;
+    const angle=Number(roomStore.getItem(key+':view-angle'));
+    const flip=roomStore.getItem(key+':view-flip');
+    return viewPose([90,180,270].includes(angle)?angle:0,flip==='x'||flip==='xy',flip==='y'||flip==='xy');
+  }catch{return viewPose();}
 }
-let rotation=storedRotation();
-const screenDirection=angle=>((angle+rotation)%360+360)%360;
+let pose=storedView();
+const screenDirection=angle=>screenAngle(angle,pose);
+const handed=(right,left)=>pose.sign>0?[right,left]:[left,right];
 const directionName=angle=>['Right →','Down ↓','Left ←','Up ↑'][screenDirection(angle)/90];
 const steps=()=>actions.filter(a=>a.type==='wall');
 const features=()=>actions.filter(a=>a.type==='feature');
@@ -259,16 +267,14 @@ function displayedScene(){
   return geometry(steps(),[...objects,lastValid],roomDetails(actions).slab);
 }
 function orientText(el){
-  if(rotation===90||rotation===180){
-    const x=Number(el.getAttribute('x')),y=Number(el.getAttribute('y'))-.34*Number(el.getAttribute('font-size'));
-    el.setAttribute('transform','rotate(180 '+x+' '+y+')');
-  }
+  const x=Number(el.getAttribute('x')),y=Number(el.getAttribute('y'))-.34*Number(el.getAttribute('font-size'));
+  el.setAttribute('transform',`translate(${x} ${y}) ${labelTransform(0,pose)} translate(${-x} ${-y})`);
 }
 const svg=(name,attrs,text)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
   for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
   if(text!=null) el.textContent=typeof text==='string'?displayMeasures(text):text;
-  if(name==='text'&&attrs.class==='dimension-value')orientText(el);
+  if(name==='text'&&(attrs.class==='dimension-value'||attrs['data-head-end']!=null))orientText(el);
   planWorld.append(el);
   return el;
 };
@@ -310,7 +316,7 @@ function wallDimension(n,w,sign,scale,font,boxes,editable){
   const a=w.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),offset=20/scale;
   const x=n.p.x+sign*s*offset,y=n.p.y-sign*c*offset;
   const dx=(Math.abs(c)*width+Math.abs(s)*font)/2+3/scale,dy=(Math.abs(s)*width+Math.abs(c)*font)/2+3/scale;
-  const group=svg('g',{transform:'translate('+x+' '+y+') rotate('+readableAngle(w.angle,rotation)+')',
+  const group=svg('g',{transform:'translate('+x+' '+y+') '+labelTransform(w.angle,pose),
     ...(editable?{class:'wall-measure','data-edit-wall':w.index,role:'button',tabindex:0,'aria-label':'Edit wall measurement '+text.textContent}:{})});
   const r=w.length/2,t=4/scale,g=width/2+5/scale;
   const d='M'+(-r)+' 0H'+(-g)+' M'+g+' 0H'+r+' M'+(-r-t)+' '+t+'l'+(2*t)+' '+(-2*t)+' M'+(r-t)+' '+t+'l'+(2*t)+' '+(-2*t);
@@ -349,7 +355,7 @@ function beamCaption(f,frame,scale,font,boxes,target){
       if(Math.min(frac,1-frac)*frame.L<len/2+2/scale)continue;
       const {x,y}=frame.at(frac*frame.L,frame.W/2+(padding<0?-2/scale:0));
       if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
-      el.setAttribute('transform','translate('+x+' '+y+') rotate('+readableAngle(angle,rotation)+')');
+      el.setAttribute('transform','translate('+x+' '+y+') '+labelTransform(angle,pose));
       boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
       return true;
     }
@@ -368,7 +374,7 @@ function callout(n,f,scale,font,boxes,target,walls){
     class:'object-callout',fill:ink,stroke:'white','stroke-width':3/scale,'paint-order':'stroke'},label);
   const half=labelWidth(el)/2,pt=n.p,pts=footprint(walls[f.wall],f);
   const dx=Math.max(...pts.map(q=>Math.abs(q.x-pt.x))),dy=Math.max(...pts.map(q=>Math.abs(q.y-pt.y)));
-  const v=board.viewBox.baseVal,swap=rotation%180;
+  const v=board.viewBox.baseVal,swap=pose.rotation%180;
   const view=swap?{x:v.x+(v.width-v.height)/2,y:v.y+(v.height-v.width)/2,width:v.height,height:v.width}:v;
   const dir=pt.x>view.x+view.width/2?-1:1,vert=pt.y>view.y+view.height/2?-1:1;
   const candidates=[];
@@ -427,7 +433,7 @@ function dimensionGaps(walls,objects,boxes,scale){
       const r=span/2,k=need/2-2;
       if(pair)seen.add(pair);
       const group=svg('g',{class:'sheet-gap','pointer-events':'none',
-        transform:'translate('+x+' '+y+') rotate('+readableAngle(vertical?-90:0,rotation)+') scale('+(1/scale)+')'});
+        transform:'translate('+x+' '+y+') '+labelTransform(vertical?-90:0,pose)+' scale('+(1/scale)+')'});
       const d='M'+(-r)+' 0H'+(-k)+' M'+k+' 0H'+r+' M'+(-r-2)+' 2l4 -4 M'+(r-2)+' 2l4 -4';
       group.append(svg('path',{d,stroke:'#68847b','stroke-width':1,fill:'none'}),
         svg('text',{x:0,y:3.8,'text-anchor':'middle','font-size':11,fill:'#346156','font-weight':550,stroke:'white','stroke-width':2,'paint-order':'stroke'},text));
@@ -437,9 +443,9 @@ function dimensionGaps(walls,objects,boxes,scale){
 }
 let camera=null,settleView=0,registerSnapshot=null;
 function positionViewport(){
-  const {cx,cy,box}=viewBoxFor(camera,pan,zoom,rotation);
+  const {cx,cy,box}=viewBoxFor(camera,pan,zoom,pose.rotation);
   board.setAttribute('viewBox',box.join(' '));
-  planWorld.setAttribute('transform','rotate('+rotation+' '+cx+' '+cy+')');
+  planWorld.setAttribute('transform',viewTransform(pose,cx,cy));
 }
 // Keep the same SVG nodes throughout trackpad, pan and pinch gestures.
 // Reflow labels at the final zoom, not on every event.
@@ -503,7 +509,13 @@ function draw(){
       width:Math.max(...xs)-Math.min(...xs)+2*pad,height:Math.max(...ys)-Math.min(...ys)+2*pad,zoom}:null;
     if(camera)positionViewport();else board.setAttribute('viewBox','-1500 -1500 3000 3000');
   }
-  if(!camera)planWorld.setAttribute('transform','rotate('+rotation+')');
+  if(!camera)planWorld.setAttribute('transform',viewTransform(pose));
+  planWorld.viewPose=pose;
+  const {rotation,flipX,flipY}=pose;
+  for(const [id,on] of [['flipHorizontal',flipX],['flipVertical',flipY]]){
+    $(id).disabled=!walls.length&&!on;
+    $(id).setAttribute('aria-pressed',String(on));
+  }
   const rotate=$('rotateView');
   rotate.disabled=!walls.length&&!rotation;
   rotate.querySelector('span').textContent=rotation?rotation+'°':'';
@@ -608,7 +620,9 @@ function draw(){
        callout(n,n.feature,scale,labelSize,labelBoxes,target,walls))continue;
     if(compactNotes&&n.feature?.kind==='FirePipe')continue;
     const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text.replace(/([\d.]+) chord, rise ([\d.-]+), R /, '$1 mm chord, rise $2 mm, R ');
-    const primaryLabel=svg('text',{...target,x:n.p.x,y:n.p.y-labelSize*.25,'font-size':labelSize,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},label);
+    const compactLabel=narrowWorkspace.matches&&!printView&&zoom===1
+      ?label.replace(' calculated',' calc.').replace(' · Clear width ',' · Clear '):label;
+    const primaryLabel=svg('text',{...target,x:n.p.x,y:n.p.y-labelSize*.25,'font-size':labelSize,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},compactLabel);
     if(n.feature?.route&&editableLabels)primaryLabel.setAttribute('data-route-label',ref);
     const labels=[primaryLabel];
     if(n.feature){
@@ -622,7 +636,7 @@ function draw(){
     }
     const bounds=labels.map(label=>{
       // Small optical font sizes can be wider than the cached 100px estimate.
-      const width=labelWidth(label)*(n.feature?.outlets?.length?1.12:1),height=Number(label.getAttribute('font-size'))*1.16;
+      const width=labelWidth(label)*(n.feature?.outlets?.length?1.12:1.06)+4/scale,height=Number(label.getAttribute('font-size'))*1.16;
       return {x:Number(label.getAttribute('x'))-width/2,y:Number(label.getAttribute('y'))-height*.8,width,height};
     });
     let left=Math.min(...bounds.map(b=>b.x)), right=Math.max(...bounds.map(b=>b.x+b.width));
@@ -676,8 +690,8 @@ function draw(){
   if(placement&&!placement.gap){
     const {w,side}=placement;
     const a=w.angle*Math.PI/180;
-    const dir=['below','left of','above','right of'][((Math.round(screenDirection(w.angle)/90)+(side<0?2:0))%4+4)%4];
-    $('sideHint').textContent='W'+(w.index+1)+' · '+(Math.abs(w.angle%90)>.001?(side===1?'Right of arrow':'Left of arrow'):dir+' wall');
+    const dir=['below','left of','above','right of'][((Math.round(screenDirection(w.angle)/90)+(side*pose.sign<0?2:0))%4+4)%4];
+    $('sideHint').textContent='W'+(w.index+1)+' · '+(Math.abs(w.angle%90)>.001?(side*pose.sign===1?'Right of arrow':'Left of arrow'):dir+' wall');
     $('flipRun').hidden=placement.round||$('mode')?.value==='full'||!$('orient')||$('orient').value==='wall';
     const mid=along(w,w.length/2),point=along(w,w.length/2,side*24/scale);
     const arrow=(from,to,dx,dy,color)=>{
@@ -748,11 +762,11 @@ function draw(){
       const label=document.createElement(editable?'button':'span');
       if(editable){
         label.type='button';label.dataset.side=g.side;
-        label.setAttribute('aria-label','Edit '+viewSide(g.side,rotation).toLowerCase()+' wall gap, '+Number(g.mm.toFixed(1))+' mm');
+        label.setAttribute('aria-label','Edit '+viewSide(g.side,pose).toLowerCase()+' wall gap, '+Number(g.mm.toFixed(1))+' mm');
       }
       const value=Number.isFinite(g.mm)?gapReading(g.mm):fit?.closed?'Check':'Open';
       const side=document.createElement('small'),reading=document.createElement('strong'),face=document.createElement('em');
-      side.textContent=viewSide(g.side,rotation)+' ';label.style.order=viewOrder(g.side,rotation);reading.textContent=value;
+      side.textContent=viewSide(g.side,pose)+' ';label.style.order=viewOrder(g.side,pose);reading.textContent=value;
       face.textContent=g.wall!=null?(g.onWall?' · on W':' · W')+(g.wall+1):g.end?' · face':'';
       label.className=g.outside?'gap-cell outside':'gap-cell';label.append(side,reading,face);values.append(label);
       if(!g.end)continue;
@@ -947,12 +961,13 @@ function persist(){
   unsaved=true;
   try {
     if (!roomReadable) throw Error('Original survey could not be read.');
-    if (localStorage.getItem(key)!==savedRaw) throw Error('Another tab changed this survey.');
-    const raw=JSON.stringify({actions,history});
-    localStorage.setItem(key,raw);
-    savedRaw=raw; unsaved=false; saveProblem='';
+    if (roomStore.getItem(key)!==savedRaw) throw Error('Another tab changed this survey.');
+    const prior=JSON.parse(savedRaw)?.post;
+    const raw=draftRecord({actions,history,post:prior?{...prior,review:true}:null},savedRaw);
+    roomStore.setItem(key,raw);
+    savedRaw=raw; unsaved=false; saveProblem='';cloud?.schedule();
   } catch(err) {
-    saveProblem=err.message+' Keep this tab open and export your plan.';
+    saveProblem=(err.name==='QuotaExceededError'?'Device storage full.':err.message)+' Keep this tab open and export your plan.';
   }
   closePlan();
   draw();scheduleSurveyCheck();
@@ -1005,15 +1020,15 @@ function heightSummary(details){
 function wallForm(angle=0,original,display=original,drawn=false){
   const needHeight=!sketching&&!steps().length&&!roomHeight(roomDetails(actions));
   clearWallPreview();
-  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[...[0,90,180,270].map(a=>[a,directionName(a)]),['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX',rotation%180?'Vertical distance (mm)':'Horizontal distance (mm)')+signedInput('offsetY',rotation%180?'Horizontal distance (mm)':'Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
+  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[...[0,90,180,270].map(a=>[a,directionName(a)]),['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX',pose.rotation%180?'Vertical distance (mm)':'Horizontal distance (mm)')+signedInput('offsetY',pose.rotation%180?'Horizontal distance (mm)':'Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
     const dir=$('dir').value;
     const xy=dir==='xy', curved=$('shape').selectedIndex!==0;
     const length=xy?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
-    const heading=xy?Math.atan2(val('offsetY'),val('offsetX'))*180/Math.PI:dir==='custom'?val('deg')-rotation:Number(dir);
+    const heading=xy?Math.atan2(val('offsetY'),val('offsetX'))*180/Math.PI:dir==='custom'?roomAngle(val('deg'),pose):Number(dir);
     const byRadius=curved&&$('curveMethod').value==='radius';
     const rise=curved?(byRadius?riseFromRadius(length,val('radius')):val('rise')):0;
     if(curved && !(rise>0))throw Error('Enter the measured midpoint gap or radius.');
-    const step={type:'wall',length,angle:(heading%360+360)%360,rise:$('shape').selectedIndex===2?-rise:rise};
+    const step={type:'wall',length,angle:(heading%360+360)%360,rise:pose.sign*($('shape').selectedIndex===2?-rise:rise)};
     if(!xy&&parts())Object.assign(step,parts());
     else if(!xy&&original?.parts&&length===original.length)Object.assign(step,{parts:original.parts,operator:original.operator});
     if(!xy&&siteLength!=null&&Math.abs(siteLength-length)>.005){
@@ -1111,7 +1126,7 @@ function wallForm(angle=0,original,display=original,drawn=false){
     if(original.offsetX!=null){$('dir').value='xy';put($('offsetX'),original.offsetX);put($('offsetY'),original.offsetY);}
     if(original.curveMethod==='radius'){$('curveMethod').value='radius';put($('radius'),original.measuredRadius);}
     $('deg').value=screenDirection(angle);
-    $('shape').selectedIndex=original.rise===0?0:original.rise>0?1:2;
+    $('shape').selectedIndex=original.rise===0?0:original.rise*pose.sign>0?1:2;
     $('riseBox').hidden=!original.rise;
     if(original.rise)put($('rise'),Math.abs(original.rise));
   }
@@ -1165,16 +1180,16 @@ function switchRoom(next){
     persist();
     if (unsaved) throw Error(saveProblem);
   }
-  const raw=localStorage.getItem(next);
+  const raw=roomStore.getItem(next);
   const draft=decodeDraft(raw);
-  const index=readRooms(localStorage.getItem(roomsKey),firstKey);
+  const index=readRooms(roomStore.getItem(roomsKey),firstKey);
   const nextRoom=rooms.find(r=>r.key===next);
   if (!index.rooms.some(r=>r.key===next)) index.rooms.push(nextRoom);
-  localStorage.setItem(roomsKey,JSON.stringify({current:next,rooms:index.rooms}));
+  roomStore.setItem(roomsKey,JSON.stringify({current:next,rooms:index.rooms}));
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
-  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;rotation=storedRotation();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
-  closePlan();renderRooms();draw();scheduleSurveyCheck();
+  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;pose=storedView();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
+  lastPlan=null;closePlan();renderRooms();draw();scheduleSurveyCheck();cloud?.schedule();
 }
 $('rooms').onchange=()=>{
   const next=$('rooms').value;renderRooms();
@@ -1379,7 +1394,7 @@ function featureForm(kind,original){
   openForm((original?'Edit ':'Add ')+label.toLowerCase(),
     '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><p id="formGuides" class="hint"></p><div id="refHint" class="hint"></div><div class="pair">'+
     number('run',fromEnd?'Gap from wall end (mm)':'Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
-    (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">Right of arrow</option><option value="-1">Left of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
+    (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">'+handed('Right','Left')[0]+' of arrow</option><option value="-1">'+handed('Right','Left')[1]+' of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
     ceilingField(kind,original)+'<h3>Vertical measurements</h3><p class="hint">Leave unmeasured values blank.</p><div class="pair">'+dims+'</div>',()=>{
       const f={type:'feature',kind,...identityFields(original),...(original?.section?{section:original.section}:{}),name:$('name').value.trim(),wall:Number($('ref').value),run:startOffset(),span:isRound()?val('width'):val('span')};
       if(circle && !$('width').value){f.pointOnly=true;f.span=0;}
@@ -1555,7 +1570,7 @@ $('form').onsubmit=e=>{
     maths.open=true;maths.querySelector('output').textContent='Tap Add, Subtract or Clear before saving.';maths.scrollIntoView({block:'nearest'});return;
   }
   const existing=new Set(features()),before=structuredClone(actions),previousRoom=key;
-  try{const prepared=activeForm()===false;if(prepared){sheet.close();draw();board.scrollIntoView({block:'nearest'});return;}if(previousRoom===key){checkpoint(before);inspected=features().find(f=>!existing.has(f))??null;}sheet.close();persist();}catch(err){$('error').textContent=err.message;}
+  try{const prepared=activeForm()===false;if(prepared){sheet.close();draw();board.scrollIntoView({block:'nearest'});return;}if(previousRoom===key){checkpoint(before);inspected=features().find(f=>!existing.has(f))??null;}sheet.close();persist();}catch(err){$('error').textContent=err.name==='QuotaExceededError'?'Device storage full. Back up your rooms and free space, then retry.':err.message;}
 };
 $('cancel').onclick=()=>sheet.close();
 $('undo').onclick=()=>{if(!history.length)return;resetPlacement();selectedWall=null;redoHistory.push(structuredClone(actions));actions=history.pop();persist();};
@@ -1566,8 +1581,8 @@ $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showMod
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
 let registerWasOpen, printView;
-window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan,rotation};rotation=0;zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
-window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan,rotation}=printView);printView=null;draw();$('register').open=registerWasOpen;});
+window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan,pose};pose=viewPose();zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
+window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan,pose}=printView);printView=null;draw();$('register').open=registerWasOpen;});
 $('print').onclick=()=>window.print();
 function zoomAt(next,clientX,clientY){
   if(!camera||move||resizeDrag||drag||printView)return;
@@ -1585,13 +1600,21 @@ function fitPlan(){zoom=1;pan={x:0,y:0};draw();}
 $('plus').onclick=()=>zoomAt(zoom*1.5);
 $('minus').onclick=()=>zoomAt(zoom/1.5);
 $('fit').onclick=fitPlan;
-function rotateView(reverse=false){
-  if(printView||touches.size||move||resizeDrag||drag||panStart||$('rotateView').disabled)return;
-  rotation=(rotation+(reverse?270:90))%360;
-  try{localStorage.setItem(key+':view-angle',String(rotation));}catch{/* View only. */}
+function orientView(action){
+  if(printView||touches.size||move||resizeDrag||drag||panStart)return;
+  pose=changeView(pose,action);
+  try{
+    roomStore.setItem(key+':view-angle',String(pose.rotation));
+    roomStore.setItem(key+':view-flip',(pose.flipX?'x':'')+(pose.flipY?'y':''));
+  }catch{/* View only. */}
   draw();
 }
+function rotateView(reverse=false){
+  if(!$('rotateView').disabled)orientView(reverse?'reverse':'rotate');
+}
 $('rotateView').onclick=e=>rotateView(e.shiftKey);
+$('flipHorizontal').onclick=()=>orientView('horizontal');
+$('flipVertical').onclick=()=>orientView('vertical');
 let safariScale=null,gestureTimer;
 function endGesture(){
   clearTimeout(gestureTimer);
@@ -1610,7 +1633,7 @@ board.addEventListener('wheel',e=>{
     zoomAt(zoom*Math.exp(-Math.max(-160,Math.min(160,e.deltaY*unit))*.012),e.clientX,e.clientY);
   }else{
     const scale=camera.scale*zoom;
-    pan=panBy(pan,e.deltaX*unit/scale,e.deltaY*unit/scale,rotation);moveViewport();
+    pan=panBy(pan,e.deltaX*unit/scale,e.deltaY*unit/scale,pose);moveViewport();
   }
 },{passive:false});
 board.addEventListener('gesturestart',e=>{
@@ -1657,7 +1680,7 @@ function rememberObject(){
   const inputs=Object.fromEntries([...$('placeFields').querySelectorAll('input,select')].map(el=>[el.id,el.type==='checkbox'?el.checked:el.value]));
   const {w,original,...state}=placement;
   try{
-    localStorage.setItem(recoveryKey(),JSON.stringify({base:savedRaw,unit:measureUnit,
+    roomStore.setItem(recoveryKey(),JSON.stringify({base:savedRaw,unit:measureUnit,
       index:original?features().indexOf(original):-1,wall:w.index,state,inputs,sizes,
       beamIds:features().map(f=>f.uid?null:beamId(f))}));
   }catch{$('saved').textContent='Save before leaving';}
@@ -1665,8 +1688,9 @@ function rememberObject(){
 function recoverObject(){
   if(!roomReadable)return;
   try{
-    const copy=JSON.parse(localStorage.getItem(recoveryKey()));
-    if(!copy||copy.base!==savedRaw)return;
+    const copy=JSON.parse(roomStore.getItem(recoveryKey()));
+    if(!copy||copy.base!==savedRaw&&(!workspaceId||!JSON.parse(copy.base)?.sync?.mutation||
+      JSON.parse(copy.base).sync.mutation!==JSON.parse(savedRaw)?.sync?.mutation))return;
     const original=features()[copy.index]||null;
     const w=wallsFor(steps())[copy.wall];
     if(!w||!Object.hasOwn(catalogue,copy.state.kind)||!Object.hasOwn(units,copy.unit))return;
@@ -1734,7 +1758,7 @@ function drawSketchTools(walls,details,busy,closed,scale){
   for(const [i,p] of (details.marks||[]).entries()){
     const g=svg('g',{'data-pin':i,transform:'translate('+p.x+' '+p.y+') scale('+(1/scale)+')','aria-label':'Pending mark '+(i+1)});
     g.append(svg('circle',{r:12,fill:'#fff3cf',stroke:'#965207','stroke-width':1.6}),
-      svg('text',{x:0,y:4,'font-size':12,'font-weight':700,'text-anchor':'middle',fill:'#734200'},String(i+1)));
+      svg('text',{transform:labelTransform(0,pose),x:0,y:4,'font-size':12,'font-weight':700,'text-anchor':'middle',fill:'#734200'},String(i+1)));
   }
 }
 $('sketchMode').onclick=()=>{
@@ -1815,7 +1839,7 @@ board.addEventListener('pointercancel',()=>{sketchPress=null;});
 function resetPlacement(){
   sketchKind=null;sketchPress=null;
   endResize(false);$('dragLens').hidden=true;
-  if(placement)try{localStorage.removeItem(recoveryKey());}catch{}
+  if(placement)try{roomStore.removeItem(recoveryKey());}catch{}
 
   selectedWall=null;clearWallPreview();inspected=null;hovering=null;hoverIssue='';alignment=[];
   sizes=null;tool=null;placement=null;lastValid=null;move=null;pickingRun=null;if(!pickAnchor)$('cancelPick').hidden=true;
@@ -1970,7 +1994,7 @@ function outlineForm(original){
       const input=document.createElement('input');input.type='text';input.dataset.length='';input.required=axis!=='rise';input.dataset.axis=axis;
       if(p?.[axis]!=null)put(input,p[axis]);if(label.firstChild)label.firstChild.textContent=measureLabel(label.firstChild.textContent);label.append(input);row.append(label);
       const axes=wallDirections(walls[Number($('outlineRef').value)]);
-      directed(input,...(axis==='rise'?['Bend right','Bend left']:axes[axis==='x'?0:1]));
+      directed(input,...(axis==='rise'?handed('Bend right','Bend left'):axes[axis==='x'?0:1]));
     }
     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.onclick=()=>row.remove();
     row.append(remove);$('outlineRows').append(row);
@@ -2025,7 +2049,7 @@ function outlineForm(original){
     remove.onclick=()=>{row.remove();numberSides();refresh();};
     const bend=document.createElement('select');
     bend.className='side-bend';bend.setAttribute('aria-label','Edge shape');
-    for(const [label,value] of [['Straight','straight'],['Curve right','right'],['Curve left','left']])bend.add(new Option(label,value));
+    for(const [label,value] of [['Straight','straight'],[handed('Curve right','Curve left')[0],'right'],[handed('Curve right','Curve left')[1],'left']])bend.add(new Option(label,value));
     const gap=words('label','Middle gap ('+unitName()+')');
     const mid=document.createElement('input');mid.className='side-rise';mid.dataset.length='';gap.append(mid);gap.hidden=true;
     bend.onchange=()=>{gap.hidden=mid.disabled=bend.value==='straight';refresh();};
@@ -2970,7 +2994,7 @@ $('guideValues').onclick=e=>{
   if(!button||!selected)return;
   editingGap=button.dataset.side;
   const g=obstacleClearances(wallsFor(steps()),features(),selected,original).gaps.find(item=>item.side===editingGap);
-  $('gapTitle').textContent=viewSide(editingGap,rotation)+' gap';
+  $('gapTitle').textContent=viewSide(editingGap,pose)+' gap';
   const target=nearestFace(wallsFor(steps()),features(),g,original);
   const toggle=$('gapObject');
   toggle.hidden=!target;
@@ -2983,7 +3007,7 @@ $('guideValues').onclick=e=>{
       const use=toggle.getAttribute('aria-pressed')!=='true';
       toggle.setAttribute('aria-pressed',String(use));
       toggle.textContent=use?'From wall · '+measure(g.mm):'From '+title+' · '+measure(target.mm);
-      $('gapReference').textContent=use?viewSide(editingGap,rotation)+' edge to '+title+' · sets this position once.':wallLabel;
+      $('gapReference').textContent=use?viewSide(editingGap,pose)+' edge to '+title+' · sets this position once.':wallLabel;
       $('flushGap').textContent=use?'Touch '+title:'Touch wall · zero gap';
       put($('gapMm'),use?target.mm:g.mm,narrowWorkspace.matches&&measureUnit==='mm'?1:8);$('gapMm').focus();$('gapMm').select();
     };
@@ -3605,7 +3629,7 @@ function handleMove(e){
         const next=Math.max(.25,Math.min(12,pinch.zoom*now.distance/pinch.distance));
         const shift=(start,current,centre)=>(start-centre-(current-centre)*pinch.zoom/next)/pinch.scale;
         pan=panBy(pinch.pan,shift(pinch.x,now.x,rect.left+rect.width/2),
-          shift(pinch.y,now.y,rect.top+rect.height/2),rotation);
+          shift(pinch.y,now.y,rect.top+rect.height/2),pose);
         zoom=next;moveViewport();
       }
       return;
@@ -3630,7 +3654,7 @@ function handleMove(e){
     delete press.gap;
   }
   if(panStart?.id===e.pointerId){
-    pan=panBy(panStart.pan,(panStart.x-e.clientX)/panStart.scale,(panStart.y-e.clientY)/panStart.scale,rotation);moveViewport();return;
+    pan=panBy(panStart.pan,(panStart.x-e.clientX)/panStart.scale,(panStart.y-e.clientY)/panStart.scale,pose);moveViewport();return;
   }
   if(postPlan){
     if(postPlan.alignment){
@@ -4159,13 +4183,13 @@ $('roomFile').onchange=async()=>{
     }
     if(unsaved)throw Error('Save or back up the current edits before opening another room. Reload after backing up.');
     const next={key:'field-room-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),name:copy.name};
-    const raw=JSON.stringify({actions:copy.actions,history:[]});
-    localStorage.setItem(next.key,raw);
+    const raw=draftRecord({actions:copy.actions,post:post?compactPlan(data):null});
+    roomStore.setItem(next.key,raw);
     rooms.push(next);
-    try{switchRoom(next.key);}catch(err){rooms.pop();localStorage.removeItem(next.key);throw err;}
+    try{switchRoom(next.key);}catch(err){rooms.pop();roomStore.removeItem(next.key);throw err;}
     $('handoffSheet').close();
     if(selection){
-      try{localStorage.setItem(minimumKey(),String(selection.minimum));}
+      try{roomStore.setItem(minimumKey(),String(selection.minimum));}
       catch{$('status').textContent='Height setting is only available in this draft. Save the post file before leaving.';}
       showPlan(selection.underBeams,selection);return;
     }
@@ -4335,7 +4359,7 @@ function areaGesture(e,finish){
 const minimumKey=()=>key+'-placement-minimum';
 function roomMinimum(){
   try{
-    const mm=Number(localStorage.getItem(minimumKey()));
+    const mm=Number(roomStore.getItem(minimumKey()));
     if(mm>0&&mm<=50000)return mm;
   }catch{}
   return 8*304.8;
@@ -4354,7 +4378,7 @@ function minimumControl(panel,minimum,redo){
     try{
       const value=parseLength(field.value,measureUnit);
       if(!Number.isFinite(value)||value<=0||value>50000)throw Error();
-      try{localStorage.setItem(minimumKey(),String(value));}
+      try{roomStore.setItem(minimumKey(),String(value));}
       catch{error.textContent='Could not save this room setting. Check device storage.';return;}
       redo({minimum:value});
     }catch{error.textContent='Use a height above zero and up to 50 m, e.g. 8 ft.';}
@@ -4382,7 +4406,7 @@ function planToolbar(panel,state,hasLink,view){
     panel.append(bar);
   }
   if(!marked)return;
-  if(!state.adjusted)view.markEditor({state,panel,board,measure,button:choiceButton,words,put,inputMm,unit:unitName(),paint:paintAreas,point});
+  if(!state.adjusted)view.markEditor({state,panel,board,world:planWorld,measure,button:choiceButton,words,put,inputMm,unit:unitName(),paint:paintAreas,point});
   if(!geometryOnly&&!picking&&regions.length>1){
     const label=words('label','Price marked areas as'),select=words('select','');
     select.id='areaBilling';
@@ -4651,6 +4675,9 @@ async function showPlan(underBeams=false,settings={}){
           list.append(item);
         }
         summary.append(list,choiceButton('Print',()=>window.print()));
+        if(!settings.restore || !JSON.parse(savedRaw)?.post || JSON.parse(savedRaw)?.post?.review)
+          saveDesign({catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,
+            regions:frame.regions,referenceWall:frame.reference,underBeams,placements:units});
         const downloads=postDownloads(()=>postScene(heading,units,frame,notes,product.paths,geometry),
           ()=>downloadFile(JSON.stringify({format:'sunrooof-measured-post-v1',status:'draft',measurement:JSON.parse(roomFile(currentName(),actions)),units:'mm',catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,regions:frame.regions,referenceWall:frame.reference,underBeams,top:option.top,crossings:option.crossings,change:option.change||'new',checks,notes,placements:units.map((u,i)=>({...u,corners:unitPoints(frame,u),gaps:gaps[i]})),quotes},null,2),'application/json',' - post draft.json'));
         panel.querySelector('.plan-modes').after(downloads);
@@ -4695,10 +4722,45 @@ async function showPlan(underBeams=false,settings={}){
   }
 }
 $('closePlan').onclick=()=>{closePlan();draw();};
-$('planNow').onclick=$('layout').onclick=()=>{
+function compactPlan(plan){
+  const {catalogRevision,mode,adjusted,billing,minimum,colours,regions,referenceWall,underBeams,placements}=plan;
+  return {format:'sunrooof-measured-post-v1',units:'mm',catalogRevision,mode,adjusted,billing,minimum,colours,
+    regions,referenceWall,underBeams,placements:placements.map(({code,family,rotated,x,y,w,h,finish})=>
+      ({code,family,rotated,x,y,w,h,finish}))};
+}
+function saveDesign(plan){
+  if(!roomReadable||unsaved||!savedRaw)return;
+  try{
+    const post=compactPlan(plan),old=JSON.parse(savedRaw);
+    if(JSON.stringify(old.post)===JSON.stringify(post))return;
+    if(roomStore.getItem(key)!==savedRaw)throw Error('Another tab changed this room.');
+    const raw=draftRecord({actions,history,post},savedRaw);
+    roomStore.setItem(key,raw);
+    savedRaw=raw;saveProblem='';cloud?.schedule();
+  }catch(e){
+    saveProblem='Design not saved. Download the post draft before leaving. '+e.message;
+    $('saved').textContent='Design not saved';$('saved').title=saveProblem;
+    $('options').prepend(words('p',saveProblem));
+  }
+}
+$('planNow').onclick=$('layout').onclick=async()=>{
   if(lastPlan?.roomKey===key&&lastPlan.revision===JSON.stringify(actions))
-    showPlan(lastPlan.underBeams,lastPlan.settings);
-  else showPlan();
+    return showPlan(lastPlan.underBeams,lastPlan.settings);
+  const raw=savedRaw,room=key,post=JSON.parse(raw)?.post;
+  if(!post||unsaved)return showPlan();
+  try{
+    const [geometry,catalog]=await Promise.all([import('./placement.js'),plannerData('catalog')]);
+    if(key!==room||postPlan||unsaved||JSON.stringify(JSON.parse(savedRaw)?.post)!==JSON.stringify(post))return;
+    const details=roomDetails(actions);
+    const frame=geometry.measuredFrame(steps(),features(),details,details.approved?.wall);
+    const selection=geometry.readPostSelection(post,frame,catalog,!!details.approved);
+    return showPlan(selection.underBeams,selection);
+  }catch{
+    if(key!==room||savedRaw!==raw)return;
+    document.body.classList.add('planning');
+    $('options').replaceChildren(words('p','Cannot restore this layout. Check measurements and catalogue.'),
+      choiceButton('Find new layouts',()=>showPlan()));
+  }
 };
 $('linkPre').hidden=!plannerRoot;
 $('linkPre').onclick=()=>{
@@ -5298,7 +5360,7 @@ function refreshInk(){
 }
 function openInkGap(g,legs,current){
   inkGap={g,legs,current};
-  $('gapTitle').textContent=viewSide(g.side,rotation)+' gap';
+  $('gapTitle').textContent=viewSide(g.side,pose)+' gap';
   $('gapReference').textContent='End of run to wall W'+(g.wall+1)+' · Adjusts the last length.';
   $('gapObject').hidden=true;
   $('flushGap').hidden=false;
@@ -5351,9 +5413,9 @@ function paintInk(){
         const cell=document.createElement(edit?'button':'span');
         if(edit){
           cell.type='button';cell.onclick=()=>openInkGap(g,legs,current);
-          cell.setAttribute('aria-label','Edit '+viewSide(g.side,rotation)+' end gap, '+liveMeasure(g.mm));
+          cell.setAttribute('aria-label','Edit '+viewSide(g.side,pose)+' end gap, '+liveMeasure(g.mm));
         }
-        const label=document.createElement('small');label.textContent=viewSide(g.side,rotation);cell.style.order=viewOrder(g.side,rotation);
+        const label=document.createElement('small');label.textContent=viewSide(g.side,pose);cell.style.order=viewOrder(g.side,pose);
         cell.append(label,Number.isFinite(g.mm)?gapReading(g.mm):'–');$('inkGaps').append(cell);
         if(g.end)mark('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#45847a','stroke-width':1.2,'stroke-dasharray':'4 4','vector-effect':'non-scaling-stroke'});
       }
@@ -5451,17 +5513,17 @@ function routeRows(w,root,update){
       input.closest('label').firstChild.textContent=name+' ('+unitName()+')';
     }
     legLabel($('routeLength'),-1);
-    let direction=$('routeDirection').value==='angle'?val('routeAngle'):Number($('routeDirection').value);
+    let direction=$('routeDirection').value==='angle'?roomAngle(val('routeAngle'),pose):Number($('routeDirection').value);
     const name=a=>directionName(a);
     for(const [i,r] of rows.entries()){
       if(r.turn)direction+=90*r.turn;
-      if(r.corner)r.row.textContent=(name(direction)??(r.turn>0?'Turn right':'Turn left'))+' · Auto bend';
+      if(r.corner)r.row.textContent=(name(direction)??(r.turn*pose.sign>0?'Turn right':'Turn left'))+' · Auto bend';
       if(!r.turn)legLabel(r.input,i);
     }
     lastMode=edge;
     for(const b of bar.querySelectorAll('[data-turn]')){
       const turn=Number(b.dataset.turn);
-      if(turn)b.textContent=(auto&&name(direction+90*turn))||(turn<0?'↰ Left':'↱ Right');
+      if(turn)b.textContent=(auto&&name(direction+90*turn))||(turn*pose.sign<0?'↰ Left':'↱ Right');
     }
     $('form').querySelector('[type=submit]').textContent=rows.length?'Save route ('+(1+rows.length)+')':'Save route';
     const ref=$('routeReading').querySelector('.height-from').value;
@@ -5494,7 +5556,7 @@ function routeRows(w,root,update){
       return;
     }
     row.className='chain-row';
-    row.innerHTML='<label>'+(turn?(turn<0?'↰ Left':'↱ Right')+' · inside radius':'Straight length')+' ('+unitName()+')<input type="text" autocomplete="off" required data-length data-min-mm="0.01"></label>'+
+    row.innerHTML='<label>'+(turn?(turn*pose.sign<0?'↰ Left':'↱ Right')+' · inside radius':'Straight length')+' ('+unitName()+')<input type="text" autocomplete="off" required data-length data-min-mm="0.01"></label>'+
       '<button type="button" class="change-level" aria-expanded="false">Height</button>'+
       '<label hidden><span></span><input type="text" autocomplete="off" data-length data-min-mm="0"></label>';
     const [input,level]=row.querySelectorAll('input'),toggle=row.querySelector('button');
@@ -5605,7 +5667,7 @@ function routeStartTape(w,start,editing){
   });
   const read=()=>Object.fromEntries(inputs.map((el,i)=>[axes[i],startFromEdge(inputMm(el),pads[i])]));
   function refresh(edge){
-    const angle=$('routeDirection').value==='angle'?val('routeAngle'):Number($('routeDirection').value);
+    const angle=$('routeDirection').value==='angle'?roomAngle(val('routeAngle'),pose):Number($('routeDirection').value);
     const width=val('routeWidth');
     const next=edge&&width>0&&Number.isFinite(angle)?startFaceOffsets(angle-w.angle,width):[0,0];
     const prev=read();
@@ -5660,7 +5722,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
   let chainUI,startTape;
   const useEdges=()=>chainUI?.edges()??(old?.edgeTape===true&&$('routeShape').value==='straight');
   const initialAngle=old?(parent?old.relativeAngle:old.angle+w.angle):0;
-  const directions=parent?[[0,'Straight ahead'],[90,'Right turn'],[-90,'Left turn'],[180,'Back']]:[0,90,180,270].map(a=>[a,directionName(a)]);
+  const directions=parent?[[0,'Straight ahead'],[90,handed('Right turn','Left turn')[0]],[-90,handed('Right turn','Left turn')[1]],[180,'Back']]:[0,90,180,270].map(a=>[a,directionName(a)]);
   const html=clearancePreview+'<label>Service<select id="routeKind"></select></label>'+
     (parent?'<label>Connection<select id="junction"><option value="end">Continue from end</option><option value="branch">Join along this section</option></select></label>'+number('station','Distance from start to branch (mm)',0,false):'<details id="routeAnchor"><summary>Set the start with a tape</summary><p class="hint">From the start of W'+(wall+1)+', measure along the wall, then square across to the centre of the duct or pipe.</p>'+number('routeAlong','Along the wall (mm)',0,false)+signedInput('routeAcross','Across the wall (mm)')+'<label><input type="checkbox" id="routeMeasured"> Use these start distances</label></details><p class="hint">Crossings stay separate. Use Continue / branch to join sections.</p>')+
     '<label>Section<select id="routeShape"><option value="straight">Straight run</option><option value="right">Rounded right bend · 90°</option><option value="left">Rounded left bend · 90°</option></select></label>'+
@@ -5672,7 +5734,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
   const uid=original?.uid||objectId({});
   const root=()=>{
     const shape=$('routeShape').value,custom=$('routeDirection').value==='angle';
-    const angle=custom?val('routeAngle'):Number($('routeDirection').value);
+    const angle=custom?(parent?val('routeAngle')*pose.sign:roomAngle(val('routeAngle'),pose)):Number($('routeDirection').value);
     const station=parent&&$('junction').value==='branch'?val('station'):null;
     if(parent && $('junction').value==='branch'&&!(Number.isFinite(station)&&station>=0&&station<=routeLength(parent.route)))throw Error('Enter the branch distance along the section.');
     const start=parent?parent.route.start:startTape.read();
@@ -5716,10 +5778,13 @@ function routeForm(parent,original,anchor,initialShape='straight'){
     const {next,f}=candidate(),follow=nextShape;actions=next;
     queueMicrotask(()=>{inspected=features().find(o=>o.uid===f.uid);if(follow)routeForm(inspected,null,null,follow);else draw();});
   });
+  const [rightBend,leftBend]=handed('Rounded right bend · 90°','Rounded left bend · 90°');
+  $('routeShape').options[1].text=rightBend;
+  $('routeShape').options[2].text=leftBend;
   const actionsBar=document.createElement('div');actionsBar.className='route-next';
   if(!original){
     const title=document.createElement('strong');title.textContent='Save and add';actionsBar.append(title);
-    for(const [shape,label] of [['straight','Straight run'],['left','Left bend'],['right','Right bend'],['branch','Branch'],['reduce','Change width']]){
+    for(const [shape,label] of [['straight','Straight run'],['left',handed('Right bend','Left bend')[1]],['right',handed('Right bend','Left bend')[0]],['branch','Branch'],['reduce','Change width']]){
       const b=document.createElement('button');b.type='button';b.dataset.nextShape=shape;b.textContent=label;
       b.onclick=()=>{nextShape=shape;$('form').requestSubmit();nextShape=null;};actionsBar.append(b);
     }
@@ -5739,7 +5804,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
     delete $('routeAlong').dataset.minMm;
     startTape=routeStartTape(w,start,!!original);
   }
-  $('routeAngle').value=initialAngle;
+  $('routeAngle').value=parent?initialAngle*pose.sign:screenDirection(initialAngle);
   if(old?.toWall){
     $('routeLength').dataset.toWall='true';
     const note=document.createElement('small');note.textContent='Calculated to wall. Type a measured length to detach.';
@@ -5929,6 +5994,20 @@ async function prepareOffline(){
 }
 recoverObject();
 prepareOffline();
+if(suffix)$('cloud').hidden=true;
+else import('./cloud.js').then(({connect})=>{
+  cloud=connect({
+    uid:workspaceId,store:roomStore,firstKey,roomsKey,
+    current:()=>key,
+    busy:()=>unsaved||changedPlacement()||headEdit||outletEdit||ink?.start||pickAnchor,
+    acknowledge(k,old,raw){if(key===k&&savedRaw===old)savedRaw=raw;},
+    open(k,name){
+      const added=!rooms.some(r=>r.key===k);
+      if(added)rooms.push({key:k,name});
+      try{switchRoom(k);}catch(e){if(added)rooms.pop();throw e;}
+    }
+  });
+}).catch(()=>{$('cloud').textContent='Cloud offline';$('cloud').onclick=()=>{$('status').textContent='Cloud unavailable. Back up local work and reload.';}});
 
 function updateSurvey(change){
   const next={...roomDetails(actions),...change};
@@ -6062,7 +6141,7 @@ function findPeer(c){
   const found=[];
   for(const r of rooms.filter(r=>r.key!==key)){
     try{
-      const a=decodeDraft(localStorage.getItem(r.key)).actions;
+      const a=decodeDraft(roomStore.getItem(r.key)).actions;
       const link=roomDetails(a).connections?.find(link=>link.id===c.id);
       if(!link)continue;
       const w=wallsFor(a.filter(o=>o.type==='wall'))[link.wall];
@@ -6086,20 +6165,20 @@ function connectionForm(){
   openForm('Shared walls','<div id="peers"></div><p>Start an adjoining room with the same wall and mirrored openings. Use only when both faces share the same endpoints. Changes are checked separately.</p><label>Shared wall<select id="sharedWall"></select></label><label>New room name<input id="peerName" maxlength="64" required></label>'+heightFields(),()=>{
     const w=walls[Number($('sharedWall').value)],name=$('peerName').value.trim();
     if(!name||!w)throw Error('Select a straight wall and enter a room name.');
-    if(!roomReadable||unsaved||localStorage.getItem(key)!==savedRaw)throw Error('Save this room before linking it.');
+    if(!roomReadable||unsaved||roomStore.getItem(key)!==savedRaw)throw Error('Save this room before linking it.');
     const id=objectId({}),next={key:'field-room-'+id,name},first=[{type:'wall',length:w.length,angle:(w.angle+180)%360,rise:0,approximate:w.approximate},...mirroredOpenings(features(),w.index,w.length)];
     first.push({type:'survey',site:details.site,...readRoomHeight(),connections:[{room:currentName(),wall:0,id,length:w.length,openings:sharedOpenings(first,0)}]});
-    const raw=JSON.stringify({actions:first,history:[]});decodeDraft(raw);
+    const raw=draftRecord({actions:first});decodeDraft(raw);
     const previous=actions,old=savedRaw;
     updateSurvey({connections:links.concat({wall:w.index,id,room:name,length:w.length,openings:sharedOpenings(features(),w.index)})});
-    const parent=JSON.stringify({actions,history});decodeDraft(parent);
+    const parent=draftRecord({actions,history},savedRaw);decodeDraft(parent);
     try{
-      localStorage.setItem(next.key,raw);localStorage.setItem(key,parent);savedRaw=parent;
+      roomStore.setItem(next.key,raw);roomStore.setItem(key,parent);savedRaw=parent;
       rooms.push(next);switchRoom(next.key);
     }catch(err){
       actions=previous;savedRaw=old;rooms=rooms.filter(r=>r!==next);
-      localStorage.removeItem(next.key);
-      if(localStorage.getItem(key)===parent)localStorage.setItem(key,old);
+      roomStore.removeItem(next.key);
+      if(roomStore.getItem(key)===parent)roomStore.setItem(key,old);
       throw err;
     }
   });
@@ -6131,7 +6210,7 @@ $('stairSteps').onclick=()=>{
   const pts=footprint(wallsFor(steps())[stair.wall],stair);
   for(const [key,a,b] of [['along',0,1],['back',1,0],['across',0,3],['return',3,0]]){
     const angle=Math.atan2(pts[b].y-pts[a].y,pts[b].x-pts[a].x);
-    const direction=['Right →','Down right ↘','Down ↓','Down left ↙','Left ←','Up left ↖','Up ↑','Up right ↗'][(Math.round(angle*4/Math.PI)+rotation/45+8)%8];
+    const direction=['Right →','Down right ↘','Down ↓','Down left ↙','Left ←','Up left ↖','Up ↑','Up right ↗'][Math.round(screenDirection(angle*180/Math.PI)/45)%8];
     $('uphill').add(new Option(direction+' · '+measure(distance(pts[a],pts[b])),key));
   }
   $('uphill').value=old?.direction||'along';$('stairCount').value=old?.count??'';put($('stairRise'),old?.rise);
@@ -6359,7 +6438,7 @@ function outletSize(host,current){
     $('guideLevel').textContent='Tap a straight duct section between bends. The width must be constant.';
     return;
   }
-  const faces=[['a','Side outlet · '+frame.a+' edge'],['b','Side outlet · '+frame.b+' edge'],['bottom','Underneath · facing down']];
+  const faces=[['a','Side outlet · '+viewSide(frame.a,pose)+' edge'],['b','Side outlet · '+viewSide(frame.b,pose)+' edge'],['bottom','Underneath · facing down']];
   outletDialog('AC outlet',
     '<label>Mount on<select id="outletMount">'+faces.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label>'+
     number('outletLength','Length along duct (mm)',.01)+number('outletDepth','Projection (mm)',.01)+
@@ -6459,7 +6538,7 @@ document.addEventListener('keydown',e=>{
 function outletGap(which){
   const {frame,current:o}=outletEdit,box=outletBox(frame,o);
   const across=which==='across',end=which==='end';
-  const name=across?frame.a:end?frame.end:frame.start;
+  const name=viewSide(across?frame.a:end?frame.end:frame.start,pose);
   const limit=across?frame.W-o.depth:frame.L-o.length;
   outletDialog(name+' gap',number('outletDistance','Edge to edge (mm)')+
     '<p class="hint">From the '+name.toLowerCase()+' '+(across?'edge':'end')+' of this duct section. Maximum '+measure(limit)+'.</p>'+
@@ -6535,13 +6614,13 @@ function paintOutlet(){
   $('outletCheck').checked=o.checked;
   const gaps=faceGuides(walls,{points:box.points});
   for(const [i,g] of gaps.entries()){
-    $('outletWalls').children[i+1].textContent=viewSide(g.side,rotation)+'\n'+(g.end?liveMeasure(g.mm):'—');
+    $('outletWalls').children[i+1].textContent=viewSide(g.side,pose)+'\n'+(g.end?liveMeasure(g.mm):'—');
   }
   if(outletEdit.index>=0)$('copyOutlet').disabled=!!warning||JSON.stringify(o)!==JSON.stringify(host.outlets[outletEdit.index]);
   $('outletName').textContent=under?'Underneath':'Side · '+frame[o.face];
-  $('outletFace').textContent=under?frame.a+' · '+liveMeasure(box.y):'Flip side';
-  $('outletStart').textContent=frame.start+' gap · '+liveMeasure(Math.max(0,box.x));
-  $('outletEnd').textContent=frame.end+' gap · '+liveMeasure(Math.max(0,box.endGap));
+  $('outletFace').textContent=under?viewSide(frame.a,pose)+' · '+liveMeasure(box.y):'Flip side';
+  $('outletStart').textContent=viewSide(frame.start,pose)+' gap · '+liveMeasure(Math.max(0,box.x));
+  $('outletEnd').textContent=viewSide(frame.end,pose)+' gap · '+liveMeasure(Math.max(0,box.endGap));
   $('outletInfo').textContent=measure(o.length)+' × '+measure(o.depth)+(under&&o.drop?' · Drop '+measure(o.drop):'')+
     (h==null?'':' · '+measure(h-o.drop)+(under?' above floor':' duct bottom'))+'\nDrag along duct or tap a gap to set it.';
   board.querySelector('#outletOverlay')?.remove();
@@ -6558,7 +6637,7 @@ function paintOutlet(){
     const p=at((from+to)/2,mid),label=liveMeasure(Math.max(0,to-from)),width=label.length*7+12;
     if((to-from)*scale>width+4){
       add('rect',{x:p.x-width/2/scale,y:p.y-11/scale,width:width/scale,height:22/scale,rx:7/scale,fill:color,'data-outlet-gap':key,cursor:'pointer'});
-      add('text',{x:p.x,y:p.y+4/scale,'font-size':12/scale,'font-weight':600,'text-anchor':'middle',fill:'#fff','pointer-events':'none'},label);
+      add('text',{class:'dimension-value',x:p.x,y:p.y+4/scale,'font-size':12/scale,'font-weight':600,'text-anchor':'middle',fill:'#fff','pointer-events':'none'},label);
     }
   }
   add('path',{d:scenePath({points:box.points,closed:true}),fill:warning?'#ffd6c8':'#ffdb64',stroke:color,
@@ -6590,7 +6669,7 @@ function headForm(host,current){
   const legacy=current&&!['sidewall','pendent'].includes(current.type);
   const options=(legacy?'<option disabled value="'+current.type+'">Saved · '+headNames[current.type]+'</option>':'')+
     '<option value="sidewall">Side · out from a face</option><option value="pendent">Hanging · from above</option>';
-  const mount=pipe?'<label>Connection<select id="headMount"><option value="0">Direct on '+(beam?'beam':'pipe')+'</option><option value="-1">'+frame.a+' face</option><option value="1">'+frame.b+' face</option></select></label>'+
+  const mount=pipe?'<label>Connection<select id="headMount"><option value="0">Direct on '+(beam?'beam':'pipe')+'</option><option value="-1">'+viewSide(frame.a,pose)+' face</option><option value="1">'+viewSide(frame.b,pose)+' face</option></select></label>'+
     number('headOffset',(beam?'Beam face':'Pipe edge')+' to head centre (mm)',0,false):number('wallProjection','Wall to head centre (mm)',0,false);
   outletDialog(beam?'Beam sprinkler':pipe?'Pipe sprinkler':'Sprinkler','<label>Sprinkler type<select id="headType">'+options+'</select></label>'+mount+
     number('headLevel','Floor to head (mm)',0,false)+'<p class="hint" id="headHint"></p>',()=>{
@@ -6727,7 +6806,7 @@ $('headRepeat').onclick=()=>{
   const {frame,h}=headEdit;
   outletDialog(headEdit.host?.kind==='Beam'?'Repeat on beam':'Repeat on pipe','<label>Additional heads<input type="number" min="1" max="100" step="1" id="headCount" value="1" required></label>'+
     number('headSpacing','Centre to centre (mm)',.01)+
-    '<label>Direction<select id="headDirection"><option value="1">Towards '+frame.end.toLowerCase()+'</option><option value="-1">Towards '+frame.start.toLowerCase()+'</option></select></label><p class="hint">Same type, connection and height. Verify equal spacing on site.</p>',()=>{
+    '<label>Direction<select id="headDirection"><option value="1">Towards '+viewSide(frame.end,pose).toLowerCase()+'</option><option value="-1">Towards '+viewSide(frame.start,pose).toLowerCase()+'</option></select></label><p class="hint">Same type, connection and height. Verify equal spacing on site.</p>',()=>{
       const n=Number($('headCount').value),gap=val('headSpacing');
       if(!(gap>0&&Number.isInteger(n)&&n>0&&n<=100))throw Error('Enter a positive spacing and 1 to 100 heads.');
       const sign=Number($('headDirection').value)*(h.fromEnd?-1:1);
@@ -6738,7 +6817,7 @@ function headDistance(end){
   const e=headEdit,{frame,h,pipe,pointHost,walls}=e;
   const w=pipe?null:walls[pointHost.wall],max=pipe?frame.L:w.length;
   const a=pipe?(h.fromEnd?max-h.station:h.station):pointHost.run;
-  outletDialog('Set position',number('headDistance','From '+(pipe?(end?frame.end:frame.start).toLowerCase()+(e.host.kind==='Beam'?' beam end':' pipe end'):end?'wall end':'wall start')+' to centre (mm)'),()=>{
+  outletDialog('Set position',number('headDistance','From '+(pipe?viewSide(end?frame.end:frame.start,pose).toLowerCase()+(e.host.kind==='Beam'?' beam end':' pipe end'):end?'wall end':'wall start')+' to centre (mm)'),()=>{
     const mm=val('headDistance');
     if(!(mm>=0&&mm<=max+1e-6))throw Error('Choose a distance up to '+measure(max)+'.');
     if(pipe)Object.assign(h,{station:mm,fromEnd:end});
@@ -6751,7 +6830,7 @@ $('headStart').onclick=()=>headDistance(false);
 $('headEnd').onclick=()=>headDistance(true);
 function setHeadWallGap(g){
   const e=headEdit;
-  outletDialog(viewSide(g.side,rotation)+' wall gap',number('wallToHead','Wall to head centre (mm)'),()=>{
+  outletDialog(viewSide(g.side,pose)+' wall gap',number('wallToHead','Wall to head centre (mm)'),()=>{
     const mm=val('wallToHead');
     if(!(Number.isFinite(mm)&&mm>=0))throw Error('Enter the measured wall distance.');
     const p={...e.position},axis=['Left','Right'].includes(g.side)?'x':'y';
@@ -6811,7 +6890,7 @@ function drawHeadSymbol(layer,mark,h,scale,object,index,draft=false){
   if(facing!=null)add('path',{d:'M10 0H30M24 -5L30 0L24 5',stroke:color,'stroke-width':2,fill:'none',transform:'rotate('+facing+')'});
   add('circle',{r:11,fill:draft?'#ffe180':'#fff8ee',stroke:color,'stroke-width':2});
   if(h.type==='concealed')add('circle',{r:14,stroke:color,fill:'none','stroke-width':1.5});
-  add('text',{'font-size':13,'font-weight':700,x:0,y:4.5,'text-anchor':'middle',fill:color},headLabel(h)[0]);
+  add('text',{transform:labelTransform(0,pose),'font-size':13,'font-weight':700,x:0,y:4.5,'text-anchor':'middle',fill:color},headLabel(h)[0]);
   group.append(svg('circle',{r:16,fill:'transparent',...tags}));
 }
 function pathsCrowdHeadLabel(p,width,scale){
@@ -6844,7 +6923,7 @@ function paintHead(){
   $('headEnds').hidden=!(mark&&(pipe||wall));
   $('headWalls').replaceChildren();
   $('headSummary').textContent=!mark?(wall?'Tap a wall to attach the sprinkler.':'Tap the head centre on the plan.'):
-    (pipe?(h.branch?(h.branch<0?frame.a:frame.b)+' edge to centre '+measure(h.offset):next.kind==='Beam'?'Below beam':'Direct on pipe'):wall?'W'+(next.wall+1)+' · '+measure(next.gap)+' out':'Separate head')+
+    (pipe?(h.branch?viewSide(h.branch<0?frame.a:frame.b,pose)+' edge to centre '+measure(h.offset):next.kind==='Beam'?'Below beam':'Direct on pipe'):wall?'W'+(next.wall+1)+' · '+measure(next.gap)+' out':'Separate head')+
     (h.level==null?' · Height pending':' · '+(h.type==='upright'?'Top':h.type==='concealed'?'Plate':'Bottom')+' '+measure(h.level)+' above floor');
   if(h.type==='pendent')$('headSummary').textContent+=' · Classical only';
   if(!mark)return;
@@ -6856,8 +6935,8 @@ function paintHead(){
     const dir=pipe?[frame.start,frame.end]:Math.abs(end.x-start.x)>=Math.abs(end.y-start.y)?
       (end.x>=start.x?['Left','Right']:['Right','Left']):(end.y>=start.y?['Top','Bottom']:['Bottom','Top']);
     const ref=pipe?(next.kind==='Beam'?'beam':'pipe'):'W'+(next.wall+1);
-    $('headStart').textContent=dir[0]+' · '+ref+' end\n'+liveMeasure(Math.max(0,a));
-    $('headEnd').textContent=dir[1]+' · '+ref+' end\n'+liveMeasure(Math.max(0,b));
+    $('headStart').textContent=viewSide(dir[0],pose)+' · '+ref+' end\n'+liveMeasure(Math.max(0,a));
+    $('headEnd').textContent=viewSide(dir[1],pose)+' · '+ref+' end\n'+liveMeasure(Math.max(0,b));
     if(pipe&&h.branch||wall&&next.gap){line(start,p);line(p,end);}
     // Label the measured end when there is enough space, including on tilted runs.
     for(const [endPt,mm] of [[start,a],[end,b]]){
@@ -6878,7 +6957,7 @@ function paintHead(){
   for(const g of faceGuides(walls,profile)){
     const edit=!pipe&&!wall&&!!g.end;
     const btn=document.createElement(edit?'button':'span');
-    btn.textContent=viewSide(g.side,rotation)+'\n'+(g.end?liveMeasure(g.mm):'—');
+    btn.textContent=viewSide(g.side,pose)+'\n'+(g.end?liveMeasure(g.mm):'—');
     if(edit){btn.type='button';btn.onclick=()=>setHeadWallGap(g);}
     $('headWalls').append(btn);
     if(g.end)line(p,g.end);
@@ -7006,11 +7085,11 @@ $('cutRun').onclick=()=>{
     if(other===original||other===f||!visibleLayer(other.kind))continue;
     const cut=crossingCut(walls,f,other);
     if(!cut)continue;
-    target.add(new Option(featureName(other)+' · '+measure(cut.lengths[0])+' from '+frame.start.toLowerCase(),String(choices.length)));
+    target.add(new Option(featureName(other)+' · '+measure(cut.lengths[0])+' from '+viewSide(frame.start,pose).toLowerCase(),String(choices.length)));
     choices.push(cut);
   }
-  $('trimSummary').textContent=featureName(f)+' · '+measure(frame.L)+' · '+frame.start+' to '+frame.end.toLowerCase();
-  $('trimFrom').textContent='From '+frame.start.toLowerCase()+' end ('+unitName()+')';
+  $('trimSummary').textContent=featureName(f)+' · '+measure(frame.L)+' · '+viewSide(frame.start,pose)+' to '+viewSide(frame.end,pose).toLowerCase();
+  $('trimFrom').textContent='From '+viewSide(frame.start,pose).toLowerCase()+' end ('+unitName()+')';
   const field=$('trimValue');setKeypad(field);put(field,frame.L/2);
   let estimated=true;
   function update(){

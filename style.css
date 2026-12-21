@@ -1590,17 +1590,46 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 .gap-moving button {min-height:44px;white-space:normal;flex:1;font-size:14px;padding:7px 4px;box-shadow:none}
 .gap-moving button[aria-pressed=true] {background:#105547;color:white}
 
-/* View rotation stays next to Fit, including in full-screen and placement. */
-.zoom #rotateView {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;min-width:44px;padding:0 6px;color:inherit}
-#rotateView span {font:600 10px/1.05 system-ui;font-variant-numeric:tabular-nums}
+/* View orientation stays next to Fit, including in full-screen and placement. */
+.zoom :is(#rotateView,.flip-view) {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;min-width:44px;padding:0 6px;color:inherit}
+.zoom :is(#rotateView,.flip-view) span {font:600 10px/1.05 system-ui;font-variant-numeric:tabular-nums}
 #rotateView span:empty {display:none}
-#rotateView:has(span:not(:empty)) {background:#e3f3ec;color:#095945}
-[data-finish=blueprint] #rotateView:has(span:not(:empty)){background:#164e48;color:white}
+:is(#rotateView:has(span:not(:empty)),.flip-view[aria-pressed=true]) {background:#e3f3ec;color:#095945}
+[data-finish=blueprint] :is(#rotateView:has(span:not(:empty)),.flip-view[aria-pressed=true]){background:#164e48;color:white}
 @media(max-width:460px){
   .drawing-surface:has(#closeRoom:not([hidden])) #zoomValue {display:none}
-  .drawing-surface .zoom button {padding-inline:6px}
+  .drawing-surface .zoom button {padding-inline:5px}
+  .drawing-surface .scale {top:10px;bottom:auto}
+  .drawing-surface:has(#closeRoom:not([hidden])) .zoom {bottom:58px}
 }
 @media(max-width:350px){
   .drawing-surface .scale {display:none}
-  .drawing-surface:has(#closeRoom:not([hidden])) .zoom {bottom:58px}
 }
+
+/* Account controls never cover the drawing or print surface. */
+#cloud {border-radius:22px;border:1px solid #bad4cb;color:#12574b;background:#eaf4ef;padding:7px 15px;font-weight:650;font-size:13px;min-height:38px;white-space:nowrap}
+#cloud.bad,#cloudMsg.bad,.cloud-conflict {color:#92370d;background:#fff1e4;border-color:#efd3b9}
+#workspace {width:min(480px,calc(100% - 16px));overflow-y:auto;color:#192b27;background:white;border-radius:22px}
+#workspace .cloud-head {display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
+#workspace .cloud-head>* {min-width:0}
+#workspace h2 {font-size:27px;margin:0}
+#workspace button,#workspace input {min-height:44px;border-radius:12px}
+#workspace input {margin-top:5px;width:100%;font-size:16px}
+#workspace form button,#cloudBody>button,#workspace details button {width:100%;margin-top:7px}
+#workspace .primary {background:#124d43;color:white;border-color:#124d43}
+#workspace summary {color:#15574b;font-weight:650;cursor:pointer;padding:13px 0}
+#workspace details {margin:7px 0;border-top:1px solid #e2ebe6}
+#workspace .cloud-hint,#cloudMsg {font-size:14px;line-height:1.5;color:#546961;margin:12px 0}
+#cloudMsg:not(:empty),.cloud-conflict {border-radius:12px;padding:12px;background-color:#edf5f0}
+#workspace .cloud-row {background:#eff6f2;margin:8px 0;border-radius:14px;padding:3px 14px;overflow-wrap:anywhere}
+#workspace .open-room {display:block;width:100%;text-align:left;background:none;border:0;padding:12px 0;color:#124d43;white-space:normal;font-weight:650}
+#workspace .cloud-row small {display:block;font-size:12px;color:#50685f;margin-top:4px;font-weight:400}
+#workspace .cloud-row details {margin:0;font-size:13px}
+#workspace .cloud-row summary {padding:10px 0}
+@media(max-width:650px){
+  .topbar .product {display:none}
+  .topbar .device-status {min-width:0;font-size:10px}
+  #cloud {padding:5px 10px;font-size:12px;min-height:40px}
+  #workspace {margin:auto auto 5px;max-height:91dvh}
+}
+@media(max-width:370px){.topbar .brand svg{width:84px}}
