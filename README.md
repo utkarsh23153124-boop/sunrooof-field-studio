@@ -6,7 +6,11 @@ Draw a measured room on site and export its editable geometry to DXF. The standa
 
 Use **Sign in** on the deployed HTTPS site. On first use, enter an approved email and choose **Email me a sign-in link**. Open the link on the device that needs access. Under **Cloud rooms**, set a Field Studio password to sign in on other devices. The Supabase dashboard has separate credentials.
 
-Guest work stays local. **Copy a room from this device** creates a cloud copy of a guest drawing in the signed-in workspace. Subsequent edits to the guest original stay separate. Signed-in room edits and the last valid SUNROOOF placement save first on the device, then upload after a short delay. Cloud data contains measurements and placement parameters. Generate the PDF and DXF on demand. Keep offline devices signed in, reconnect and wait for **Synced** before switching devices. Open **Synced → Refresh** and select the latest room on the other device. Select **SUNROOOF** to recheck and display the saved placement.
+Guest work stays local. **Copy a room from this device** creates a cloud copy of a guest drawing in the signed-in workspace. Subsequent edits to the guest original stay separate. Signed-in room edits and the last valid SUNROOOF placement save first on the device, then upload after a short delay. Cloud data contains measurements and placement parameters. Generate the PDF and DXF on demand. Keep offline devices signed in, reconnect and wait for **Synced** before switching devices. The active survey checks for a newer cloud revision on load, resume, reconnect, room changes and **Refresh**. An idle, clean survey can update automatically. **Update** means a newer drawing is available. Open **Cloud rooms → Open latest**, then select **SUNROOOF** to review it. Reopening the same revision keeps the local undo history.
+
+Online PDF, CAD and in-app print actions check the active cloud revision again before exporting. Signed-in offline exports carry an unverified draft label. JSON backups remain available for local recovery. Clear in Marked mode saves an empty selection. Use **Undo clear** during the same session to restore it.
+
+If any upload is blocked, use the per-room backup option before confirming removal of device copies at sign-out. A damaged room stays on the device while healthy rooms continue uploading. Offline sign-out removes the local session only.
 
 **Conflict → Keep both versions** saves the device version as another room. **History** can copy any of up to five earlier synced revisions. This rolling history does not replace external backups. Export important final drafts separately. Sign out on shared devices after all edits sync. Browser storage is device-specific and may be cleared by the OS.
 
@@ -89,7 +93,15 @@ node --test test/*.mjs
 
 ## Public planner build
 
-Run `node build.mjs` and serve `dist/` at the site root. Vercel builds this static app from the repository. It includes panel geometry, rules and on-device exports. Pricing is available only with the private planner.
+Run `node build.mjs` and serve `dist/` at the site root. Vercel builds the app from the repository. The static bundle includes geometry, rules, on-device exports and the quotation template. The price book stays outside the public bundle.
+
+### Openings and quotations
+
+Draw each wall through the door or window, then tap **Door** or **Window** and place it on the wall. A dashed door arc indicates a schematic swing. Tap the door and choose the actual hinge or sliding symbol. The opening width stays unchanged. For an existing split straight face, tap **Join W4 + W5** (numbers follow the drawing). Undo restores the two pieces. The app skips joins with linked walls, checks, measured elevations or references it cannot safely remap. Confirm the inventory after changing a wall.
+
+Open **Sunrooof → Quotation** after resolving survey checks. For several marked areas, choose separate or combined billing. The selected room and its portions form one proposal. Fill in the client name and optionally the floor, address, remotes, courtesy, tax and installation settings. Use **Preview quotation → Print / Save PDF**. Customer fields live in the open dialog only. Recheck the selected layout when the survey changes.
+
+The signed-in admin can load rates via the same-origin Vercel function. It checks the current Supabase user and enabled staff record with the caller's session. A private PRE file can also be selected directly. Never commit a price file or add it to the offline assets. Generate a release file outside the checkout with `node quote-pack.mjs /path/to/pre /private/path/field-prices.private.json`. Update the digest and sensitive production variable `FIELD_PRE_BOOK` (gzip then base64, no line wrapping) together. Run the private preview with `python3 serve.py --planner /path/to/pre --prices /private/path/field-prices.private.json` on loopback.
 
 Use the rotate arrow next to the zoom controls to turn the drawing clockwise by 90°. Four taps return to the previous orientation. **Flip H** swaps left and right. **Flip V** swaps top and bottom. Tap the same button again to undo a flip. Both flips follow the screen even after rotation. With the drawing focused, press R or Shift+R to turn either way. Fit keeps the current orientation. The view is remembered per room on this device. Survey coordinates and CAD and PDF orientation stay unchanged.
 

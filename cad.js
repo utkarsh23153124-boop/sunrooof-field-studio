@@ -1,3 +1,4 @@
+import {withSymbols,doorStyles} from './openings.js';
 import {DXF_TEMPLATE,MODEL_OWNER} from './dxf-template.js';
 import {arcExtrema,arcFrame,curvedIntersections,radiusFromRise} from './curves.js';
 
@@ -13,7 +14,7 @@ const tag=(k,v)=>{
 };
 const xyz=(p,k=10)=>tag(k,p.x)+tag(k+10,-p.y)+tag(k+20,0);
 const palette={
-  Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
+  Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
   Dimensions:[5,15,0x315baf],Keys:[6,20,0xae286f],Leaders:[8,13,0x89979b],
@@ -75,6 +76,7 @@ function planLabel(n,id,info){
     if(!outlet.checked)rows.push('CHECK POSITION');
   }else if(info.opening){
     rows.push(key+'  '+name+'  '+mm(f.span)+(f.height!=null?' x '+mm(f.height):''));
+    if(f.kind==='Door'&&f.swing!=='plain')rows.push(Object.hasOwn(doorStyles,f.swing)&&f.swing!=='auto'?doorStyles[f.swing].toUpperCase():'SWING SCHEMATIC');
     if(f.sill!=null)rows.push('SILL '+mm(f.sill)+' ABOVE FLOOR');
   }else if(f.kind==='WallFace'){
     rows.push(key+'  WALL FACE  '+mm(f.span));
@@ -182,6 +184,7 @@ function wallGraphic(paths,walls,winding,spacing){
 // The PDF uses the same dimension positions and collision-free labels as
 // the DXF, before the model-space title, register and review notes are added.
 export function writeCad(scene,details,plot){
+  scene=withSymbols(scene);
   let handle=0x3000;
   const id=()=>(handle++).toString(16).toUpperCase();
   const layers=new Set(),model=[],blocks=[],records=[],occupied=[],bounds=[];

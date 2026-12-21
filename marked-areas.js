@@ -46,11 +46,14 @@ export function markHit(regions,index,p,scale,touch){
   return i<0?null:{index:i,handle:'move'};
 }
 
-export function markEditor({state,panel,board,world,measure,button,words,put,inputMm,unit,paint,point}){
+export function markEditor({state,clearSaved,panel,board,world,measure,button,words,put,inputMm,unit,paint,point}){
   const {frame,regions,redo,marks}=state;
   const room=frame.room;
   const snapshot=()=>({regions,index:marks.index,billing:state.billing,active:state.active});
-  const restore=entry=>redo({regions:entry.regions,picking:!entry.regions.length,billing:entry.billing,active:entry.active});
+  const restore=entry=>{
+    if(!entry.regions.length)clearSaved?.();
+    redo({regions:entry.regions,picking:!entry.regions.length,billing:entry.billing,active:entry.active});
+  };
   const travel=(from,to)=>{
     if(!from.length||state.markPress)return;
     const entry=from.pop();to.push(snapshot());marks.index=entry.index;restore(entry);
@@ -62,6 +65,7 @@ export function markEditor({state,panel,board,world,measure,button,words,put,inp
     if(marks.past.length>50)marks.past.shift();
     marks.future.length=0;
     marks.index=Math.max(0,index);
+    if(!next.length)clearSaved?.();
     redo({regions:next,picking:!next.length,billing:next.length>1?state.billing:'',active:0});
   };
   const tools=words('div','');tools.className='area-tools';
@@ -70,6 +74,7 @@ export function markEditor({state,panel,board,world,measure,button,words,put,inp
     const hint=words('p','Drag an area or tap two opposite corners.');hint.id='markHint';hint.setAttribute('role','status');
     state.stopPicking=()=>redo({mode:regions.length?'marked':'auto',picking:false});
     tools.append(hint,button('Cancel',state.stopPicking));
+    if(!regions.length&&marks.past.length)tools.append(button('Undo clear',state.undoMark));
     if(marks.future.length)tools.append(button('Redo',state.redoMark));
     return;
   }
@@ -84,7 +89,7 @@ export function markEditor({state,panel,board,world,measure,button,words,put,inp
   if(regions.length>1)tools.append(selector);
   tools.append(size,button('+ Area',()=>redo({picking:true})),history);
   if(marks.future.length)tools.append(button('Redo',state.redoMark));
-  if(regions.length>1)tools.append(button('Clear',()=>state.setMarks([],0)));
+  if(regions.length)tools.append(button('Clear',()=>state.setMarks([],0)));
   const details=words('details','');details.className='mark-precise';
   const form=words('form','');
   details.append(words('summary','Edit size & position'),form);

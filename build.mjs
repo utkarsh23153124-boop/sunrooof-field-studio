@@ -1,5 +1,5 @@
 // Publish only Field Studio and the geometry subset of the planner.
-// No server functions, price books, client files or external asset requests.
+// The private quotation endpoint runs separately. No price book or client files here.
 import {readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {createHash} from 'node:crypto';

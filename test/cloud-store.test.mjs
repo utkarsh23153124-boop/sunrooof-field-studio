@@ -48,3 +48,44 @@ test('lost response is idempotent, foreign writes require a conflict copy',async
   await assert.rejects(pushRoom(stub({data:null},{data:null}),{},a),/unavailable/);
   await assert.rejects(pushRoom(stub({error:Error('offline')}),{},a),/offline/);
 });
+
+import {receiptOnly,outbox,cloudDocument,documentActions} from '../cloud-store.js';
+import {decodeDraft} from '../survey-storage.js';
+
+test('a second tab accepts a sync receipt but never a different saved drawing',()=>{
+  const a=make();
+  const ack=acknowledge(a,a.sync,{revision:1,mutation:a.sync.mutation});
+  const receipt=b=>receiptOnly(JSON.stringify(a),JSON.stringify(b));
+  assert.equal(receipt(ack),true);
+  assert.equal(receipt({...ack,actions:[]}),false);
+  assert.equal(receipt({...ack,post:null}),false);
+  assert.equal(receipt({...ack,sync:{...ack.sync,mutation:'other'}}),false);
+  assert.equal(receipt({...ack,sync:{...ack.sync,revision:2}}),false);
+  assert.equal(receiptOnly('{bad',JSON.stringify(ack)),false);
+  const b=make({...draft,history:[[],draft.actions]},a.sync);
+  const pending=acknowledge(b,a.sync,{revision:1,mutation:a.sync.mutation});
+  assert.equal(pending.sync.pending,true);
+  assert.equal(receiptOnly(JSON.stringify(b),JSON.stringify(pending)),true);
+});
+test('one corrupt room cannot suppress pending uploads for other rooms',()=>{
+  const rooms=['bad','pending','empty','invalid','done'].map(key=>({key}));
+  const done=make();done.sync.pending=false;
+  const raw={bad:'{',pending:JSON.stringify(make()),invalid:'{}',done:JSON.stringify(done)};
+  const result=outbox(rooms,k=>JSON.parse(raw[k]??null));
+  assert.deepEqual(result.pending,[rooms[1]]);
+  assert.deepEqual(result.damaged,[rooms[0],rooms[3]]);
+});
+test('undo to empty can be saved and recovered on both old and new clients',async()=>{
+  const a=make({actions:[],history:[draft.actions],post:draft.post});
+  a.sync.revision=1;
+  const api=stub({data:{revision:2,mutation:a.sync.mutation}});
+  await pushRoom(api,{name:'Test'},a);
+  const doc=api.sent.document;
+  assert.equal(doc.actions.length,1);
+  assert.equal(doc.post,null);
+  assert.deepEqual(documentActions(doc),[]);
+  assert.doesNotThrow(()=>decodeDraft(JSON.stringify({...doc,history:[]})));
+  const userEntered={actions:doc.actions};
+  assert.deepEqual(documentActions(cloudDocument(userEntered)),userEntered.actions);
+  assert.deepEqual(documentActions(cloudDocument(draft)),draft.actions);
+});

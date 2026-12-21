@@ -8,3 +8,6 @@ __pycache__/
 *.zip
 
 dist/
+*.private.json
+quote-pack.mjs
+.env*

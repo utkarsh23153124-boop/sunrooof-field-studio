@@ -32,11 +32,46 @@ export function acknowledge(local,sent,remote){
     local.sync.revision!==sent.revision||remote.revision!==sent.revision+1)return null;
   return {...local,sync:{...local.sync,revision:remote.revision,pending:local.sync.mutation!==sent.mutation}};
 }
+// Only adopt a server receipt when the exact edit and its contents are unchanged.
+// A real edit in another tab must still trip the application's stale-write guard.
+export function receiptOnly(before,after){
+  if(!before||!after||before===after)return false;
+  try{
+    const {sync:a,...old}=JSON.parse(before),{sync:b,...next}=JSON.parse(after);
+    return !!(a?.pending&&b&&a.id===b.id&&a.mutation===b.mutation&&
+      b.revision===a.revision+1&&JSON.stringify(old)===JSON.stringify(next));
+  }catch{return false;}
+}
+
+export function outbox(rooms,read){
+  const pending=[],damaged=[];
+  for(const room of rooms){
+    try{
+      const record=read(room.key);
+      if(!record)continue;
+      if(!Array.isArray(record.actions)||!record.sync?.id||!record.sync.mutation||
+        !Number.isInteger(record.sync.revision))throw Error('Invalid room');
+      if(record.sync.pending)pending.push(room);
+    }catch{damaged.push(room);}
+  }
+  return {pending,damaged};
+}
+
+// The original schema requires at least one action. A blank survey is valid
+// even on older clients. Preserve the distinction from a user-entered survey.
+export function cloudDocument({actions,post}){
+  return actions.length?{actions,post:post||null}:
+    {actions:[{type:'survey',site:'',slab:null}],post:null,empty:true};
+}
+export function documentActions(doc){
+  return doc?.empty===true&&doc.actions?.length===1&&doc.actions[0]?.type==='survey'&&
+    doc.actions[0].site===''&&doc.actions[0].slab===null&&!doc.post?[]:doc?.actions;
+}
 export const fields='id,title,revision,mutation,updated_at,designer';
 export async function pushRoom(client,room,record){
   const {id,revision,mutation}=record.sync;
-  const document={actions:record.actions,post:record.post||null};
-  if(new Blob([JSON.stringify(document)]).size>2000000)throw Error('Drawing exceeds 2 MB. Download a backup.');
+  const document=cloudDocument(record);
+  if(new Blob([JSON.stringify(document)]).size>2000000)throw Object.assign(Error('Drawing exceeds 2 MB. Download a backup.'),{code:'TOO_LARGE'});
   const change={title:room.name,document,mutation};
   const table=()=>client.from('field_rooms');
   const write=revision?table().update({...change,revision:revision+1}).eq('id',id).eq('revision',revision)

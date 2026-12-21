@@ -1,4 +1,5 @@
-import {account,workspace as roomWorkspace,editRecord} from './cloud-store.js';
+import {openingSymbols,doorStyles,straightJoin,joinWalls} from './openings.js';
+import {account,workspace as roomWorkspace,editRecord,receiptOnly} from './cloud-store.js';
 import {viewBoxFor,panBy,screenScale,viewPose,changeView,screenAngle,roomAngle,viewTransform,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
@@ -364,21 +365,23 @@ function beamCaption(f,frame,scale,font,boxes,target){
 }
 // Label compact solids from the room side. Never move the surveyed footprint.
 function callout(n,f,scale,font,boxes,target,walls){
-  const column=f.kind==='Column',ink=column?'#16191a':'#aa1f2c';
+  const opening=gapTypes.has(f.kind),column=f.kind==='Column',ink=opening?'#1d5255':column?'#16191a':'#aa1f2c';
   // An outline's extent is not a measured pipe diameter. A drawn route
   // stores its diameter separately, even for vertical segments.
   const diameter=f.route?.width??(!f.outline&&f.span>=f.width?f.width:null);
-  const label=column?featureName(f)+' · '+sizeText(f):
+  const label=opening?featureName(f)+' · '+measure(f.span):column?featureName(f)+' · '+sizeText(f):
     (f.approximate?'≈ ':'')+'Fire pipe'+(diameter!=null?' Ø '+measure(diameter):'')+(f.drop!=null?' · Drop '+measure(f.drop):'');
   const el=svg('text',{...target,'text-anchor':'middle','font-size':font,'font-weight':600,
     class:'object-callout',fill:ink,stroke:'white','stroke-width':3/scale,'paint-order':'stroke'},label);
-  const half=labelWidth(el)/2,pt=n.p,pts=footprint(walls[f.wall],f);
+  const half=labelWidth(el)/2,pt=n.p,pts=opening?[along(walls[f.wall],f.run),along(walls[f.wall],f.run+f.span)]:footprint(walls[f.wall],f);
   const dx=Math.max(...pts.map(q=>Math.abs(q.x-pt.x))),dy=Math.max(...pts.map(q=>Math.abs(q.y-pt.y)));
   const v=board.viewBox.baseVal,swap=pose.rotation%180;
   const view=swap?{x:v.x+(v.width-v.height)/2,y:v.y+(v.height-v.width)/2,width:v.height,height:v.width}:v;
   const dir=pt.x>view.x+view.width/2?-1:1,vert=pt.y>view.y+view.height/2?-1:1;
   const candidates=[];
-  if(!column&&dx>dy)candidates.push([0,-dy-font*1.5],[0,dy+font*1.5]);
+  if(opening&&dy>=dx)candidates.push([dir*(half+font*2.4),0]);
+  if(opening&&dx>dy)candidates.push([0,vert*(dy+font*1.85)],[0,-vert*(dy+font*1.85)]);
+  else if(!column&&dx>dy)candidates.push([0,-dy-font*1.5],[0,dy+font*1.5]);
   for(const v of [vert,-vert])for(const d of [dir,-dir])
     for(const step of [1.5,3.4,4.25,5]){
       candidates.push([d*(half+font*1.7),v*(dy+font*step)]);
@@ -540,12 +543,14 @@ function draw(){
   // on a neighbouring pipe must win over another object's invisible padding.
   const touchTargets=narrowWorkspace.matches&&!printView&&!ink&&!tool&&!pickingRun&&!placement
     ?svg('g',{'aria-hidden':'true',fill:'none',stroke:'transparent','stroke-width':22,'pointer-events':'stroke'}):null;
-  for (const p of paths){
+  for (const p of [...paths,...openingSymbols(walls,notes,5.5/scale)]){
     if(p.headIndex!=null)continue;
     if(!visibleLayer(p.layer)&&p.feature!==selected&&!tape&& !beamPicking)continue;
     const path=scenePath(p);
     const colour=({Structure:'#735031',Services:'#176c80',Ceiling:'#725685'})[catalogue[p.layer]?.group]||'#283e46';
     const style={'data-ink':p.layer,'data-plan-layer':layerFor(p.layer),...(p.feature?{'data-object':p.feature===lastValid?'draft':features().indexOf(p.feature)}:{}),opacity:selected&&p.feature!==selected&&!printView ? .42:1,fill:p.closed?colour:'none','fill-opacity':.16,stroke:colour,'stroke-width':p.closed?2:3,'vector-effect':'non-scaling-stroke'};
+    if(p.symbol&&p.layer==='Window')svg('path',{d:path,stroke:'#fff','stroke-width':2.8,fill:'none','vector-effect':'non-scaling-stroke','pointer-events':'none'});
+    if(p.symbol)Object.assign(style,{stroke:p.layer==='Door'?'#35685b':'#176c80','stroke-width':p.bulge?1.15:1.65,...(p.bulge?{'stroke-dasharray':p.feature.swing&&p.feature.swing!=='auto'?'none':'4 3'}:{})});
     if(p.layer==='Wall')Object.assign(style,{stroke:'#252f30','stroke-width':closedPlan?1.7:10,...(!closedPlan?{'stroke-opacity':0}:{})});
     if(p.layer==='Column')Object.assign(style,{stroke:'#111315',fill:'#111315','fill-opacity':1});
     if(p.layer==='Beam')Object.assign(style,{stroke:'#439166',fill:'#bdebc7','fill-opacity':.92,'stroke-width':1.5});
@@ -597,7 +602,8 @@ function draw(){
       if(frame&&beamCaption(f,frame,scale,compactNotes?11/scale:labelSize,labelBoxes,{'data-object':f===lastValid?'draft':features().indexOf(f)}))captioned.add(f);
     }
   }
-  for(const n of notes){
+  // Reserve each wall dimension before placing its opening callouts.
+  for(const n of [...notes.filter(n=>n.wallIndex!=null),...notes.filter(n=>n.wallIndex==null)]){
     if(captioned.has(n.feature))continue;
     if(n.headIndex!=null||n.outletIndex!=null||headEdit&&!printView)continue;
     if(!visibleLayer(n.feature?.kind||'Wall')&&n.feature!==selected)continue;
@@ -616,7 +622,7 @@ function draw(){
       const f=n.feature;
       if(f.outline||f.route?.parent||f.span<f.width||f.span*scale<70)continue;
     }
-    if(['Column','FirePipe'].includes(n.feature?.kind)&&!n.feature.route?.turn&&
+    if((gapTypes.has(n.feature?.kind)||['Column','FirePipe'].includes(n.feature?.kind))&&!n.feature.route?.turn&&
        callout(n,n.feature,scale,labelSize,labelBoxes,target,walls))continue;
     if(compactNotes&&n.feature?.kind==='FirePipe')continue;
     const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):n.text.replace(/([\d.]+) chord, rise ([\d.-]+), R /, '$1 mm chord, rise $2 mm, R ');
@@ -936,6 +942,21 @@ function draw(){
   }
   const rows=$('wallRows');rows.replaceChildren();
   $('wallList').hidden=!walls.length;
+  const join=!printView&&!placement&&!tool&&!ink&&!pickingRun&&!pickAnchor&&!preview&&straightJoin(actions,walls);
+  const merge=$('joinStraight');
+  merge.hidden=!join;
+  if(join){
+    merge.textContent='Join W'+(join.index+1)+' + W'+(join.index+2);
+    merge.title='One straight wall · '+measure(join.length)+' · keep opening widths';
+    merge.onclick=()=>{
+      if(!currentCopy()){ $('status').textContent='Room changed. Reopen before joining.';return; }
+      const next=joinWalls(actions,join);
+      try{decodeDraft(JSON.stringify({actions:next,history:[]}));}
+      catch(err){$('status').textContent=err.message;return;}
+      checkpoint(structuredClone(actions));resetPlacement();actions=next;persist();
+      if(!unsaved)$('status').textContent='W'+(join.index+1)+' · '+measure(join.length)+' · Opening widths unchanged. Undo to split again.';
+    };
+  }
   for(const w of walls){
     const btn=document.createElement('button');
     btn.textContent='W'+(w.index+1)+' · C'+(w.index+1)+' to C'+(w.index===walls.length-1 && gap<1e-6?1:w.index+2)+' · '+Number(w.length.toFixed(2))+' mm'+(w.rise?' chord · R '+Number(radiusFromRise(w.length,w.rise).toFixed(2))+' mm':'');
@@ -952,6 +973,11 @@ function draw(){
   if(ink&&!printView)paintInk();
   if(outletEdit&&!printView)paintOutlet();
 }
+function currentCopy(){
+  const raw=roomStore.getItem(key);
+  if(receiptOnly(savedRaw,raw))savedRaw=raw;
+  return savedRaw===raw;
+}
 function persist(){
   registerSnapshot=null;savedGaps=null;
   const details=roomDetails(actions);
@@ -961,13 +987,14 @@ function persist(){
   unsaved=true;
   try {
     if (!roomReadable) throw Error('Original survey could not be read.');
-    if (roomStore.getItem(key)!==savedRaw) throw Error('Another tab changed this survey.');
-    const prior=JSON.parse(savedRaw)?.post;
+    if (!currentCopy()) throw Error('Another tab changed this survey.');
+    const prior=actions.length&&JSON.parse(savedRaw)?.post;
     const raw=draftRecord({actions,history,post:prior?{...prior,review:true}:null},savedRaw);
     roomStore.setItem(key,raw);
     savedRaw=raw; unsaved=false; saveProblem='';cloud?.schedule();
   } catch(err) {
-    saveProblem=(err.name==='QuotaExceededError'?'Device storage full.':err.message)+' Keep this tab open and export your plan.';
+    saveProblem=(err.name==='QuotaExceededError'?'Device storage full.':err.message)+' Keep this tab open and save a JSON backup.';
+    cloud?.paint();
   }
   closePlan();
   draw();scheduleSurveyCheck();
@@ -1173,7 +1200,7 @@ function renderRooms(){
   $('rooms').replaceChildren(...rooms.map(r=>new Option(r.name,r.key,false,r.key===key)));
   $('roomNameDisplay').textContent=$('rooms').selectedOptions[0]?.textContent||'';
 }
-function switchRoom(next){
+function switchRoom(next,fromCloud=false){
   if(pickAnchor)pickAnchor(null);
   hiddenLayers.clear();showLayers();
   if (unsaved) {
@@ -1189,7 +1216,8 @@ function switchRoom(next){
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
   redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;pose=storedView();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
-  lastPlan=null;closePlan();renderRooms();draw();scheduleSurveyCheck();cloud?.schedule();
+  lastPlan=null;closePlan();renderRooms();draw();scheduleSurveyCheck();
+  if(!fromCloud)cloud?.refresh();
 }
 $('rooms').onchange=()=>{
   const next=$('rooms').value;renderRooms();
@@ -1210,7 +1238,7 @@ $('newRoom').onclick=()=>{
 renderRooms();
 const estimateField='<label class="inline-check"><input type="checkbox" id="approximate"> Approximate size or position</label>';
 const toolIcons={Wall:'M3 17L17 3',Column:'M4 4h12v12H4z',Beam:'M2 8h16v4H2z',Duct:'M2 15V6h15v4H6v5z',Door:'M2 17V3a14 14 0 0 1 14 14',Pipe:'M3 15L15 3m-9 14L18 5',Window:'M2 7h16v6H2zM10 7v6',Grille:'M2 5h16v10H2zM5 8h10M5 12h10'};
-const quickTools=['Wall','Beam','Column','Duct','AC','ACPipe','Door','Window','Pipe','Grille','FirePipe','Sprinkler'];
+const quickTools=['Wall','Beam','Column','Door','Window','Duct','AC','ACPipe','Pipe','Grille','FirePipe','Sprinkler'];
 const libraryIcons={
   WallFace:'M4 5v10m4-10v10',Girder:'M2 6h16v8H2zM2 8h16m-16 4h16',Lintel:'M2 6h16v3H2zM4 9v7m12-7v7',
   Partition:'M4 3v14m4-14v4m0 2v3m0 2v3',Wardrobe:'M3 3h14v14H3zM10 3v14M7 9v2m6-2v2',
@@ -1581,9 +1609,9 @@ $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showMod
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
 let registerWasOpen, printView;
-window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan,pose};pose=viewPose();zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
+window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan,pose};pose=viewPose();zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=[printVersion||(workspaceId?'DRAFT - CLOUD VERSION UNVERIFIED':''),...reviewLines(!preview||$('options').hidden)].filter(Boolean).join('\n');printVersion='';registerWasOpen=$('register').open;$('register').open=true;});
 window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan,pose}=printView);printView=null;draw();$('register').open=registerWasOpen;});
-$('print').onclick=()=>window.print();
+$('print').onclick=printDrawing;
 function zoomAt(next,clientX,clientY){
   if(!camera||move||resizeDrag||drag||printView)return;
   next=Math.max(.25,Math.min(12,next));
@@ -1858,13 +1886,18 @@ $('box').onclick=()=>{
     actions.push(...boundary);
   });
 };
+function appendClosure(wall){
+  actions.push(wall);
+  const join=straightJoin(actions,wallsFor(steps()));
+  if(join?.closure)actions=joinWalls(actions,join);
+}
 function closeBoundary(){
   if($('closeRoom').hidden)return;
   const closing=closingWall(wallsFor(steps()).at(-1).end);
   try { checkStraightBoundary(wallsFor([...steps(),closing])); }
   catch(err){$('status').textContent=err.message;return;}
   checkpoint(structuredClone(actions));
-  actions.push(closing);
+  appendClosure(closing);
   persist();
 }
 $('closeRoom').onclick=closeBoundary;
@@ -2689,7 +2722,12 @@ function startPlacement(kind,pt,original=null,pointer=null,wall=null){
   // For AC the Measure height action edits the single reading, including its reference.
   const placementLevels=kind==='AC'?[]:verticalFields(kind);
   controls.push('<details><summary>Measurements &amp; position</summary>'+placementLevels.map(([k,l])=>number('p_'+k,l+' (mm)',0,false)).join('')+(gap?'<input id="pos" type="hidden">':number('pos','Start from wall corner (mm)',0,false))+(gap?'':number('clear','Gap to wall (mm)',0,false))+'</details>');
+  if(kind==='Door')controls.push('<label>Door symbol<select id="doorSwing"></select></label>');
   $('placeFields').innerHTML=controls.join('');
+  if(kind==='Door'){
+    for(const [value,label] of Object.entries(doorStyles))$('doorSwing').add(new Option(label,value));
+    $('doorSwing').value=Object.hasOwn(doorStyles,original?.swing)?original.swing:'auto';
+  }
   if(!gap){
     const touch=choiceButton('Touch W'+(w.index+1),()=>{
       put($('clear'),0);$('clear').dispatchEvent(new Event('input',{bubbles:true}));
@@ -2777,7 +2815,7 @@ function refreshPlacement(pointer=null){
   }
   let offset=full?0:($('pos').value?val('pos'):run);
   if(gap){
-    const a=w.angle*Math.PI/180, horizontal=Math.abs(Math.cos(a))>=Math.abs(Math.sin(a));
+    const a=screenDirection(w.angle)*Math.PI/180, horizontal=Math.abs(Math.cos(a))>=Math.abs(Math.sin(a));
     const forward=horizontal?Math.cos(a)>0:Math.sin(a)>0;
     const ends=horizontal?['Left','Right']:['Top','Bottom'];
     $('startLabel').textContent=ends[forward?0:1]+' gap';
@@ -2835,6 +2873,10 @@ function refreshPlacement(pointer=null){
   if(sizes?.vertical?.roomLevel)f.roomLevel=sizes.vertical.roomLevel;
   readFullHeight(f,'p_height');
   $('pos').disabled=full;if(!gap)$('pos').closest('label').hidden=full;if($('clear'))$('clear').disabled=false;
+  if(kind==='Door'){
+    if($('doorSwing').value==='auto')delete f.swing;
+    else f.swing=$('doorSwing').value;
+  }
   if(roundDuct)f.depth=width;
   if(!$('p_localSlab')&&sizes?.vertical?.localSlab)f.localSlab=sizes.vertical.localSlab;
   useArea(f,null,original||sizes?.vertical);
@@ -3844,11 +3886,43 @@ function downloadBlob(blob,name){
 function downloadFile(content,type,suffix){
   downloadBlob(new Blob([content],{type}),roomFileName(suffix));
 }
-function measuredCad(){
+async function exportVersion(){
+  if(!workspaceId)return null;
+  if(!cloud)throw Error('Cloud check unavailable. Save a backup and reload.');
+  return cloud.checkExport();
+}
+function stampExport(scene,version){
+  if(version){
+    version.validate();
+    scene.title=version.label+' / '+scene.title;
+    scene.review.splice(1,0,version.label);
+  }
+  return scene;
+}
+let printVersion='';
+async function printDrawing(){
+  try{
+    const version=await exportVersion();
+    version?.validate();
+    printVersion=version?.label||'';
+    $('handoffSheet').close();
+    window.print();
+  }catch(e){exportWarning(e);}
+}
+function exportWarning(e){
+  const status=$('handoffSheet').open?$('cadStatus'):$('status');
+  status.textContent=e.message;
+  if(postPlan){
+    const line=$('options').querySelector('.post-downloads small');
+    if(line)line.textContent=e.message;
+  }
+}
+function measuredCad(version){
   const scene=getScene();
   appendFronts(scene,roomDetails(actions).elevations);
   scene.review=reviewLines();
   scene.title=currentName();
+  stampExport(scene,version);
   return new File([exportDxf(scene).replaceAll('\n','\r\n')],roomFileName(' - measured.dxf'),{type:'application/dxf'});
 }
 function canShareCad(){
@@ -3861,7 +3935,7 @@ async function exportMeasuredCad(share=false){
   const status=$('handoffSheet').open?$('cadStatus'):$('status');
   let file;
   try{
-    file=measuredCad();
+    file=measuredCad(await exportVersion());
     if(share&&navigator.canShare?.({files:[file]})){
       await navigator.share({files:[file]});
       status.textContent='';
@@ -3973,6 +4047,8 @@ function updateSurveyBadge(guide){
 }
 function scheduleSurveyCheck(){
   clearTimeout(surveyTimer);
+  // Reserve the pending count immediately so the add-room target stays put.
+  $('finishCount').hidden=!steps().length;
   surveyTimer=setTimeout(()=>updateSurveyBadge(currentGuide()),120);
 }
 function focusCorrection(id){
@@ -4033,7 +4109,7 @@ function correctFromGuide(item,button){
     if(field==='boundary'&&!$('closeRoom').hidden){
       const end=walls.at(-1).end;
       openForm('Close the room','<p>Join the last corner to the first with a straight wall of <strong>'+measure(distance(end,origin))+'</strong>?</p><p class="hint">Only join if this matches the site. Otherwise continue drawing.</p>',()=>{
-        const wall=closingWall(end);checkStraightBoundary(wallsFor([...steps(),wall]));actions.push(wall);
+        const wall=closingWall(end);checkStraightBoundary(wallsFor([...steps(),wall]));appendClosure(wall);
       });
       $('form').querySelector('[type=submit]').textContent='Join corners';
       $('fields').append(choiceButton('Continue drawing',()=>{
@@ -4161,7 +4237,7 @@ scheduleSurveyCheck();
 $('handoffClose').onclick=()=>$('handoffSheet').close();
 $('handoffDxf').onclick=()=>exportMeasuredCad();
 $('shareDxf').onclick=()=>exportMeasuredCad(true);
-$('handoffPrint').onclick=()=>{$('handoffSheet').close();window.print();};
+$('handoffPrint').onclick=printDrawing;
 $('backup').onclick=()=>downloadFile(roomFile(currentName(),actions),'application/json','.field.json');
 $('restorePost').hidden=!plannerRoot;
 $('restorePost').onclick=$('restore').onclick=()=>$('roomFile').click();
@@ -4246,28 +4322,37 @@ function postScene(label,units,frame,summary,paths,geometry){
 function postDownloads(makeScene,saveDraft){
   const row=words('section','');row.className='sheet-summary post-downloads';
   const status=words('small','');status.setAttribute('role','status');
+  const failure=err=>{
+    status.textContent=err.message;
+    if(workspaceId&&cloud)status.append(' ',choiceButton('Cloud rooms',()=>$('cloud').click()));
+  };
   const pdf=choiceButton('Download PDF',async()=>{
     const name=roomFileName(' - SUNROOOF.pdf');
     pdf.disabled=true;status.textContent='Preparing PDF…';
     try{
-      const scene=makeScene();
+      const version=await exportVersion();
+      if(!row.isConnected)return;
+      const scene=stampExport(makeScene(),version);
       const [view,lib]=await Promise.all([import('./post-pdf.js'),import(new URL('vendor/pdf-lib/pdf-lib.esm.min.js',plannerRoot).href)]);
       const bytes=await view.layoutPdf(lib,scene,scenePath);
       if(!row.isConnected)return;
+      version?.validate();
       downloadBlob(new Blob([bytes],{type:'application/pdf'}),name);
       status.textContent='Check Downloads for '+name;
-    }catch(err){status.textContent='Could not create PDF. '+err.message;}
+    }catch(err){failure(err);}
     finally{pdf.disabled=false;}
   });
-  const cad=choiceButton('Download CAD',()=>{
+  const cad=choiceButton('Download CAD',async()=>{
     try{
-      const scene=makeScene();
+      const version=await exportVersion();
+      if(!row.isConnected)return;
+      const scene=stampExport(makeScene(),version);
       appendFronts(scene,roomDetails(actions).elevations);
       scene.title+=' / Post draft';
       const suffix=' - SUNROOOF.dxf';
       downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',suffix);
       status.textContent='Check Downloads for '+roomFileName(suffix);
-    }catch(err){status.textContent='Could not create CAD. '+err.message;}
+    }catch(err){failure(err);}
   });
   cad.title='Editable DXF · 1:1 mm';
   row.append(pdf,cad,choiceButton('Save draft',saveDraft),status);
@@ -4406,8 +4491,8 @@ function planToolbar(panel,state,hasLink,view){
     panel.append(bar);
   }
   if(!marked)return;
-  if(!state.adjusted)view.markEditor({state,panel,board,world:planWorld,measure,button:choiceButton,words,put,inputMm,unit:unitName(),paint:paintAreas,point});
-  if(!geometryOnly&&!picking&&regions.length>1){
+  if(!state.adjusted)view.markEditor({state,clearSaved:()=>saveDesign({cleared:true}),panel,board,world:planWorld,measure,button:choiceButton,words,put,inputMm,unit:unitName(),paint:paintAreas,point});
+  if(!picking&&regions.length>1){
     const label=words('label','Price marked areas as'),select=words('select','');
     select.id='areaBilling';
     for(const [v,text] of [['','Choose to see pricing'],['separate','Separate quote areas'],['together','One combined area']])
@@ -4570,7 +4655,7 @@ async function showPlan(underBeams=false,settings={}){
       const warnings=geometry.zoneChecks({...frame,top:option.top},units);
       const height=geometry.heightCheck(details.slab,option.top,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),minimum);
       if(height.reason)warnings.push(height.reason);
-      if(prices&&marked&&regions.length>1&&!billing)warnings.push('Choose separate or combined quote areas to see pricing.');
+      if(marked&&regions.length>1&&!billing)warnings.push('Choose separate or combined quote areas to see pricing.');
       if(source?.areas?.length>1&&source.units.some(u=>!u.areaId&&(!u.area||source.areas.filter(a=>a.name===u.area).length!==1)))
         warnings.push('Ambiguous approved area names. Re-export the pre layout with area IDs.');
       if(link&&link.file.catalogRevision!==catalog.geometryRevision)warnings.push('Check the approved catalogue revision.');
@@ -4588,10 +4673,12 @@ async function showPlan(underBeams=false,settings={}){
           areaId:first.areaId,area:first.area};
       });
       if(unsaved)warnings.push('Save the survey before pricing.');
-      const canPrice=!!prices&&!checks.length&&!warnings.length;
+      const quoteHold=checks.length?'Complete '+checks.length+' survey check'+(checks.length===1?'':'s')+' first.':
+        warnings[0]||(needsApproval?'Reapprove the revised design before quoting.':'');
+      const canPrice=!!prices&&!quoteHold;
       const quotes=canPrice?quoteUnits(units):[];
       const subtotal=lines=>lines.some(q=>q.missing)?null:lines.reduce((n,q)=>n+q.subtotal,0);
-      const price=!prices?'Layout only':canPrice&&subtotal(quotes)!=null?prices.inr(subtotal(quotes))+' before tax':'Review only · price held';
+      const price=!prices?(quoteHold?'Review only':'Ready to quote'):canPrice&&subtotal(quotes)!=null?prices.inr(subtotal(quotes))+' before tax':'Review only · price held';
       const previous=link&&canPrice?subtotal(quoteUnits(source.units)):null;
       const groupKey=link?option:family.code+'-'+over.join();
       if(!groups.has(groupKey))groups.set(groupKey,[]);
@@ -4646,7 +4733,7 @@ async function showPlan(underBeams=false,settings={}){
         }
         panel.querySelectorAll('.sheet-summary,.post-notes').forEach(node=>node.remove());
         const summary=words('section','');summary.className='post-notes';
-        const heading=(canPrice?'Post layout draft · ':'DRAFT · REVIEW ONLY · ')+label;
+        const heading=(!quoteHold?'Post layout draft · ':'DRAFT · REVIEW ONLY · ')+label;
         const notes=[refText,checks.length?checks.length+(checks.length===1?' open survey check':' open survey checks'):'Confirm installation on site',...warnings,
           link?'Reference W'+(frame.reference+1)+' · '+measure(link.along)+' along, '+measure(link.inset)+' inward':marked?'New proposal · '+regions.length+' marked area'+(regions.length===1?'':'s'):bySize?'New proposal · By size':'New proposal · Automatic',
           comparison.rejected.some(r=>!r.startsWith('Below the minimum'))&&!over.length?'Side clearance layout only. Lowered option failed the minimum height check.':'',
@@ -4674,12 +4761,36 @@ async function showPlan(underBeams=false,settings={}){
           item.append(words('small',readings.walls.map(g=>g.side+' W'+(g.wall+1)+' '+measure(g.mm)).join(' · ')));
           list.append(item);
         }
-        summary.append(list,choiceButton('Print',()=>window.print()));
+        summary.append(list,choiceButton('Print',printDrawing));
         if(!settings.restore || !JSON.parse(savedRaw)?.post || JSON.parse(savedRaw)?.post?.review)
           saveDesign({catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,
             regions:frame.regions,referenceWall:frame.reference,underBeams,placements:units});
         const downloads=postDownloads(()=>postScene(heading,units,frame,notes,product.paths,geometry),
           ()=>downloadFile(JSON.stringify({format:'sunrooof-measured-post-v1',status:'draft',measurement:JSON.parse(roomFile(currentName(),actions)),units:'mm',catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,regions:frame.regions,referenceWall:frame.reference,underBeams,top:option.top,crossings:option.crossings,change:option.change||'new',checks,notes,placements:units.map((u,i)=>({...u,corners:unitPoints(frame,u),gaps:gaps[i]})),quotes},null,2),'application/json',' - post draft.json'));
+        const quote=choiceButton(checks.length?'Review for quotation':'Quotation',async()=>{
+          if(checks.length){inspect.click();return;}
+          const status=downloads.querySelector('small');
+          status.textContent=quoteHold;
+          if(quoteHold){if(!billing&&regions.length>1)$('areaBilling')?.focus();return;}
+          quote.disabled=true;
+          try{
+            const selectedRaw=savedRaw;
+            const validate=()=>{
+              if(!current()||!downloads.isConnected||preview!==product||!currentCopy()||selectedRaw!==savedRaw&&!receiptOnly(selectedRaw,savedRaw)||saveProblem||unsaved)
+                throw Error('Save and reopen the current layout before quoting.');
+              if(fieldChecks(walls,objects,details).length)throw Error('Review the survey before quoting.');
+            };
+            validate();
+            const {openQuotation}=await import('./quotation.js');
+            validate();
+            openQuotation({groups:geometry.commercialGroups(units),catalog,room:currentName(),site:details.site,
+              scene:getScene(),product:product.group,scenePath,validate,exportVersion,
+              signIn:()=>{if(cloud)$('cloud').click();},loadRates:workspaceId&&cloud?.quotationFile});
+          }catch(err){status.textContent=err.message;}
+          finally{quote.disabled=false;}
+        });
+        quote.className='quote-open';
+        downloads.querySelector('small').before(quote);
         panel.querySelector('.plan-modes').after(downloads);
         panel.append(summary);
       });
@@ -4731,16 +4842,16 @@ function compactPlan(plan){
 function saveDesign(plan){
   if(!roomReadable||unsaved||!savedRaw)return;
   try{
-    const post=compactPlan(plan),old=JSON.parse(savedRaw);
+    const post=plan.cleared?{mode:'marked',cleared:true,regions:[],placements:[]}:compactPlan(plan),old=JSON.parse(savedRaw);
     if(JSON.stringify(old.post)===JSON.stringify(post))return;
-    if(roomStore.getItem(key)!==savedRaw)throw Error('Another tab changed this room.');
+    if(!currentCopy())throw Error('Another tab changed this room.');
     const raw=draftRecord({actions,history,post},savedRaw);
     roomStore.setItem(key,raw);
     savedRaw=raw;saveProblem='';cloud?.schedule();
   }catch(e){
     saveProblem='Design not saved. Download the post draft before leaving. '+e.message;
     $('saved').textContent='Design not saved';$('saved').title=saveProblem;
-    $('options').prepend(words('p',saveProblem));
+    $('options').prepend(words('p',saveProblem));cloud?.paint();
   }
 }
 $('planNow').onclick=$('layout').onclick=async()=>{
@@ -4748,6 +4859,7 @@ $('planNow').onclick=$('layout').onclick=async()=>{
     return showPlan(lastPlan.underBeams,lastPlan.settings);
   const raw=savedRaw,room=key,post=JSON.parse(raw)?.post;
   if(!post||unsaved)return showPlan();
+  if(post.cleared&&post.mode==='marked')return showPlan(false,{mode:'marked',picking:true});
   try{
     const [geometry,catalog]=await Promise.all([import('./placement.js'),plannerData('catalog')]);
     if(key!==room||postPlan||unsaved||JSON.stringify(JSON.parse(savedRaw)?.post)!==JSON.stringify(post))return;
@@ -5999,12 +6111,22 @@ else import('./cloud.js').then(({connect})=>{
   cloud=connect({
     uid:workspaceId,store:roomStore,firstKey,roomsKey,
     current:()=>key,
+    localProblem:()=>saveProblem||unsaved||!currentCopy(),
+    canUpdate:()=>!postPlan&&!placement&&!ink&&!drag&&!preview&&!saveProblem&&
+      !document.querySelector('dialog[open]:not(#workspace)')&&currentCopy(),
+    backup(name,data){
+      const measurement=JSON.parse(roomFile(name,data.actions));
+      const draft=data.post?.format==='sunrooof-measured-post-v1';
+      const copy=draft?{...data.post,measurement,status:'draft'}:measurement;
+      const filename=name.replace(/[^\p{L}\p{N} ._-]/gu,'_')+(draft?' - pending post.json':' - pending.field.json');
+      downloadBlob(new Blob([JSON.stringify(copy)],{type:'application/json'}),filename);
+    },
     busy:()=>unsaved||changedPlacement()||headEdit||outletEdit||ink?.start||pickAnchor,
     acknowledge(k,old,raw){if(key===k&&savedRaw===old)savedRaw=raw;},
     open(k,name){
       const added=!rooms.some(r=>r.key===k);
       if(added)rooms.push({key:k,name});
-      try{switchRoom(k);}catch(e){if(added)rooms.pop();throw e;}
+      try{switchRoom(k,true);}catch(e){if(added)rooms.pop();throw e;}
     }
   });
 }).catch(()=>{$('cloud').textContent='Cloud offline';$('cloud').onclick=()=>{$('status').textContent='Cloud unavailable. Back up local work and reload.';}});
@@ -6165,7 +6287,7 @@ function connectionForm(){
   openForm('Shared walls','<div id="peers"></div><p>Start an adjoining room with the same wall and mirrored openings. Use only when both faces share the same endpoints. Changes are checked separately.</p><label>Shared wall<select id="sharedWall"></select></label><label>New room name<input id="peerName" maxlength="64" required></label>'+heightFields(),()=>{
     const w=walls[Number($('sharedWall').value)],name=$('peerName').value.trim();
     if(!name||!w)throw Error('Select a straight wall and enter a room name.');
-    if(!roomReadable||unsaved||roomStore.getItem(key)!==savedRaw)throw Error('Save this room before linking it.');
+    if(!roomReadable||unsaved||!currentCopy())throw Error('Save this room before linking it.');
     const id=objectId({}),next={key:'field-room-'+id,name},first=[{type:'wall',length:w.length,angle:(w.angle+180)%360,rise:0,approximate:w.approximate},...mirroredOpenings(features(),w.index,w.length)];
     first.push({type:'survey',site:details.site,...readRoomHeight(),connections:[{room:currentName(),wall:0,id,length:w.length,openings:sharedOpenings(first,0)}]});
     const raw=draftRecord({actions:first});decodeDraft(raw);
@@ -6995,6 +7117,15 @@ function showTapSizes(){
       };
       label.append(input);row.append(label);
     }
+    if($('doorSwing')){
+      const label=document.createElement('label'),select=$('doorSwing').cloneNode(true);
+      label.textContent='Door symbol';select.id='tapSwing';select.value=$('doorSwing').value;
+      select.onchange=()=>{
+        $('doorSwing').value=select.value;
+        $('doorSwing').dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      label.append(select);row.append(label);
+    }
     if($('mode')){
       const fit=choiceButton('Auto-fit',()=>{
         if(lastValid?.rotation===90&&lastValid.kind==='Beam')return turnPlacement(true);
@@ -7011,6 +7142,7 @@ function showTapSizes(){
     }
     input.placeholder=id==='p_drop'&&lastValid?measureValue(measuredBeamDrop(lastValid,roomDetails(actions).slab,features())):'';
   }
+  if($('tapSwing'))$('tapSwing').value=$('doorSwing').value;
   if($('tapAuto')){
     $('tapAuto').setAttribute('aria-pressed',String(full));
     $('tapAuto').textContent=full?'✓ Auto':'Auto-fit';

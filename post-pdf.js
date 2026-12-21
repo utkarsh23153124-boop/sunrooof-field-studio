@@ -1,3 +1,4 @@
+import {withSymbols} from './openings.js';
 import {exportDxf} from './model.js';
 
 // A3 landscape, in typographic points. The plan is drawn at a uniform scale
@@ -12,6 +13,7 @@ const pens={Wall:0x172c2c,WallGraphic:0x546663,Column:0x232f2c,Beam:0x307054,Sun
   Leaders:0x697e79,Dimensions:0x36635b,Keys:0x224742,Symbols:0xbe2734};
 
 export async function layoutPdf(lib,scene,scenePath){
+  scene=withSymbols(scene);
   const {PDFDocument,StandardFonts,rgb,degrees}=lib;
   const doc=await PDFDocument.create();
   doc.setTitle(scene.title+' - SUNROOOF layout');doc.setAuthor('SUNROOOF Field Studio');

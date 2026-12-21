@@ -811,7 +811,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .canvas:not(.empty-plan) #primaryTools #boundaryTools {display:contents}
   #primaryTools button[data-kind=Wall] {order:-4}
   #primaryTools #objectTools button {order:-2}
-  #primaryTools #objectTools button:is([data-kind=Beam],[data-kind=Column],[data-kind=Duct],[data-kind=ACPipe]) {order:-3}
+  #primaryTools #objectTools button:is([data-kind=Beam],[data-kind=Column],[data-kind=Door],[data-kind=Window]) {order:-3}
   #primaryTools :is(#objectTools,#boundaryTools) button {flex:none}
   #objectActions {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;max-width:100%}
   #objectActions button {flex:none;font-size:13px}
@@ -1633,3 +1633,28 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
   #workspace {margin:auto auto 5px;max-height:91dvh}
 }
 @media(max-width:370px){.topbar .brand svg{width:84px}}
+
+#tapSizes #tapSwing {width:100%;min-width:0;min-height:44px;font-size:16px;padding:5px;border-radius:10px;border:1px solid #bccbc5;background:white;color:#194c43}
+#sketchBar #joinStraight {background:#e4f3eb;border-color:#accfc0;color:#115444;min-height:44px;font-weight:600}
+@media (max-width:760px) {#handoff #finishCount {min-width:24px}}
+#options .post-downloads .quote-open {grid-column:1/-1;background:#ffda50;color:#302601;min-height:44px;font-weight:650}
+#proposal {box-sizing:border-box;width:min(96vw,520px);max-height:92dvh;padding:0;border:0;border-radius:20px;background:white;color:#183932;overflow:auto;overscroll-behavior:contain}
+#proposal:has(section:not([hidden])) {width:min(97vw,1000px)}
+#proposal::backdrop {background:#12272275}
+#proposal [hidden] {display:none!important}
+#proposal form,#proposal section {padding:0 16px max(16px,env(safe-area-inset-bottom));margin:0}
+#proposal fieldset {border:0;margin:0;padding:0;min-width:0}
+#proposal h2 {font-size:25px;margin:0}
+#proposal .quote-heading,#proposal .quote-pair,#proposal .quote-totals div {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#proposal .quote-heading {padding:10px 0;position:sticky;top:0;background:white;z-index:1}
+#proposal :is(button,select,input,summary) {min-height:44px;box-sizing:border-box}
+#proposal label {display:grid;gap:5px;min-width:0;flex:1;font-size:14px;font-weight:550;margin:8px 0}
+#proposal :is(input,select) {min-width:0;width:100%;padding:8px;font:16px sans-serif;border:1px solid #bfd2ca;border-radius:10px;background:white;color:#173731}
+#proposal summary {cursor:pointer;padding:12px 0;border-top:1px solid #e4eae6;font-weight:600}
+#proposal .quote-totals {padding:10px;background:#eef7f2;border-radius:12px;font-size:14px;overflow-wrap:anywhere}
+#proposal .quote-totals div {padding:6px 0}
+#proposal .quote-totals b {text-align:right}
+#proposal .quote-totals div:last-child {font-size:17px;border-top:1px solid #cee1d7;margin-top:6px;padding-top:12px}
+#proposal [type=submit] {width:100%;margin-top:10px}
+#proposal [role=alert] {font-size:14px;color:#973b24;overflow-wrap:anywhere}
+#proposal iframe {width:100%;height:70dvh;border:1px solid #dce1df}
