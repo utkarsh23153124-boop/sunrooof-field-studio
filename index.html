@@ -51,7 +51,7 @@
         <h3>Draw your room</h3><p>Start with a rectangle or swipe to draw the first wall.</p>
         <button id="box" class="primary">Rectangular room</button><button id="firstWall" class="primary" hidden>Add first wall</button>
       </div>
-      <output id="snapHint" hidden></output><div class="scale" aria-label="Drawing scale"><span id="scaleRule"></span><b id="planUnit"></b></div><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><output id="zoomValue" aria-label="Plan zoom">100%</output><button id="fit" title="Fit drawing (0)">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div></div>
+      <output id="snapHint" hidden></output><div class="scale" aria-label="Drawing scale"><span id="scaleRule"></span><b id="planUnit"></b></div><div class="zoom"><button type="button" id="rotateView" aria-label="Rotate drawing clockwise 90 degrees" title="Rotate drawing 90°"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 10A8.5 8.5 0 1 0 19 17M20.5 4.5V10H15"/><path d="M9 9h6v6H9z"/></svg><span></span></button><button id="minus" aria-label="Zoom out">−</button><output id="zoomValue" aria-label="Plan zoom">100%</output><button id="fit" title="Fit drawing (0)">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div></div>
       <nav id="quickTools" aria-label="Selected object tools" hidden>
         <button id="cutRun" type="button" hidden>Cut / split</button>
         <button id="addHead" type="button" hidden>+ Sprinkler</button>

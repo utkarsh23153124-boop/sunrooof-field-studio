@@ -1,3 +1,4 @@
+import {viewBoxFor,panBy,screenScale,readableAngle,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
 import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
@@ -41,7 +42,7 @@ function directed(el,positive,negative){
   });
 }
 function wallDirections(w){
-  const axis=['Right →','Down ↓','Left ←','Up ↑'];
+  const axis=[0,90,180,270].map(directionName);
   const d=(Math.round(w.angle/90)%4+4)%4;
   if(Math.abs(w.angle/90-Math.round(w.angle/90))>.001)return [['Along wall','Before start'],['Right of wall','Left of wall']];
   return [[axis[d],axis[(d+2)%4]],[axis[(d+1)%4],axis[(d+3)%4]]];
@@ -224,6 +225,19 @@ try {
 } catch {
   saveProblem='Saved survey could not be read. Keep the original data and use a new room.';
 }
+const planWorld=document.createElementNS(board.namespaceURI,'g');
+board.append(planWorld);
+const planScale=()=>screenScale(planWorld.getScreenCTM());
+function storedRotation(){
+  try{
+    const angle=Number(localStorage.getItem(key+':view-angle'));
+    if([90,180,270].includes(angle))return angle;
+  }catch{/* Rotation still works without device storage. */}
+  return 0;
+}
+let rotation=storedRotation();
+const screenDirection=angle=>((angle+rotation)%360+360)%360;
+const directionName=angle=>['Right →','Down ↓','Left ←','Up ↑'][screenDirection(angle)/90];
 const steps=()=>actions.filter(a=>a.type==='wall');
 const features=()=>actions.filter(a=>a.type==='feature');
 let pickMessage='',beamPicking=false;
@@ -244,11 +258,18 @@ function displayedScene(){
   const objects=features().filter(f=>f!==placement.original);
   return geometry(steps(),[...objects,lastValid],roomDetails(actions).slab);
 }
+function orientText(el){
+  if(rotation===90||rotation===180){
+    const x=Number(el.getAttribute('x')),y=Number(el.getAttribute('y'))-.34*Number(el.getAttribute('font-size'));
+    el.setAttribute('transform','rotate(180 '+x+' '+y+')');
+  }
+}
 const svg=(name,attrs,text)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
   for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
   if(text!=null) el.textContent=typeof text==='string'?displayMeasures(text):text;
-  board.append(el);
+  if(name==='text'&&attrs.class==='dimension-value')orientText(el);
+  planWorld.append(el);
   return el;
 };
 function scenePath(p){
@@ -289,7 +310,7 @@ function wallDimension(n,w,sign,scale,font,boxes,editable){
   const a=w.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),offset=20/scale;
   const x=n.p.x+sign*s*offset,y=n.p.y-sign*c*offset;
   const dx=(Math.abs(c)*width+Math.abs(s)*font)/2+3/scale,dy=(Math.abs(s)*width+Math.abs(c)*font)/2+3/scale;
-  const group=svg('g',{transform:'translate('+x+' '+y+') rotate('+(w.angle+(c<-.00001||Math.abs(c)<.00001&&s>0?180:0))+')',
+  const group=svg('g',{transform:'translate('+x+' '+y+') rotate('+readableAngle(w.angle,rotation)+')',
     ...(editable?{class:'wall-measure','data-edit-wall':w.index,role:'button',tabindex:0,'aria-label':'Edit wall measurement '+text.textContent}:{})});
   const r=w.length/2,t=4/scale,g=width/2+5/scale;
   const d='M'+(-r)+' 0H'+(-g)+' M'+g+' 0H'+r+' M'+(-r-t)+' '+t+'l'+(2*t)+' '+(-2*t)+' M'+(r-t)+' '+t+'l'+(2*t)+' '+(-2*t);
@@ -328,7 +349,7 @@ function beamCaption(f,frame,scale,font,boxes,target){
       if(Math.min(frac,1-frac)*frame.L<len/2+2/scale)continue;
       const {x,y}=frame.at(frac*frame.L,frame.W/2+(padding<0?-2/scale:0));
       if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
-      el.setAttribute('transform','translate('+x+' '+y+') rotate('+(angle+(angle>90||angle<=-90?180:0))+')');
+      el.setAttribute('transform','translate('+x+' '+y+') rotate('+readableAngle(angle,rotation)+')');
       boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
       return true;
     }
@@ -347,7 +368,9 @@ function callout(n,f,scale,font,boxes,target,walls){
     class:'object-callout',fill:ink,stroke:'white','stroke-width':3/scale,'paint-order':'stroke'},label);
   const half=labelWidth(el)/2,pt=n.p,pts=footprint(walls[f.wall],f);
   const dx=Math.max(...pts.map(q=>Math.abs(q.x-pt.x))),dy=Math.max(...pts.map(q=>Math.abs(q.y-pt.y)));
-  const view=board.viewBox.baseVal,dir=pt.x>view.x+view.width/2?-1:1,vert=pt.y>view.y+view.height/2?-1:1;
+  const v=board.viewBox.baseVal,swap=rotation%180;
+  const view=swap?{x:v.x+(v.width-v.height)/2,y:v.y+(v.height-v.width)/2,width:v.height,height:v.width}:v;
+  const dir=pt.x>view.x+view.width/2?-1:1,vert=pt.y>view.y+view.height/2?-1:1;
   const candidates=[];
   if(!column&&dx>dy)candidates.push([0,-dy-font*1.5],[0,dy+font*1.5]);
   for(const v of [vert,-vert])for(const d of [dir,-dir])
@@ -360,7 +383,7 @@ function callout(n,f,scale,font,boxes,target,walls){
     const x=pt.x+u,y=pt.y+v,left=x-half,right=x+half,top=y-font*.65,bottom=y+font*.65;
     if(left<view.x||right>view.x+view.width||top<view.y||bottom>view.y+view.height||
       boxes.some(b=>left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top))continue;
-    el.setAttribute('x',x);el.setAttribute('y',y+font*.35);
+    el.setAttribute('x',x);el.setAttribute('y',y+font*.35);orientText(el);
     const endX=x-Math.sign(u)*(half+font*.25),endY=y-Math.sign(v)*(u?0:font*.7);
     const leader=svg('path',{d:'M'+pt.x+' '+pt.y+' L'+endX+' '+endY,fill:'none',stroke:ink,'stroke-width':1/scale,'pointer-events':'none'});
     el.before(leader);boxes.push({left,right,top,bottom});return true;
@@ -404,7 +427,7 @@ function dimensionGaps(walls,objects,boxes,scale){
       const r=span/2,k=need/2-2;
       if(pair)seen.add(pair);
       const group=svg('g',{class:'sheet-gap','pointer-events':'none',
-        transform:'translate('+x+' '+y+') rotate('+(vertical?-90:0)+') scale('+(1/scale)+')'});
+        transform:'translate('+x+' '+y+') rotate('+readableAngle(vertical?-90:0,rotation)+') scale('+(1/scale)+')'});
       const d='M'+(-r)+' 0H'+(-k)+' M'+k+' 0H'+r+' M'+(-r-2)+' 2l4 -4 M'+(r-2)+' 2l4 -4';
       group.append(svg('path',{d,stroke:'#68847b','stroke-width':1,fill:'none'}),
         svg('text',{x:0,y:3.8,'text-anchor':'middle','font-size':11,fill:'#346156','font-weight':550,stroke:'white','stroke-width':2,'paint-order':'stroke'},text));
@@ -414,8 +437,9 @@ function dimensionGaps(walls,objects,boxes,scale){
 }
 let camera=null,settleView=0,registerSnapshot=null;
 function positionViewport(){
-  const w=camera.width/zoom,h=camera.height/zoom;
-  board.setAttribute('viewBox',[camera.x+pan.x-w/2,camera.y+pan.y-h/2,w,h].join(' '));
+  const {cx,cy,box}=viewBoxFor(camera,pan,zoom,rotation);
+  board.setAttribute('viewBox',box.join(' '));
+  planWorld.setAttribute('transform','rotate('+rotation+' '+cx+' '+cy+')');
 }
 // Keep the same SVG nodes throughout trackpad, pan and pinch gestures.
 // Reflow labels at the final zoom, not on every event.
@@ -466,7 +490,7 @@ function draw(){
   const {walls,paths,notes}=displayedScene();
   $('options').hidden=!!(placement||pickingRun||tool);
   const selected=printView?null:pickingRun?.preview || (placement ? lastValid : tool ? hovering : features().includes(inspected) ? inspected : null);
-  clearWallPreview();board.replaceChildren();
+  clearWallPreview();planWorld.replaceChildren();
   $('snapHint').hidden=true;
   const end=walls.at(-1)?.end||origin;
   const points=[origin,...walls.flatMap(arcExtrema),...paths.flatMap(p=>p.points.concat(p.extrema||[])),...notes.map(n=>n.p)];
@@ -479,8 +503,19 @@ function draw(){
       width:Math.max(...xs)-Math.min(...xs)+2*pad,height:Math.max(...ys)-Math.min(...ys)+2*pad,zoom}:null;
     if(camera)positionViewport();else board.setAttribute('viewBox','-1500 -1500 3000 3000');
   }
-  const view=board.getBoundingClientRect(),matrix=board.getScreenCTM();
-  const scale=matrix?.a||1;
+  if(!camera)planWorld.setAttribute('transform','rotate('+rotation+')');
+  const rotate=$('rotateView');
+  rotate.disabled=!walls.length&&!rotation;
+  rotate.querySelector('span').textContent=rotation?rotation+'°':'';
+  rotate.setAttribute('aria-label','Rotate drawing clockwise 90 degrees. Current view '+rotation+' degrees');
+  planWorld.dataset.rotation=rotation;
+  const view=board.getBoundingClientRect(),matrix=planWorld.getScreenCTM();
+  const scale=screenScale(matrix)||1;
+  const inv=matrix.inverse();
+  const cornerA=new DOMPoint(view.left+3,view.top+4).matrixTransform(inv);
+  const cornerB=new DOMPoint(view.right-3,view.bottom-4).matrixTransform(inv);
+  const xmin=Math.min(cornerA.x,cornerB.x),xmax=Math.max(cornerA.x,cornerB.x);
+  const ymin=Math.min(cornerA.y,cornerB.y),ymax=Math.max(cornerA.y,cornerB.y);
   if(camera)camera.scale=scale/zoom;
   const closedPlan=walls.length>=2&&distance(end,origin)<1e-6;
   const winding=Math.sign(walls.reduce((s,w)=>s+w.start.x*w.end.y-w.end.x*w.start.y,0))||1;
@@ -593,8 +628,6 @@ function draw(){
     let left=Math.min(...bounds.map(b=>b.x)), right=Math.max(...bounds.map(b=>b.x+b.width));
     const top=bounds[0].y, bottom=bounds.at(-1).y+bounds.at(-1).height;
 
-    const xmin=(view.left-matrix.e+3)/scale,xmax=(view.right-matrix.e-3)/scale;
-    const ymin=(view.top-matrix.f+4)/scale,ymax=(view.bottom-matrix.f-4)/scale;
     let dx=zoom===1?Math.min(Math.max(0,xmin-left),xmax-right):0;
     if(n.feature?.outlets?.length&&!dx){
       const shift=ductLabelShift(ductFrame(walls,n.feature),labelBoxes,left,right,top,bottom,3/scale);
@@ -613,7 +646,8 @@ function draw(){
     if(!printView&&!$('allLabels').checked&&(crowded||Math.abs(dy)>labelSize*1.8||right-left>xmax-xmin)){
       labels.forEach(el=>el.remove());continue;
     }
-    for(const label of labels)if(dx||dy)label.setAttribute('transform','translate('+dx+' '+dy+')');
+    for(const label of labels)orientText(label);
+    for(const label of labels)if(dx||dy)label.setAttribute('transform','translate('+dx+' '+dy+') '+(label.getAttribute('transform')||''));
     if(editableLabels&&n.wallIndex!=null){
       // Keep the tap target centred on the displayed label even after collision adjustment.
       const padY=Math.max(2/scale,((desktopPointer.matches?24:36)/scale-(bottom-top))/2);
@@ -642,7 +676,7 @@ function draw(){
   if(placement&&!placement.gap){
     const {w,side}=placement;
     const a=w.angle*Math.PI/180;
-    const dir=['below','left of','above','right of'][((Math.round(w.angle/90)+(side<0?2:0))%4+4)%4];
+    const dir=['below','left of','above','right of'][((Math.round(screenDirection(w.angle)/90)+(side<0?2:0))%4+4)%4];
     $('sideHint').textContent='W'+(w.index+1)+' · '+(Math.abs(w.angle%90)>.001?(side===1?'Right of arrow':'Left of arrow'):dir+' wall');
     $('flipRun').hidden=placement.round||$('mode')?.value==='full'||!$('orient')||$('orient').value==='wall';
     const mid=along(w,w.length/2),point=along(w,w.length/2,side*24/scale);
@@ -714,11 +748,11 @@ function draw(){
       const label=document.createElement(editable?'button':'span');
       if(editable){
         label.type='button';label.dataset.side=g.side;
-        label.setAttribute('aria-label','Edit '+g.side.toLowerCase()+' wall gap, '+Number(g.mm.toFixed(1))+' mm');
+        label.setAttribute('aria-label','Edit '+viewSide(g.side,rotation).toLowerCase()+' wall gap, '+Number(g.mm.toFixed(1))+' mm');
       }
       const value=Number.isFinite(g.mm)?gapReading(g.mm):fit?.closed?'Check':'Open';
       const side=document.createElement('small'),reading=document.createElement('strong'),face=document.createElement('em');
-      side.textContent=g.side+' ';reading.textContent=value;
+      side.textContent=viewSide(g.side,rotation)+' ';label.style.order=viewOrder(g.side,rotation);reading.textContent=value;
       face.textContent=g.wall!=null?(g.onWall?' · on W':' · W')+(g.wall+1):g.end?' · face':'';
       label.className=g.outside?'gap-cell outside':'gap-cell';label.append(side,reading,face);values.append(label);
       if(!g.end)continue;
@@ -774,7 +808,7 @@ function draw(){
     svg('line',{x1:w.start.x,y1:w.start.y,x2:w.end.x,y2:w.end.y,stroke:'#18746a','stroke-dasharray':'3 6','stroke-opacity':.4,'stroke-width':1.5,'pointer-events':'none','vector-effect':'non-scaling-stroke'});
   }
   if(placement && !lastValid){const p=placement.anchor;svg('circle',{cx:p.x,cy:p.y,r:fs*.45,fill:'#da8835'});}
-  if(preview&&!$('options').hidden)board.append(preview.group);
+  if(preview&&!$('options').hidden)planWorld.append(preview.group);
   paintAreas();
   postPlan?.repaint?.();
   if(walls.length||desktopPointer.matches)svg('circle',{cx:end.x,cy:end.y,class:'wall-end',r:fs*.45,fill:'#ad6636'});
@@ -897,7 +931,7 @@ function draw(){
     const host=part.feature,index=part.headIndex;
     if(headEdit&&!printView&&host===headEdit.host&&index===headEdit.index)continue;
     const mark=sprinklerMark(walls,host,host.sprinklers[index]);
-    drawHeadSymbol(board,mark,host.sprinklers[index],scale,host===lastValid?'draft':features().indexOf(host),index);
+    drawHeadSymbol(planWorld,mark,host.sprinklers[index],scale,host===lastValid?'draft':features().indexOf(host),index);
   }
   if(placement&&canTrim(actual)&&!pickAnchor&&!printView)drawRunHandles(walls,actual,scale);
   if(headEdit&&!printView)paintHead();
@@ -971,11 +1005,11 @@ function heightSummary(details){
 function wallForm(angle=0,original,display=original,drawn=false){
   const needHeight=!sketching&&!steps().length&&!roomHeight(roomDetails(actions));
   clearWallPreview();
-  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑'],['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX','Horizontal distance (mm)')+signedInput('offsetY','Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
+  openForm(original?'Edit wall measurement':'Measure wall',number('mm','Length between endpoints',0.01)+(needHeight?heightFields():'')+'<label>Wall direction<select id="dir">'+[...[0,90,180,270].map(a=>[a,directionName(a)]),['custom','Tilted · measured angle'],['xy','Tilted · horizontal and vertical offsets']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="angleBox" hidden>'+number('deg','Degrees clockwise from right',-360,false)+'</div><div id="offsetBox" hidden>'+signedInput('offsetX',rotation%180?'Vertical distance (mm)':'Horizontal distance (mm)')+signedInput('offsetY',rotation%180?'Horizontal distance (mm)':'Vertical distance (mm)')+'</div><label>Shape<select id="shape"><option>Straight</option><option>Curves right of travel</option><option>Curves left of travel</option></select></label><div id="riseBox" hidden><p class="hint">Measure straight between the two ends of the curve. At the middle of that line measure across to the curved face.</p><label>Curve measurement<select id="curveMethod"><option value="rise">Midpoint gap</option><option value="radius">Known inside radius</option></select></label>'+number('rise','Midpoint gap (mm)',0.01,false)+number('radius','Inside radius (mm)',0.01,false)+'<output id="curveReadout"></output></div>',()=>{
     const dir=$('dir').value;
     const xy=dir==='xy', curved=$('shape').selectedIndex!==0;
     const length=xy?Math.hypot(val('offsetX'),val('offsetY')):val('mm');
-    const heading=xy?Math.atan2(val('offsetY'),val('offsetX'))*180/Math.PI:dir==='custom'?val('deg'):Number(dir);
+    const heading=xy?Math.atan2(val('offsetY'),val('offsetX'))*180/Math.PI:dir==='custom'?val('deg')-rotation:Number(dir);
     const byRadius=curved&&$('curveMethod').value==='radius';
     const rise=curved?(byRadius?riseFromRadius(length,val('radius')):val('rise')):0;
     if(curved && !(rise>0))throw Error('Enter the measured midpoint gap or radius.');
@@ -1065,7 +1099,7 @@ function wallForm(angle=0,original,display=original,drawn=false){
   const snapped=angle%90===0;
   $('dir').value=snapped?String((cardinal+360)%360):'custom';
   $('angleBox').hidden=snapped;
-  $('deg').value=original||!snapped?angle:'';
+  $('deg').value=original||!snapped?screenDirection(angle):'';
   if(drawn&&!snapped){
     $('approximate').checked=true;
     const hint=document.createElement('p');hint.className='hint';hint.textContent='Angle estimated from your pointer. Enter the site angle to confirm.';$('angleBox').append(hint);
@@ -1076,7 +1110,7 @@ function wallForm(angle=0,original,display=original,drawn=false){
     put($('mm'),display.length);
     if(original.offsetX!=null){$('dir').value='xy';put($('offsetX'),original.offsetX);put($('offsetY'),original.offsetY);}
     if(original.curveMethod==='radius'){$('curveMethod').value='radius';put($('radius'),original.measuredRadius);}
-    $('deg').value=angle;
+    $('deg').value=screenDirection(angle);
     $('shape').selectedIndex=original.rise===0?0:original.rise>0?1:2;
     $('riseBox').hidden=!original.rise;
     if(original.rise)put($('rise'),Math.abs(original.rise));
@@ -1117,7 +1151,7 @@ function wallForm(angle=0,original,display=original,drawn=false){
     update();draw();
   };
   $('fields').oninput=update;update();
-  directed($('offsetX'),'Right →','Left ←');directed($('offsetY'),'Down ↓','Up ↑');
+  directed($('offsetX'),directionName(0),directionName(180));directed($('offsetY'),directionName(90),directionName(270));
   if(!$('mm').disabled){$('mm').focus();$('mm').select();}
 }
 function renderRooms(){
@@ -1139,7 +1173,7 @@ function switchRoom(next){
   localStorage.setItem(roomsKey,JSON.stringify({current:next,rooms:index.rooms}));
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
-  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
+  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;rotation=storedRotation();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
   closePlan();renderRooms();draw();scheduleSurveyCheck();
 }
 $('rooms').onchange=()=>{
@@ -1401,7 +1435,7 @@ function featureForm(kind,original){
   }
   const showReference=()=>{
     const w=walls[Number($('ref').value)];
-    const direction=((w.angle%360)+360)%360;
+    const direction=screenDirection(w.angle);
     const arrow=({0:'→',90:'↓',180:'←',270:'↑'})[direction]||direction+'° clockwise';
     $('refHint').textContent=fromEnd?'Measure back from the marked end of W'+(w.index+1)+'. This gap stays fixed when the width changes.':'Measure from the start of W'+(w.index+1)+' in this direction '+arrow+'. Offsets locate the nearest edge.';
   };
@@ -1532,8 +1566,8 @@ $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showMod
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
 let registerWasOpen, printView;
-window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
-window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan}=printView);printView=null;draw();$('register').open=registerWasOpen;});
+window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan,rotation};rotation=0;zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
+window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan,rotation}=printView);printView=null;draw();$('register').open=registerWasOpen;});
 $('print').onclick=()=>window.print();
 function zoomAt(next,clientX,clientY){
   if(!camera||move||resizeDrag||drag||printView)return;
@@ -1541,7 +1575,7 @@ function zoomAt(next,clientX,clientY){
   if(!Number.isFinite(next)||next===zoom)return;
   const view=board.viewBox.baseVal;
   if(Number.isFinite(clientX)&&Number.isFinite(clientY)){
-    const p=new DOMPoint(clientX,clientY).matrixTransform(board.getScreenCTM().inverse());
+    const p=new DOMPoint(clientX,clientY).matrixTransform(planWorld.getScreenCTM().inverse());
     const factor=1-zoom/next;
     pan={x:pan.x+(p.x-view.x-view.width/2)*factor,y:pan.y+(p.y-view.y-view.height/2)*factor};
   }
@@ -1551,6 +1585,13 @@ function fitPlan(){zoom=1;pan={x:0,y:0};draw();}
 $('plus').onclick=()=>zoomAt(zoom*1.5);
 $('minus').onclick=()=>zoomAt(zoom/1.5);
 $('fit').onclick=fitPlan;
+function rotateView(reverse=false){
+  if(printView||touches.size||move||resizeDrag||drag||panStart||$('rotateView').disabled)return;
+  rotation=(rotation+(reverse?270:90))%360;
+  try{localStorage.setItem(key+':view-angle',String(rotation));}catch{/* View only. */}
+  draw();
+}
+$('rotateView').onclick=e=>rotateView(e.shiftKey);
 let safariScale=null,gestureTimer;
 function endGesture(){
   clearTimeout(gestureTimer);
@@ -1569,7 +1610,7 @@ board.addEventListener('wheel',e=>{
     zoomAt(zoom*Math.exp(-Math.max(-160,Math.min(160,e.deltaY*unit))*.012),e.clientX,e.clientY);
   }else{
     const scale=camera.scale*zoom;
-    pan={x:pan.x+e.deltaX*unit/scale,y:pan.y+e.deltaY*unit/scale};moveViewport();
+    pan=panBy(pan,e.deltaX*unit/scale,e.deltaY*unit/scale,rotation);moveViewport();
   }
 },{passive:false});
 board.addEventListener('gesturestart',e=>{
@@ -1588,6 +1629,7 @@ board.addEventListener('keydown',e=>{
   if(['+','='].includes(e.key))zoomAt(zoom*1.5);
   else if(e.key==='-')zoomAt(zoom/1.5);
   else if(e.key==='0')fitPlan();
+  else if(e.key.toLowerCase()==='r')rotateView(e.shiftKey);
   else return;
   e.preventDefault();
 });
@@ -1741,7 +1783,7 @@ function editMark(index){
   $('pinFormList').append(locate);
 }
 function drawFootprintStroke(e,release){
-  const {pt,kind,existing}=sketchPress,end=point(e),scale=board.getScreenCTM().a;
+  const {pt,kind,existing}=sketchPress,end=point(e),scale=planScale();
   clearWallPreview();
   if(release)sketchPress=null;
   if(kind==='pin'){
@@ -1856,7 +1898,7 @@ function outlineForm(original){
   const walls=wallsFor(steps());
   const kinds=outlineKinds.map(k=>'<option value="'+k+'">'+catalogue[k].label+'</option>').join('');
   const refs=walls.map(w=>'<option value="'+w.index+'">W'+(w.index+1)+(w.rise?' chord':'')+'</option>').join('');
-  const directions=[['Right →',1,0],['Down ↓',0,1],['Left ←',-1,0],['Up ↑',0,-1]];
+  const directions=[[1,0],[0,1],[-1,0],[0,-1]].map(([x,y],i)=>[directionName(i*90),x,y]);
   const ref=original?.wall??0;
   const old=original?footprint(walls[ref],original):[];
   let start=old[0], picked=false;
@@ -2590,7 +2632,7 @@ function insideSide(w,pt,e){
   const {offset}=projectPoint(w,pt);
   const walls=wallsFor(steps());
   const closed=walls.length>=3&&distance(walls[0].start,walls.at(-1).end)<1e-6;
-  const tolerance=e&&closed?wallSnapDistance(e):1/board.getScreenCTM().a;
+  const tolerance=e&&closed?wallSnapDistance(e):1/planScale();
   if(Math.abs(offset)>tolerance)return Math.sign(offset);
   const area=walls.reduce((sum,e)=>sum+e.start.x*e.end.y-e.start.y*e.end.x,0);
   return area<0?-1:1;
@@ -2600,7 +2642,7 @@ function alignPointer(f,e,original){
   if(!e||e.altKey||!$('smartSnap').checked)return f;
   const px=e.pointerType==='touch'?10:6;
   const result=snapPlacement(wallsFor(steps()),features().filter(o=>o!==original&&visibleLayer(o.kind)),
-    f,Math.min(80,px/board.getScreenCTM().a),wallSnapDistance(e));
+    f,Math.min(80,px/planScale()),wallSnapDistance(e));
   alignment=result.guides;
   return result.feature;
 }
@@ -2870,11 +2912,11 @@ $('tapeTool').onclick=()=>{
       tape.start=closestEdge(edges,p).q;
     }
     if(gapTypes.has(selected.kind))tape.start=points.reduce((a,b)=>distance(a,p)<distance(b,p)?a:b);
-    if(distance(tape.start,p)*board.getScreenCTM().a>30){tape.start=null;pickMessage='Tap closer to the object edge.';draw();return false;}
+    if(distance(tape.start,p)*planScale()>30){tape.start=null;pickMessage='Tap closer to the object edge.';draw();return false;}
     choosePoint('Tap the wall face at the other end of your tape.',pt=>{
       if(!pt){stopTape();return;}
       const chosen=closestEdge(tapeCandidates(walls,features(),original),pt);
-      if(!chosen||chosen.d*board.getScreenCTM().a>30){pickMessage='Tap closer to a wall face.';draw();return false;}
+      if(!chosen||chosen.d*planScale()>30){pickMessage='Tap closer to a wall face.';draw();return false;}
       const edge=chosen.edge;
       const q=closestFacePoint(edge,tape.start);
       tape.end=q;tape.edge=edge;
@@ -2928,7 +2970,7 @@ $('guideValues').onclick=e=>{
   if(!button||!selected)return;
   editingGap=button.dataset.side;
   const g=obstacleClearances(wallsFor(steps()),features(),selected,original).gaps.find(item=>item.side===editingGap);
-  $('gapTitle').textContent=editingGap+' gap';
+  $('gapTitle').textContent=viewSide(editingGap,rotation)+' gap';
   const target=nearestFace(wallsFor(steps()),features(),g,original);
   const toggle=$('gapObject');
   toggle.hidden=!target;
@@ -2941,7 +2983,7 @@ $('guideValues').onclick=e=>{
       const use=toggle.getAttribute('aria-pressed')!=='true';
       toggle.setAttribute('aria-pressed',String(use));
       toggle.textContent=use?'From wall · '+measure(g.mm):'From '+title+' · '+measure(target.mm);
-      $('gapReference').textContent=use?editingGap+' edge to '+title+' · sets this position once.':wallLabel;
+      $('gapReference').textContent=use?viewSide(editingGap,rotation)+' edge to '+title+' · sets this position once.':wallLabel;
       $('flushGap').textContent=use?'Touch '+title:'Touch wall · zero gap';
       put($('gapMm'),use?target.mm:g.mm,narrowWorkspace.matches&&measureUnit==='mm'?1:8);$('gapMm').focus();$('gapMm').select();
     };
@@ -3074,7 +3116,7 @@ $('saveOnPlan').onclick=()=>{if(lastValid)$('place').requestSubmit();};
 $('cancelOnPlan').onclick=()=>{resetPlacement();draw();board.focus({preventScroll:true});};
 $('stopPlace').onclick=()=>{resetPlacement();draw();};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&!pickAnchor&&(tool||placement||pickingRun)){confirmChange(()=>{resetPlacement();draw();});}});
-function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse());}
+function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(planWorld.getScreenCTM().inverse());}
 function clearWallPreview(){
   wallPreview?.remove();wallPreview=null;
 }
@@ -3082,7 +3124,7 @@ function strokeAt(e){
   const pt=point(e),start=drag?.start??wallsFor(steps()).at(-1)?.end??origin;
   const isDrag=drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5;
   const from=isDrag?drag.a:start;
-  const dx=pt.x-from.x,dy=pt.y-from.y,scale=board.getScreenCTM().a;
+  const dx=pt.x-from.x,dy=pt.y-from.y,scale=planScale();
   const close=!$('closeRoom').hidden&&Math.min(distance(pt,origin),Math.hypot(start.x+dx,start.y+dy))*scale<=14;
   const style=sketching?$('sketchDirection').value:'auto';
   let {angle,snapped}=wallDirection(dx,dy,e.shiftKey||style==='straight');
@@ -3112,11 +3154,11 @@ function paintStroke(e){
   wallPreview=svg('g',{'pointer-events':'none',class:'wall-preview'});
   function mark(tag,attrs,text){const el=document.createElementNS(board.namespaceURI,tag);
     for(const [key,v] of Object.entries(attrs))el.setAttribute(key,v);
-    if(text)el.textContent=text;wallPreview.append(el);}
+    if(text)el.textContent=text;if(tag==='text')orientText(el);wallPreview.append(el);}
   const colour=s.close?'#197158':'#a15626';
   mark('line',{x1:s.start.x,y1:s.start.y,x2:s.end.x,y2:s.end.y,stroke:colour,'stroke-width':2,'stroke-dasharray':'6 3','vector-effect':'non-scaling-stroke'});
   mark('circle',{cx:s.end.x,cy:s.end.y,r:(s.close?7:4)/s.scale,fill:'white',stroke:colour,'stroke-width':2,'vector-effect':'non-scaling-stroke'});
-  const dir=s.snapped?({0:'Right',90:'Down',180:'Left',270:'Up'})[s.angle]:'Tilted '+Number(s.angle.toFixed(1))+'°';
+  const dir=s.snapped?directionName(s.angle):'Tilted '+Number(screenDirection(s.angle).toFixed(1))+'°';
   const label=s.close?'Close room · '+measure(s.length):(s.parallel?'Parallel to W'+(s.parallel.index+1):dir)+' · '+measure(s.length)+' sketch';
   mark('text',{x:(s.start.x+s.end.x)/2,y:(s.start.y+s.end.y)/2-9/s.scale,'text-anchor':'middle','font-size':13/s.scale,fill:colour,stroke:'white','stroke-width':4/s.scale,'paint-order':'stroke'},label);
 }
@@ -3227,7 +3269,7 @@ function endResize(cancel){
 function dragSizeTo(e){
   if(resizeDrag.end){resizeRunEnd(e);return;}
   const {pt,feature:f}=resizeDrag,p=point(e);
-  if(!resizeDrag.started&&distance(pt,p)*board.getScreenCTM().a<2)return;
+  if(!resizeDrag.started&&distance(pt,p)*planScale()<2)return;
   resizeDrag.started=true;
   const dims=dragDimensions(placement.w,f,p.x-pt.x,p.y-pt.y);
   resizeDrag.invalid=!dims;
@@ -3285,7 +3327,7 @@ board.onpointerdown=e=>{
   if(touches.size===2)anchorPinch();
 };
 function anchorPinch(){
-  pinch={...touchSpan(),zoom,pan:{...pan},scale:board.getScreenCTM().a,rect:board.getBoundingClientRect()};
+  pinch={...touchSpan(),zoom,pan:{...pan},scale:planScale(),rect:board.getBoundingClientRect()};
 }
 function finishTouch(e,cancel){
   if(!touches.delete(e.pointerId))return false;
@@ -3307,7 +3349,7 @@ function spanGesture(e,r){
   return {x:(press.pt.x+end.x)/2,y:(press.pt.y+end.y)/2};
 }
 function wallSnapDistance(e){
-  return $('smartSnap').checked&&!e.altKey?(e.pointerType==='touch'?16:9)/board.getScreenCTM().a:0;
+  return $('smartSnap').checked&&!e.altKey?(e.pointerType==='touch'?16:9)/planScale():0;
 }
 function cancelRunPress(){
   const r=pickingRun;
@@ -3337,7 +3379,7 @@ function updateRunEnds(e,r,release){
 function pickedSpan(e,width,p){
   const walls=wallsFor(steps()),vertical=$('beamAxis').value==='y';
   if($('smartSnap').checked&&!e.altKey){
-    const tolerance=Math.min(80,(e.pointerType==='touch'?10:6)/board.getScreenCTM().a);
+    const tolerance=Math.min(80,(e.pointerType==='touch'?10:6)/planScale());
     const sides=vertical?['Left','Right']:['Top','Bottom'],axis=vertical?'x':'y';
     const edges=faceGuides(walls,{points:[p],center:p,radius:0})
       .filter(g=>g.end&&sides.includes(g.side)&&Math.abs(g.mm-width/2)<=tolerance)
@@ -3380,12 +3422,12 @@ function beginPress(e){
     const target=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):e.target;
     const gap=target?.closest('[data-edit-product-gap]');
     if(gap&&!spacePan&&e.button===0){
-      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId,gap,plan:postPlan};
+      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale(),id:e.pointerId,gap,plan:postPlan};
       return;
     }
     if(postPlan.alignment){
       if(e.button===0&&!spacePan&&postPlan.alignment.start(postPlan.frame.local(point(e)),e))return;
-      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale(),id:e.pointerId};
       return;
     }
     if(!spacePan&&e.button===0&&postPlan.startProduct?.(postPlan.frame.local(point(e)),e.pointerId))return;
@@ -3393,7 +3435,7 @@ function beginPress(e){
     if(postPlan.picking&&e.button===0&&!spacePan){
       postPlan.press={a:areaPoint(e),id:e.pointerId,x:e.clientX,y:e.clientY};
       paintAreas();
-    }else panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    }else panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale(),id:e.pointerId};
     return;
   }
   // Chrome can redirect a touch on an opening to the nearby focusable
@@ -3406,7 +3448,7 @@ function beginPress(e){
   if(e.button===0&&(pressHead(e)||pressOutlet(e)))return;
   const mouse=e.pointerType!=='touch';
   if(mouse&&(e.button===1||e.button===0&&(spacePan||board.dataset.mode==='pan'))){
-    e.preventDefault();clearWallPreview();panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    e.preventDefault();clearWallPreview();panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale(),id:e.pointerId};
     board.classList.add('panning');board.setPointerCapture(e.pointerId);return;
   }
   if(e.button!==0)return;
@@ -3429,7 +3471,7 @@ function beginPress(e){
   const handle=hitTarget.closest('[data-run-end]');
   if(handle&&placement&&lastValid){
     resizeDrag={id:e.pointerId,pt:point(e),feature:lastValid,end:handle.dataset.runEnd,
-      inverse:board.getScreenCTM().inverse(),state:{...placement},mode:$('mode').value,
+      inverse:planWorld.getScreenCTM().inverse(),state:{...placement},mode:$('mode').value,
       inputs:['pSpan','pos','clear'].map(id=>[id,$(id).value?val(id):null])};
     if(mouse)board.setPointerCapture(e.pointerId);
     return;
@@ -3443,7 +3485,7 @@ function beginPress(e){
   if(e.target.dataset.gap){$('guideValues').querySelector('[data-side='+e.target.dataset.gap+']')?.click();return;}
   // Opening the mobile controls changes the canvas height and position.
   // Use the pointer-down transform for the entire drag, including its first frame.
-  const dragTransform=board.getScreenCTM().inverse();
+  const dragTransform=planWorld.getScreenCTM().inverse();
   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(dragTransform);
   if(pickingRun){
     const r=pickingRun;
@@ -3465,7 +3507,7 @@ function beginPress(e){
   const clickedObject=hitTarget.closest('[data-object]')?.dataset.object;
   const canMove=tool||!placement||clickedObject==='draft'||(placement.original&&features()[Number(clickedObject)]===placement.original);
   if(placement&&!canMove&&changedPlacement()&&!mouse&&clickedObject==null){
-    panStart={id:e.pointerId,x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a};return;
+    panStart={id:e.pointerId,x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale()};return;
   }
   if(placement&&!canMove){
     if(changedPlacement()){
@@ -3507,7 +3549,7 @@ function beginPress(e){
     // Wait for release so swiping from a dimension can still draw or pan.
     const press={id:e.pointerId,x:e.clientX,y:e.clientY,labelIndex:Number(label.dataset.editWall??label.dataset.wall)};
     if(mouse)board.setPointerCapture(e.pointerId);
-    if(!mouse&&zoom>1&&board.dataset.mode!=='wall')panStart={...press,pan:{...pan},scale:board.getScreenCTM().a};
+    if(!mouse&&zoom>1&&board.dataset.mode!=='wall')panStart={...press,pan:{...pan},scale:planScale()};
     else drag={...press,a:pt,start:wallsFor(steps()).at(-1).end,tapOnly:board.dataset.mode!=='wall'};
     return;
   }
@@ -3519,7 +3561,7 @@ function beginPress(e){
     draw();return;
   }
   if(!mouse&&board.dataset.mode!=='wall'){
-    if(zoom>1||board.dataset.mode==='pan')panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    if(zoom>1||board.dataset.mode==='pan')panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:planScale(),id:e.pointerId};
     return;
   }
   const end=wallsFor(steps()).at(-1)?.end;
@@ -3562,8 +3604,8 @@ function handleMove(e){
         const now=touchSpan(),rect=pinch.rect;
         const next=Math.max(.25,Math.min(12,pinch.zoom*now.distance/pinch.distance));
         const shift=(start,current,centre)=>(start-centre-(current-centre)*pinch.zoom/next)/pinch.scale;
-        pan={x:pinch.pan.x+shift(pinch.x,now.x,rect.left+rect.width/2),
-             y:pinch.pan.y+shift(pinch.y,now.y,rect.top+rect.height/2)};
+        pan=panBy(pinch.pan,shift(pinch.x,now.x,rect.left+rect.width/2),
+          shift(pinch.y,now.y,rect.top+rect.height/2),rotation);
         zoom=next;moveViewport();
       }
       return;
@@ -3588,7 +3630,7 @@ function handleMove(e){
     delete press.gap;
   }
   if(panStart?.id===e.pointerId){
-    pan={x:panStart.pan.x-(e.clientX-panStart.x)/panStart.scale,y:panStart.pan.y-(e.clientY-panStart.y)/panStart.scale};moveViewport();return;
+    pan=panBy(panStart.pan,(panStart.x-e.clientX)/panStart.scale,(panStart.y-e.clientY)/panStart.scale,rotation);moveViewport();return;
   }
   if(postPlan){
     if(postPlan.alignment){
@@ -3735,7 +3777,7 @@ board.onpointerup=e=>{
   }
   if(pickingRun?.start&&pickingRun.press?.id===e.pointerId){
     const r=pickingRun,first=r.press.first;r.press=null;
-    if(first&&distance(r.start,point(e))*board.getScreenCTM().a<7){r.preview=null;r.message='';draw();return;}
+    if(first&&distance(r.start,point(e))*planScale()<7){r.preview=null;r.message='';draw();return;}
     updateRunEnds(e,r,true);return;
   }
   if(ink){if(ink.press?.id===e.pointerId)inkStroke(e,true);return;}
@@ -4264,7 +4306,7 @@ function paintAreas(){
     const box={x:start.x,y:start.y,w:hover.x-start.x,h:hover.y-start.y};
     group.append(svg('polygon',{points:unitPoints(frame,box).map(p=>p.x+','+p.y).join(' '),fill:'#188574','fill-opacity':.16,stroke:'#087966','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
   }
-  group.append(svg('circle',{cx:p.x,cy:p.y,r:5/board.getScreenCTM().a,fill:'#087966',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
+  group.append(svg('circle',{cx:p.x,cy:p.y,r:5/planScale(),fill:'#087966',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
 }
 function areaPoint(e){
   const {local,room}=postPlan.frame,p=local(point(e));
@@ -4434,15 +4476,15 @@ async function showPlan(underBeams=false,settings={}){
     const showProduct=units=>{
       const product=render(frame,units,catalog);
       if(preview?.group.isConnected)preview.group.replaceWith(product.group);
-      else board.append(product.group);
+      else planWorld.append(product.group);
       preview=product;
     };
-    const showGaps=view.gapInspector({board,frame,panel,state,geometry,measure,showProduct,minimum,
+    const showGaps=view.gapInspector({board:planWorld,frame,panel,state,geometry,measure,showProduct,minimum,
       slab:details.slab,params:engine.params(rules),catalog,underBeams,parse:v=>parseLength(v,measureUnit),unit:unitName(),measureUnit,paintAreas});
     let comparison;
     if(manualMode){
       const manual=view.manualEditor({state,panel,frame,catalog,engine,geometry,params:engine.params(rules),underBeams,
-        minimum,slab:details.slab,measure,parse:v=>parseLength(v,measureUnit),settings,showProduct,showGaps,board});
+        minimum,slab:details.slab,measure,parse:v=>parseLength(v,measureUnit),settings,showProduct,showGaps,board:planWorld});
       comparison={options:manual?[manual]:[],rejected:[]};
     }else{
       const loading=words('p','Finding layouts…');loading.setAttribute('role','status');panel.append(loading);
@@ -5036,7 +5078,7 @@ narrowWorkspace.addEventListener('change',()=>{
 
 // Direct drawing stays outside the room history until Done. The draft stores
 // tape readings, not pointer coordinates for each corner.
-const inkArrow=angle=>['→','↓','←','↑'][angle/90];
+const inkArrow=angle=>['→','↓','←','↑'][screenDirection(angle)/90];
 function startInk(kind,width,vertical,round,approximate){
   if(!(width>0))throw Error('Enter the outside width first.');
   const defaults={...vertical,kind,type:'feature',approximate};
@@ -5121,7 +5163,7 @@ function inkTip(chain){
   return along(ink.walls[item.wall],p.x,p.y);
 }
 function inkStroke(e,release){
-  const press=ink.press,end=point(e),scale=board.getScreenCTM().a;
+  const press=ink.press,end=point(e),scale=planScale();
   const swipe=distance(press.pt,end)*scale>=7;
   const endTolerance=wallSnapDistance(e);
   if(release){ink.press=null;ink.hover=null;}
@@ -5256,7 +5298,7 @@ function refreshInk(){
 }
 function openInkGap(g,legs,current){
   inkGap={g,legs,current};
-  $('gapTitle').textContent=g.side+' gap';
+  $('gapTitle').textContent=viewSide(g.side,rotation)+' gap';
   $('gapReference').textContent='End of run to wall W'+(g.wall+1)+' · Adjusts the last length.';
   $('gapObject').hidden=true;
   $('flushGap').hidden=false;
@@ -5278,7 +5320,7 @@ function applyInkGap(mm){
 }
 function paintInk(){
   board.querySelector('.ink-preview')?.remove();
-  const group=svg('g',{class:'ink-preview'}),scale=board.getScreenCTM().a;
+  const group=svg('g',{class:'ink-preview'}),scale=planScale();
   function mark(type,attrs,text){
     const el=svg(type,attrs);
     if(text)el.textContent=text;
@@ -5309,9 +5351,9 @@ function paintInk(){
         const cell=document.createElement(edit?'button':'span');
         if(edit){
           cell.type='button';cell.onclick=()=>openInkGap(g,legs,current);
-          cell.setAttribute('aria-label','Edit '+g.side+' end gap, '+liveMeasure(g.mm));
+          cell.setAttribute('aria-label','Edit '+viewSide(g.side,rotation)+' end gap, '+liveMeasure(g.mm));
         }
-        const label=document.createElement('small');label.textContent=g.side;
+        const label=document.createElement('small');label.textContent=viewSide(g.side,rotation);cell.style.order=viewOrder(g.side,rotation);
         cell.append(label,Number.isFinite(g.mm)?gapReading(g.mm):'–');$('inkGaps').append(cell);
         if(g.end)mark('line',{x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y,stroke:'#45847a','stroke-width':1.2,'stroke-dasharray':'4 4','vector-effect':'non-scaling-stroke'});
       }
@@ -5410,7 +5452,7 @@ function routeRows(w,root,update){
     }
     legLabel($('routeLength'),-1);
     let direction=$('routeDirection').value==='angle'?val('routeAngle'):Number($('routeDirection').value);
-    const name=a=>['→ Right','↓ Down','← Left','↑ Up'][((a/90)%4+4)%4];
+    const name=a=>directionName(a);
     for(const [i,r] of rows.entries()){
       if(r.turn)direction+=90*r.turn;
       if(r.corner)r.row.textContent=(name(direction)??(r.turn>0?'Turn right':'Turn left'))+' · Auto bend';
@@ -5618,7 +5660,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
   let chainUI,startTape;
   const useEdges=()=>chainUI?.edges()??(old?.edgeTape===true&&$('routeShape').value==='straight');
   const initialAngle=old?(parent?old.relativeAngle:old.angle+w.angle):0;
-  const directions=parent?[[0,'Straight ahead'],[90,'Right turn'],[-90,'Left turn'],[180,'Back']]:[[0,'Right →'],[90,'Down ↓'],[180,'Left ←'],[270,'Up ↑']];
+  const directions=parent?[[0,'Straight ahead'],[90,'Right turn'],[-90,'Left turn'],[180,'Back']]:[0,90,180,270].map(a=>[a,directionName(a)]);
   const html=clearancePreview+'<label>Service<select id="routeKind"></select></label>'+
     (parent?'<label>Connection<select id="junction"><option value="end">Continue from end</option><option value="branch">Join along this section</option></select></label>'+number('station','Distance from start to branch (mm)',0,false):'<details id="routeAnchor"><summary>Set the start with a tape</summary><p class="hint">From the start of W'+(wall+1)+', measure along the wall, then square across to the centre of the duct or pipe.</p>'+number('routeAlong','Along the wall (mm)',0,false)+signedInput('routeAcross','Across the wall (mm)')+'<label><input type="checkbox" id="routeMeasured"> Use these start distances</label></details><p class="hint">Crossings stay separate. Use Continue / branch to join sections.</p>')+
     '<label>Section<select id="routeShape"><option value="straight">Straight run</option><option value="right">Rounded right bend · 90°</option><option value="left">Rounded left bend · 90°</option></select></label>'+
@@ -5764,7 +5806,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
       line.append(...ids.map(id=>$(id).closest('label')));return line;
     };
     const start=$('routeAnchor');
-    const ends=nearbyEnds(wallsFor(steps()),features(),along(w,anchor.start.x,anchor.start.y),20/board.getScreenCTM().a);
+    const ends=nearbyEnds(wallsFor(steps()),features(),along(w,anchor.start.x,anchor.start.y),20/planScale());
     const join=document.createElement('div');join.className='reading-tools';
     for(const {f,index} of ends.filter(e=>visibleLayer(e.f.kind)).slice(0,3)){
       const connect=choiceButton('Continue '+featureName(f)+' #'+(index+1),()=>{
@@ -6089,7 +6131,7 @@ $('stairSteps').onclick=()=>{
   const pts=footprint(wallsFor(steps())[stair.wall],stair);
   for(const [key,a,b] of [['along',0,1],['back',1,0],['across',0,3],['return',3,0]]){
     const angle=Math.atan2(pts[b].y-pts[a].y,pts[b].x-pts[a].x);
-    const direction=['Right →','Down right ↘','Down ↓','Down left ↙','Left ←','Up left ↖','Up ↑','Up right ↗'][(Math.round(angle*4/Math.PI)+8)%8];
+    const direction=['Right →','Down right ↘','Down ↓','Down left ↙','Left ←','Up left ↖','Up ↑','Up right ↗'][(Math.round(angle*4/Math.PI)+rotation/45+8)%8];
     $('uphill').add(new Option(direction+' · '+measure(distance(pts[a],pts[b])),key));
   }
   $('uphill').value=old?.direction||'along';$('stairCount').value=old?.count??'';put($('stairRise'),old?.rise);
@@ -6448,7 +6490,7 @@ function pressOutlet(e){
   const hit=e.target.closest('[data-outlet]');
   const opening=!outletEdit;
   if(opening&&!hit)return false;
-  const transform=board.getScreenCTM().inverse();
+  const transform=planWorld.getScreenCTM().inverse();
   const finger=new DOMPoint(e.clientX,e.clientY).matrixTransform(transform);
   if(opening){
     if(ink||pickAnchor||tool||pickingRun||sketchKind||changedPlacement()||board.dataset.mode==='pan')return false;
@@ -6477,7 +6519,7 @@ function moveOutlet(e){
   const max=Math.max(0,frame.L-o.length);
   const finger=new DOMPoint(e.clientX,e.clientY).matrixTransform(press.transform);
   const x=frame.project(finger).x-press.delta;
-  const snap=Math.min(max/6,6/board.getScreenCTM().a);
+  const snap=Math.min(max/6,6/planScale());
   const offset=x<=snap?0:x>=max-snap?max:Math.abs(x-max/2)<=snap?max/2:Math.min(max,Math.round(x));
   Object.assign(o,{offset,fromEnd:false,checked:false});
   paintOutlet();
@@ -6493,7 +6535,7 @@ function paintOutlet(){
   $('outletCheck').checked=o.checked;
   const gaps=faceGuides(walls,{points:box.points});
   for(const [i,g] of gaps.entries()){
-    $('outletWalls').children[i+1].textContent=g.side+'\n'+(g.end?liveMeasure(g.mm):'—');
+    $('outletWalls').children[i+1].textContent=viewSide(g.side,rotation)+'\n'+(g.end?liveMeasure(g.mm):'—');
   }
   if(outletEdit.index>=0)$('copyOutlet').disabled=!!warning||JSON.stringify(o)!==JSON.stringify(host.outlets[outletEdit.index]);
   $('outletName').textContent=under?'Underneath':'Side · '+frame[o.face];
@@ -6505,7 +6547,7 @@ function paintOutlet(){
   board.querySelector('#outletOverlay')?.remove();
   const layer=svg('g',{id:'outletOverlay'});
   const add=(type,attrs,text)=>layer.append(svg(type,attrs,text));
-  const scale=board.getScreenCTM().a,mid=box.y+o.depth/2;
+  const scale=planScale(),mid=box.y+o.depth/2;
   const color=warning?'#b34830':'#00685e';
   const line=(a,b,attrs)=>add('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:color,
     'vector-effect':'non-scaling-stroke','pointer-events':'none',...attrs});
@@ -6709,7 +6751,7 @@ $('headStart').onclick=()=>headDistance(false);
 $('headEnd').onclick=()=>headDistance(true);
 function setHeadWallGap(g){
   const e=headEdit;
-  outletDialog(g.side+' wall gap',number('wallToHead','Wall to head centre (mm)'),()=>{
+  outletDialog(viewSide(g.side,rotation)+' wall gap',number('wallToHead','Wall to head centre (mm)'),()=>{
     const mm=val('wallToHead');
     if(!(Number.isFinite(mm)&&mm>=0))throw Error('Enter the measured wall distance.');
     const p={...e.position},axis=['Left','Right'].includes(g.side)?'x':'y';
@@ -6727,7 +6769,7 @@ function setHeadWallGap(g){
 function pressHead(evt){
   const hit=evt.target.closest('[data-head-index]'),opening=!headEdit;
   if(opening&&(!hit||outletEdit||ink||pickAnchor||tool||pickingRun||sketchKind||changedPlacement()||board.dataset.mode==='pan'))return false;
-  const transform=board.getScreenCTM().inverse(),finger=new DOMPoint(evt.clientX,evt.clientY).matrixTransform(transform);
+  const transform=planWorld.getScreenCTM().inverse(),finger=new DOMPoint(evt.clientX,evt.clientY).matrixTransform(transform);
   if(opening){
     const f=hit.dataset.object==='draft'?placement?.original:features()[Number(hit.dataset.object)];
     if(!f?.sprinklers)return false;
@@ -6781,7 +6823,7 @@ function pathsCrowdHeadLabel(p,width,scale){
 }
 function paintHead(){
   const e=headEdit,{h,pipe,walls,frame}=e,next=headCandidate(),wall=!pipe&&h.type==='sidewall';
-  const mark=next&&sprinklerMark(walls,next,h),scale=board.getScreenCTM().a;
+  const mark=next&&sprinklerMark(walls,next,h),scale=planScale();
   board.querySelector('#headOverlay')?.remove();
   const layer=svg('g',{id:'headOverlay'});
   const line=(a,b)=>layer.prepend(svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#9d4030',
@@ -6836,7 +6878,7 @@ function paintHead(){
   for(const g of faceGuides(walls,profile)){
     const edit=!pipe&&!wall&&!!g.end;
     const btn=document.createElement(edit?'button':'span');
-    btn.textContent=g.side+'\n'+(g.end?liveMeasure(g.mm):'—');
+    btn.textContent=viewSide(g.side,rotation)+'\n'+(g.end?liveMeasure(g.mm):'—');
     if(edit){btn.type='button';btn.onclick=()=>setHeadWallGap(g);}
     $('headWalls').append(btn);
     if(g.end)line(p,g.end);
@@ -7004,7 +7046,7 @@ $('cutRun').onclick=()=>{
     choosePoint('Tap the cut position on the highlighted run',pt=>{
       if(pt){
         const {x,y}=frame.project(pt);
-        if(x<=0||x>=frame.L||y< -20/board.getScreenCTM().a||y>frame.W+20/board.getScreenCTM().a){
+        if(x<=0||x>=frame.L||y< -20/planScale()||y>frame.W+20/planScale()){
           $('guideLevel').textContent='Tap between the two ends.';return false;
         }
         put(field,Math.round(x));estimated=true;

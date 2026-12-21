@@ -1,3 +1,4 @@
+import {screenScale,readableAngle,viewSide,viewOrder} from './plan-view.js';
 import {parseLength,formatLength,units as lengthUnits} from './model.js';
 export {markEditor} from './marked-areas.js';
 // The private planner supplies the same panel and glazing geometry as the
@@ -8,6 +9,7 @@ const add=(parent,tag,attrs)=>{
   parent.append(el);
   return el;
 };
+const viewRotation=board=>Number(board.dataset.rotation)||0;
 const box=r=>({x:r.x,y:r.y,width:r.w,height:r.h});
 const rectPath=r=>`M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}Z`;
 const line=(g,attrs)=>add(g,'path',{'vector-effect':'non-scaling-stroke',fill:'none',...attrs});
@@ -110,7 +112,7 @@ const hit=(u,p)=>p.x>=u.x&&p.x<=u.x+u.w&&p.y>=u.y&&p.y<=u.y+u.h;
 // itself is drawn at an angle. Short gaps stay readable in the four cells.
 function paintDimensions(board,frame,u,readings,invalid,measure,edit){
   board.querySelector('[data-layout-gaps]')?.remove();
-  const p=frame.world({x:0,y:0}),scale=board.getScreenCTM()?.a;
+  const p=frame.world({x:0,y:0}),scale=screenScale(board.getScreenCTM());
   if(!scale)return;
   const colour=invalid?'#b13625':'#006b60';
   const group=add(board,'g',{'data-layout-gaps':'','pointer-events':'none',transform:'translate('+p.x+' '+p.y+') rotate('+frame.angle+')'});
@@ -145,14 +147,14 @@ function paintDimensions(board,frame,u,readings,invalid,measure,edit){
         cx=to.x;cy=to.y;
       }
     }
-    const mid=add(group,'g',{transform:'translate('+cx+' '+cy+') rotate('+(turn?-90:0)+') scale('+(1/scale)+')'});
+    const mid=add(group,'g',{transform:'translate('+cx+' '+cy+') rotate('+readableAngle(turn?-90:0,frame.angle+viewRotation(board))+') scale('+(1/scale)+')'});
     if(edit){
       const side=sideNames.indexOf(g.side);
       mid.setAttribute('data-edit-product-gap',g.side);
       if(portion)mid.setAttribute('data-to-portion',g.end.portion+1);
       mid.setAttribute('tabindex','0');
       mid.setAttribute('role','button');
-      mid.setAttribute('aria-label','Edit '+g.side+' gap to '+g.end.label+', '+label);
+      mid.setAttribute('aria-label','Edit '+viewSide(g.side,viewRotation(board))+' gap to '+g.end.label+', '+label);
       const pad=vertical&&!turn?Math.min(17,Math.max(10,span/2-14)):17;
       add(mid,'rect',{x:-width/2,y:-pad,width,height:2*pad,fill:'transparent','pointer-events':'all'});
       mid.addEventListener('editgap',()=>edit(side));
@@ -198,22 +200,32 @@ export function gapInspector(ctx){
   }
   const launch=button('Centre & gaps',()=>openAlignment(ctx,shown),'open-centre');
   if(state.mode!=='approved')root.append(launch);
+  let orientation=viewRotation(board);
   state.repaint=()=>{
+    const angle=viewRotation(board);
+    if(orientation!==angle){
+      orientation=angle;
+      state.orientManual?.();
+      state.alignment?.orient();
+      if(shown)return showReadings(shown.units,shown.index,shown.level,shown.invalid);
+    }
     if(state.alignment){state.alignment.paint();return;}
     if(shown)paintDimensions(board,frame,shown.u,shown.data,shown.invalid,measure,editable&&!state.picking?edit:null);
   };
-  return (units,index,level,invalid=false)=>{
+  return showReadings;
+  function showReadings(units,index,level,invalid=false){
+    orientation=viewRotation(board);
     root.hidden=false;
     const u=units[index],data=geometry.productGaps({...frame,underDucts:true,underBeams:true,top:level.top},units,index);
     const objectRefs=new Map();
     const refs=geometry.alignmentReferences(frame,units,index,'nearest',objectRefs);
     const guides=geometry.alignmentGaps(u,refs);
-    shown={units,index,u,refs,data:{...data,walls:guides},invalid};state.repaint();
+    shown={units,index,u,refs,level,data:{...data,walls:guides},invalid};state.repaint();
     edgeRow.replaceChildren();
     for(const [i,g] of guides.entries()){
       if(g.end?.kind!=='object')continue;
       const text=g.end.portion!=null?'Gap '+(index+1)+' ↔ '+(g.end.portion+1)+' · '+measure(g.mm):
-        g.side+' · '+g.end.label+' · '+measure(g.mm);
+        viewSide(g.side,orientation)+' · '+g.end.label+' · '+measure(g.mm);
       const item=state.mode==='approved'?el('span',text):button(text+'  ›',()=>edit(i));
       edgeRow.append(item);
     }
@@ -230,12 +242,13 @@ export function gapInspector(ctx){
     for(const [i,g] of data.walls.entries()){
       const cell=el('div');
       const wall=editable&&g.end?button('',()=>edit(i,wallRefs),'gap-value'):el('span');
-      wall.append(el('small',g.side+(g.wall!=null?' · W'+(g.wall+1):'')),el('strong',g.end?measure(g.mm):'Outside'));
+      cell.style.order=viewOrder(g.side,orientation);
+      wall.append(el('small',viewSide(g.side,orientation)+(g.wall!=null?' · W'+(g.wall+1):'')),el('strong',g.end?measure(g.mm):'Outside'));
       cell.append(wall);
       if(markRefs){
         const text='Mark '+measure(data.margins[i]);
         const mark=editable?button(text,()=>edit(i,markRefs),'gap-mark'):el('small',text);
-        mark.setAttribute('aria-label',g.side+' '+text);
+        mark.setAttribute('aria-label',viewSide(g.side,orientation)+' '+text);
         cell.append(mark);
       }
       cells.append(cell);
@@ -334,7 +347,11 @@ export function manualEditor(ctx){
   message.setAttribute('role','status');
   const precise=el('details'),form=el('form',null,'size-actions'),side=el('select'),value=el('input');
   precise.append(el('summary','Set an exact wall gap'),form);
-  for(const name of ['Left','Right','Top','Bottom'])side.add(new Option(name,name));
+  for(const name of sideNames)side.add(new Option(name,name));
+  state.orientManual=()=>{
+    for(const option of side.options)option.textContent=viewSide(option.value,viewRotation(board));
+  };
+  state.orientManual();
   side.setAttribute('aria-label','Wall side');value.setAttribute('aria-label','Distance to wall');
   value.placeholder='Distance';value.inputMode='decimal';
   form.append(side,value,el('button','Set'));
@@ -401,7 +418,7 @@ export function manualEditor(ctx){
   };
   function at(p){
     const u=list[index];
-    const reach=Math.min(40,6/board.getScreenCTM().a);
+    const reach=Math.min(40,6/screenScale(board.getScreenCTM()));
     const mark=frame.regions?.find(r=>hit(r,p));
     const snap=(n,span,length,key,size)=>{
       const pos=Math.round(n);
@@ -426,7 +443,7 @@ export function manualEditor(ctx){
   };
   state.moveProduct=(p,finish)=>{
     if(!press)return;
-    const moved=Math.hypot(p.x-press.p.x,p.y-press.p.y)*board.getScreenCTM().a>=3;
+    const moved=Math.hypot(p.x-press.p.x,p.y-press.p.y)*screenScale(board.getScreenCTM())>=3;
     if(moved||!press.inside||press.moved){
       press.moved=true;at(p);
     }
@@ -515,7 +532,7 @@ function openAlignment(ctx,shown){
   form.append(sideName,input,el('button','Set'));body.append(form);
   const actions=lineRow('centre-axis');
   for(const [label,mode,icon] of [['Horizontal','x','↔'],['Vertical','y','↕'],['Both','both','✥']]){
-    const b=button('',()=>align(mode));b.dataset.axis=mode;
+    const b=button('',()=>align(mode==='both'||viewRotation(board)%180===0?mode:mode==='x'?'y':'x'));b.dataset.axis=mode;
     b.append(el('span',icon),el('strong',label));actions.append(b);
   }
   const runs=frame.obstacles.filter(o=>['Beam','Duct'].includes(o.kind)&&o.edges?.length===4&&
@@ -593,9 +610,9 @@ function openAlignment(ctx,shown){
   function choose(i){
     selected=selected===i?-1:i;refresh(false);
   }
-  const names=sideNames;
+  const names=sideNames.map(name=>viewSide(name,viewRotation(board)));
   const buttons=names.map((name,i)=>{
-    const b=button('',()=>choose(i));b.dataset.edge=name;grid.append(b);return b;
+    const b=button('',()=>choose(i));b.dataset.edge=name;b.style.order=sideNames.indexOf(name);grid.append(b);return b;
   });
   function refresh(product=true){
     const b=boxNow(),readings=geometry.alignmentGaps(b,refs);
@@ -632,7 +649,7 @@ function openAlignment(ctx,shown){
       side=>editProductGap(ctx,working,units,index,refs,side,next=>{
         units=next;selected=-1;refresh();
       },true));
-    const scale=board.getScreenCTM().a;
+    const scale=screenScale(board.getScreenCTM());
     const root=add(board,'g',{'data-centre-points':'','pointer-events':'none'});
     for(const [i,r] of refs.entries()){
       if(!r)continue;
@@ -645,7 +662,7 @@ function openAlignment(ctx,shown){
     }
   }
   function start(p,e){
-    const scale=board.getScreenCTM().a;
+    const scale=screenScale(board.getScreenCTM());
     let closest=-1,best=e.pointerType==='touch'?24:15;
     refs.forEach((r,i)=>{
       if(!r)return;
@@ -660,7 +677,7 @@ function openAlignment(ctx,shown){
   }
   function move(p,finish){
     if(!drag)return;
-    const scale=board.getScreenCTM().a;
+    const scale=screenScale(board.getScreenCTM());
     if(!finish&&Math.hypot(p.x-drag.p.x,p.y-drag.p.y)*scale<3&&!drag.moved)return;
     if(finish&&!drag.moved&&drag.closest>=0&&Math.hypot(p.x-drag.p.x,p.y-drag.p.y)*scale<5){
       const i=drag.side;drag.release();drag=state.alignPress=null;choose(i);return;
@@ -678,7 +695,16 @@ function openAlignment(ctx,shown){
     refs[drag.side]=drag.prior;selected=drag.selected;
     drag.release();drag=state.alignPress=null;refresh(false);
   }
-  state.alignment={start,move,cancel,paint,close};
+  function orient(){
+    const value=input.value;
+    buttons.forEach((b,i)=>{
+      names[i]=viewSide(sideNames[i],viewRotation(board));
+      b.dataset.edge=names[i];b.style.order=sideNames.indexOf(names[i]);
+    });
+    refresh(false);
+    input.value=value;
+  }
+  state.alignment={start,move,cancel,paint,close,orient};
   paintAreas();use('nearest');
 }
 
@@ -694,7 +720,8 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
   const drop=catalog.designs.find(d=>d.code===units[0].family).installationDrop;
   const dialog=el('dialog',null,'product-gap');
   dialog.setAttribute('aria-labelledby','gapTitle');
-  const form=el('form'),title=el('h2','Edit '+reading.side.toLowerCase()+' gap');
+  const orientation=viewRotation(ctx.board);
+  const form=el('form'),title=el('h2','Edit '+viewSide(reading.side,orientation).toLowerCase()+' gap');
   title.id='gapTitle';
   const name=index===null?'All portions':units[index].code+(units.length>1?' · Portion '+(index+1):'');
   const ref=reading.end.kind==='mark'?'marked edge':reading.end.label;
@@ -728,13 +755,13 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
     reverse[side^1]={...reading.start,kind:'object',label:'Portion '+(index+1),portion:index};
     const ids=side%2?[index,neighbour]:[neighbour,index];
     ids.forEach((id,i)=>{
-      const part=sideNames[(side<2?0:2)+i];
+      const part=viewSide(sideNames[(side<2?0:2)+i],orientation);
       const btn=button(part+' · '+(id+1),()=>{
         moving=id;edge=id===index?side:side^1;targets=id===index?refs:reverse;
         for(const b of pick.children)b.setAttribute('aria-pressed',String(b===btn));
         preview();input.focus();input.select();
       });
-      btn.setAttribute('aria-pressed',String(id===index));
+      btn.style.order=sideNames.indexOf(part);btn.setAttribute('aria-pressed',String(id===index));
       pick.append(btn);
     });
     label.before(el('span','Which SUNROOOF should move?'),pick);
@@ -758,8 +785,8 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
       const opposite=edge^1;
       const other=geometry.alignmentGaps(geometry.alignmentBox(next,moving),targets)[opposite];
       const movement=Math.abs(delta)<1e-6?'Current gap '+measure(mm):
-        'Move '+measure(Math.abs(delta))+' '+['left','right','up','down'][delta>0?opposite:edge];
-      message.textContent=movement+(other.mm>=0?' · '+other.side+' gap '+measure(other.mm):'');
+        'Move '+measure(Math.abs(delta))+' '+['left','right','up','down'][viewOrder(sideNames[delta>0?opposite:edge],orientation)];
+      message.textContent=movement+(other.mm>=0?' · '+viewSide(other.side,orientation)+' gap '+measure(other.mm):'');
       message.className='';save.disabled=false;
       return next;
     }catch(err){

@@ -1,7 +1,7 @@
 // Bump the revision whenever the standalone shell changes.
 const prefix='field-studio-shell:'+self.registration.scope+':';
-const cacheName=prefix+(self.fieldPlanner?.revision||'2026-12-20.survey97');
-const assets=['index.html','style.css','app.js','survey-storage.js','model.js','cad.js','placement.js','placement-worker.js','product-view.js','post-pdf.js','marked-areas.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
+const cacheName=prefix+(self.fieldPlanner?.revision||'2026-12-21.survey98');
+const assets=['index.html','style.css','app.js','plan-view.js','survey-storage.js','model.js','cad.js','placement.js','placement-worker.js','product-view.js','post-pdf.js','marked-areas.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
   .map(path=>new URL(path,self.registration.scope).href);
 const index=assets[0];
 // The public survey package has no planner. The private local server supplies

@@ -77,6 +77,8 @@ node --test test/*.mjs
 
 Run `node build.mjs` and serve `dist/` at the site root. Vercel builds this static app from the repository. It includes panel geometry, rules and on-device exports. Pricing is available only with the private planner.
 
+Use the rotate arrow next to the zoom controls to turn the drawing clockwise by 90°. Four taps return to the original view. With the drawing focused, press R or Shift+R to turn either way. Fit keeps the current orientation. The view is remembered per room on this device. Survey coordinates and CAD and PDF orientation stay unchanged.
+
 Tap a distance on the plan, including after zooming. For a gap between two SUNROOOFs, choose which frame should move and enter the edge-to-edge distance. The other frame stays fixed. Only valid placements can be applied.
 
 ## On site and at handoff
