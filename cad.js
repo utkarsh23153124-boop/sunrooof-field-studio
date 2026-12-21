@@ -179,7 +179,9 @@ function wallGraphic(paths,walls,winding,spacing){
   return {lines,arcs:parts.filter(p=>p.c),spacing};
 }
 
-export function writeCad(scene,details){
+// The PDF uses the same dimension positions and collision-free labels as
+// the DXF, before the model-space title, register and review notes are added.
+export function writeCad(scene,details,plot){
   let handle=0x3000;
   const id=()=>(handle++).toString(16).toUpperCase();
   const layers=new Set(),model=[],blocks=[],records=[],occupied=[],bounds=[];
@@ -187,10 +189,14 @@ export function writeCad(scene,details){
     if(name)layers.add(name);
     return tag(0,type)+tag(5,id())+tag(330,owner)+tag(100,'AcDbEntity')+tag(8,name?'Field_'+name:'0')+(rgb!=null?tag(420,rgb):'');
   };
-  const line=(a,b,layer,owner)=>entity('LINE',layer,owner)+tag(100,'AcDbLine')+xyz(a)+xyz(b,11);
+  const line=(a,b,layer,owner)=>{
+    plot?.lines.push({a,b,layer:layer||'Dimensions'});
+    return entity('LINE',layer,owner)+tag(100,'AcDbLine')+xyz(a)+xyz(b,11);
+  };
   const rule=(a,b,layer='Ruling')=>{bounds.push(a,b);model.push(line(a,b,layer));};
   const circle=(p,r,layer)=>entity('CIRCLE',layer)+tag(100,'AcDbCircle')+xyz(p)+tag(40,r);
   function text(p,value,height,layer,center=false,angle=0,owner){
+    plot?.labels.push({p,value,height,layer:layer||'Dimensions',center,angle});
     const s=clean(value),w=width(s)*height;
     const dx=Math.abs(w*Math.cos(angle))+Math.abs(1.5*height*Math.sin(angle));
     const dy=Math.abs(w*Math.sin(angle))+Math.abs(1.5*height*Math.cos(angle));
@@ -257,6 +263,7 @@ export function writeCad(scene,details){
   }
   for(const {c,start,end,radius,rise} of graphic.arcs){
     // DXF arcs travel counterclockwise in the upward-positive CAD frame.
+    plot?.arcs.push({start,end,radius,rise});
     const degrees=p=>(Math.atan2(c.y-p.y,p.x-c.x)*180/Math.PI+360)%360;
     const [a,b]=rise>0?[start,end]:[end,start];
     model.push(entity('ARC','WallGraphic')+tag(100,'AcDbCircle')+xyz(c)+tag(40,radius)+
@@ -290,7 +297,7 @@ export function writeCad(scene,details){
     const body=[entity('BLOCK',null,owner)+tag(100,'AcDbBlockBegin')+tag(2,name)+tag(70,1)+xyz(pt(0,0))+tag(3,name)+tag(1,'')];
     const stroke=(p,q)=>{bounds.push(p,q);body.push(line(p,q,null,owner));};
     for(const [p,q] of [[a,A],[b,B]]){
-      stroke(offset(p,normal,graphic.spacing+.28*font),offset(q,normal,.65*font));
+      if(gap)stroke(offset(p,normal,graphic.spacing+.28*font),offset(q,normal,.65*font));
       const d=pt(u.x+normal.x,u.y+normal.y);
       stroke(offset(q,d,-.43*font),offset(q,d,.43*font));
     }
@@ -399,6 +406,7 @@ export function writeCad(scene,details){
   for(const p of scene.paths.filter(p=>p.headPoint||p.feature?.pointOnly)){
     const c=p.center,r=.75*h;
     occupied.push(span([pt(c.x-r,c.y-r),pt(c.x+r,c.y+r)]));
+    plot?.symbols.push({c,r});
     model.push(circle(c,r,'Symbols'));
     rule(pt(c.x-r,c.y),pt(c.x+r,c.y),'Symbols');
     rule(pt(c.x,c.y-r),pt(c.x,c.y+r),'Symbols');
@@ -408,7 +416,7 @@ export function writeCad(scene,details){
     if(!n.feature){
       if(n.panel){
         const id='SR'+(serial.SR=(serial.SR||0)+1);
-        labels.push({n,rows:[id,...wrap(n.text,24)]});schedule.push({id,lines:[n.text]});
+        labels.push({n,rows:[id,...wrap(n.text,24)]});schedule.push({id,lines:[n.text,...(n.gapNotes||[])]});
       }else model.push(text(n.p,n.text,Math.min(h,45),'FieldNotes'));
       continue;
     }
@@ -431,9 +439,21 @@ export function writeCad(scene,details){
     schedule.push({id,lines});
   }
 
+  // Only draw readable, non-overlapping frame clearances. All four
+  // directional values remain available in the register and PDF.
+  for(const {a,b} of scene.panelGaps||[]){
+    const len=Math.hypot(a.x-b.x,a.y-b.y);
+    if(len>h*8)dimension(a,b,pt((a.y-b.y)/len,(b.x-a.x)/len),0,'',.86);
+  }
+
   // Reserve beam and duct interiors before placing nearby callouts.
   const priority=({n})=>n.outletIndex!=null||n.headIndex!=null?2:['Beam','Duct'].includes(n.feature?.kind)?0:1;
   labels.sort((a,b)=>priority(a)-priority(b)).forEach(marker);
+
+  if(plot){
+    plot.bounds=span(bounds);
+    return plot;
+  }
 
   // Retain the complete register as an insertable block. Its contents do not
   // extend model-space limits or compete with the survey at Zoom Extents.

@@ -623,7 +623,7 @@ export function rectangularInput(steps,features) {
   });
   return {x,y,room:{L:Math.max(...xs)-x,W:Math.max(...ys)-y},obstacles};
 }
-export function exportDxf(scene) {
+export function exportDxf(scene,plot) {
   const objects=[...new Set(scene.notes.map(n=>n.feature).filter(Boolean))];
   return writeCad(scene, n=>{
     const f=n.feature;
@@ -634,7 +634,7 @@ export function exportDxf(scene) {
     return {gaps,drop,slab:scene.slab,opening:gapTypes.has(f.kind),heightConflict:level.heightConflict,
       label:catalogue[f.kind]?.label||f.kind,pipe:pipeKinds.has(f.kind),round:roundKinds.has(f.kind),
       tape:f.route&&!f.route.turn?routeTapeLength(f.route):null};
-  });
+  },plot);
 }
 
 export const runKinds = new Set([...routeKinds,'Beam','Girder','Grille','SlidingTrack','Partition']);

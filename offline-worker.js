@@ -1,9 +1,14 @@
 // Bump the revision whenever the standalone shell changes.
 const prefix='field-studio-shell:'+self.registration.scope+':';
-const cacheName=prefix+'2026-12-19.survey88';
-const assets=['index.html','style.css','app.js','survey-storage.js','model.js','cad.js','placement.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
+const cacheName=prefix+(self.fieldPlanner?.revision||'2026-12-20.survey97');
+const assets=['index.html','style.css','app.js','survey-storage.js','model.js','cad.js','placement.js','placement-worker.js','product-view.js','post-pdf.js','marked-areas.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
   .map(path=>new URL(path,self.registration.scope).href);
 const index=assets[0];
+// The public survey package has no planner. The private local server supplies
+// the allowlist, including imports used by the separate placement worker.
+for(const path of self.fieldPlanner?.assets||[]){
+  assets.push(new URL(path,self.location.origin).href);
+}
 
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{

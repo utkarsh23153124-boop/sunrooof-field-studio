@@ -1,0 +1,31 @@
+{
+  "units": "mm",
+  "rules": [
+    {
+      "param": "wallGap",
+      "value": 152.4
+    },
+    {
+      "param": "portionGap",
+      "value": 304.8
+    },
+    {
+      "param": "obstacleGap",
+      "value": 152.4
+    },
+    {
+      "param": "wardrobeGap",
+      "value": 152.4
+    }
+  ],
+  "search": {
+    "maxPortionsPerAxis": 4
+  },
+  "ranking": {
+    "coverage": 1,
+    "perExtraPortion": 0.04,
+    "perExtraDistinctSize": 0.02,
+    "offCentre": 0.3,
+    "perDroppedPortion": 0.05
+  }
+}

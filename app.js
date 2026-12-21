@@ -7,6 +7,7 @@ import {surveyGuide,surveyRevision,sharedOpenings,surveyChecks,frontPaths,append
 import {validateElevation,decodeDraft, readRooms} from './survey-storage.js';
 import {sketchWall,followSketchAlignment,sketchFootprint,resizeSketch,adjacentSpan,routeHeightGroups} from './model.js';
 // A private installation can mount the planner at a same-origin URL.
+const geometryOnly=document.documentElement.hasAttribute('data-geometry-only');
 const plannerPath = document.documentElement.dataset.plannerRoot;
 const plannerRoot = plannerPath ? new URL(plannerPath, document.baseURI) : null;
 if (plannerRoot?.origin === location.origin) document.getElementById('layout').hidden = false;
@@ -165,7 +166,7 @@ function drawScale(pxPerMm){
 }
 // Local training link uses its own room index so trying the example cannot replace a survey.
 const localDemo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo');
-const suffix=localDemo==='outlets'?'-outlet-demo':localDemo==='sprinklers'?'-sprinkler-demo-v2':'';
+const suffix=localDemo==='sunrooof'?'-product-demo':localDemo==='outlets'?'-outlet-demo':localDemo==='sprinklers'?'-sprinkler-demo-v2':'';
 const firstKey='sunrooof-field-v1'+suffix, roomsKey='sunrooof-survey-rooms-v1'+suffix;
 function exampleSprinklers(){
   const common={type:'feature',wall:0,side:1,positionSource:'measured offsets'};
@@ -195,7 +196,7 @@ function exampleOutlets(){
     {...common,kind:'Beam',gap:2950,width:300,run:0,span:6200,drop:350,heightReading:{from:'slab',mm:350}}];
 }
 let rooms=[{key:firstKey,name:'Room 1'}],key=firstKey;
-let actions=[], saveProblem='', activeForm, drag, preview, pickAnchor;
+let actions=[], saveProblem='', activeForm, drag, preview, pickAnchor, postPlan, previewRun=0;
 const desktopPointer=matchMedia('(any-pointer:fine)');
 let preferredMode='auto',selectedWall=null,spacePan=false;
 let sketching=false,sketchKind=null,sketchPress=null;
@@ -209,8 +210,11 @@ let zoom=1, pan={x:0,y:0}, panStart, history=[];
 let savedRaw=null, roomReadable=false, unsaved=false;
 try {
   if(suffix&&localStorage.getItem(firstKey)===null&&localStorage.getItem(roomsKey)===null){
-    localStorage.setItem(firstKey,JSON.stringify({actions:localDemo==='sprinklers'?exampleSprinklers():exampleOutlets(),history:[]}));
-    localStorage.setItem(roomsKey,JSON.stringify({current:firstKey,rooms:[{key:firstKey,name:localDemo==='sprinklers'?'Sprinkler demo':'Outlet demo'}]}));
+    const demoActions=localDemo==='sunrooof'?
+      [{type:'survey',site:'Sunrooof demo',slab:3200},...rectangleWalls(6200,5000)]:
+      localDemo==='sprinklers'?exampleSprinklers():exampleOutlets();
+    localStorage.setItem(firstKey,JSON.stringify({actions:demoActions,history:[]}));
+    localStorage.setItem(roomsKey,JSON.stringify({current:firstKey,rooms:[{key:firstKey,name:demoActions[0].site}]}));
   }
   const index=readRooms(localStorage.getItem(roomsKey), firstKey);
   rooms=index.rooms;key=index.current;
@@ -311,13 +315,16 @@ function beamCaption(f,frame,scale,font,boxes,target){
   const start=frame.at(0,0),end=frame.at(frame.L,0);
   const c=(end.x-start.x)/frame.L,s=(end.y-start.y)/frame.L;
   const angle=Math.atan2(s,c)*180/Math.PI;
+  // Leave room for the centre guide and draggable + on small plans.
+  const compactPlan=!printView&&document.body.classList.contains('planning')&&frame.L*scale<460;
+  if(compactPlan)el.textContent=title;
   for(const [caption,padding] of [[el.textContent,2],[title,1],[title,-1]]){
     el.textContent=caption;
     const len=labelWidth(el);
     if(len>frame.L*.96)continue;
     const dx=(Math.abs(c)*len+Math.abs(s)*font)/2+padding/scale;
     const dy=(Math.abs(s)*len+Math.abs(c)*font)/2+padding/scale;
-    for(const frac of [.5,.37,.63,.25,.75]){
+    for(const frac of compactPlan?[.25,.75,.37,.63,.5]:[.5,.37,.63,.25,.75]){
       if(Math.min(frac,1-frac)*frame.L<len/2+2/scale)continue;
       const {x,y}=frame.at(frac*frame.L,frame.W/2+(padding<0?-2/scale:0));
       if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
@@ -767,7 +774,9 @@ function draw(){
     svg('line',{x1:w.start.x,y1:w.start.y,x2:w.end.x,y2:w.end.y,stroke:'#18746a','stroke-dasharray':'3 6','stroke-opacity':.4,'stroke-width':1.5,'pointer-events':'none','vector-effect':'non-scaling-stroke'});
   }
   if(placement && !lastValid){const p=placement.anchor;svg('circle',{cx:p.x,cy:p.y,r:fs*.45,fill:'#da8835'});}
-  if(preview && !$('options').hidden) for(const polygon of preview.polygons) svg('polygon',{points:polygon.map(p=>p.x+','+p.y).join(' '),'pointer-events':'none',fill:'#ecc575','fill-opacity':.65,stroke:'#926419','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+  if(preview&&!$('options').hidden)board.append(preview.group);
+  paintAreas();
+  postPlan?.repaint?.();
   if(walls.length||desktopPointer.matches)svg('circle',{cx:end.x,cy:end.y,class:'wall-end',r:fs*.45,fill:'#ad6636'});
   const gap=distance(end,origin);
   const canClose=(roomDetails(actions).scope??'room')==='room' && walls.length>=2 && gap>1e-6 && walls.some(w=>Math.abs(w.start.x*w.end.y-w.start.y*w.end.x)>1e-6);
@@ -828,7 +837,9 @@ function draw(){
   for(const btn of document.querySelectorAll('#primaryTools [data-kind]')){const active=btn.dataset.kind===(placement?.kind||tool);btn.classList.toggle('current',active);btn.setAttribute('aria-pressed',String(active));}
   $('dxf').disabled=!walls.length||busy;
   $('dxf').title=busy?'Finish the current edit before exporting':'Measured CAD drawing, 1:1 in mm';
-  $('layout').disabled=!!placement||!!pickingRun||!!tool;
+  $('layout').disabled=busy;
+  $('planNow').hidden=$('layout').hidden||!closed||busy||!!postPlan;
+  $('closePlan').hidden=!postPlan;
   $('linkPre').disabled=busy||!referenceAvailable;
   $('surveyScope').disabled=busy;
   $('print').disabled=!!placement;
@@ -909,8 +920,7 @@ function persist(){
   } catch(err) {
     saveProblem=err.message+' Keep this tab open and export your plan.';
   }
-  preview=null;
-  $('options').replaceChildren();
+  closePlan();
   draw();scheduleSurveyCheck();
 }
 window.addEventListener('beforeunload',e=>{if(unsaved||headEdit||outletEdit||changedPlacement()||ink?.start){e.preventDefault();e.returnValue='';}});
@@ -1130,7 +1140,7 @@ function switchRoom(next){
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
   redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
-  $('options').replaceChildren();renderRooms();draw();scheduleSurveyCheck();
+  closePlan();renderRooms();draw();scheduleSurveyCheck();
 }
 $('rooms').onchange=()=>{
   const next=$('rooms').value;renderRooms();
@@ -1522,7 +1532,7 @@ $('more').onclick=()=>{$('search').value='';renderLibrary();$('library').showMod
 $('search').oninput=renderLibrary;
 $('libraryClose').onclick=()=>$('library').close();
 let registerWasOpen, printView;
-window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines().join('\n');registerWasOpen=$('register').open;$('register').open=true;});
+window.addEventListener('beforeprint',()=>{if(printView)return;printView={zoom,pan};zoom=1;pan={x:0,y:0};draw();$('printReview').textContent=reviewLines(!preview||$('options').hidden).join('\n');registerWasOpen=$('register').open;$('register').open=true;});
 window.addEventListener('afterprint',()=>{if(!printView)return;({zoom,pan}=printView);printView=null;draw();$('register').open=registerWasOpen;});
 $('print').onclick=()=>window.print();
 function zoomAt(next,clientX,clientY){
@@ -3129,11 +3139,12 @@ function editWallLabel(index){
 }
 board.addEventListener('keydown',e=>{
   const label=e.target.closest('[data-edit-wall]');
-  if(!label||!['Enter',' '].includes(e.key))return;
+  if(postPlan||!label||!['Enter',' '].includes(e.key))return;
   e.preventDefault();e.stopPropagation();
   if(!e.repeat)editWallLabel(Number(label.dataset.editWall));
 });
 board.addEventListener('dblclick',e=>{
+  if(postPlan)return;
   if(headEdit||outletEdit||board.dataset.mode!=='select'||sheet.open||!e.target.closest('[data-wall]'))return;
   selectedWall=Number(e.target.closest('[data-wall]').dataset.wall);lastWallClick=null;editSelectedWall();
 });
@@ -3141,6 +3152,24 @@ function stopDeskPan(){spacePan=false;board.classList.remove('space-pan');}
 
 document.addEventListener('keyup',e=>{if(e.code==='Space')stopDeskPan();});
 document.addEventListener('keydown',e=>{
+  if(postPlan&&!document.querySelector('dialog[open]')){
+    if(e.key==='Escape'){
+      if(postPlan.alignment)postPlan.alignment.close();
+      else if(postPlan.markPress)postPlan.cancelMark();
+      else if(postPlan.stopPicking)postPlan.stopPicking();
+      else $('closePlan').click();
+    }
+    if(e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+    if(postPlan.alignment)return;
+    if(postPlan.marked&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
+      e.preventDefault();
+      if(e.shiftKey)postPlan.redoMark?.();else postPlan.undoMark?.();
+    }
+    if(e.code==='Space'&&board.matches(':hover')&&!e.target.closest('button')){
+      e.preventDefault();spacePan=true;board.style.cursor='grab';
+    }
+    return;
+  }
   if(ink&&!document.querySelector('dialog[open]')){
     if(e.key==='Escape'){e.preventDefault();ink.edit?cancelInkEntry():cancelInk();}
     else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input')){e.preventDefault();$('inkUndo').click();}
@@ -3166,6 +3195,7 @@ document.addEventListener('keydown',e=>{
 });
 let pendingPick=null;
 board.addEventListener('click',e=>{
+  if(postPlan)return;
   const label=e.target.closest('[data-edit-wall]');
   if(label&&e.detail===0){editWallLabel(Number(label.dataset.editWall));return;}
   if(!pendingPick)return;
@@ -3242,6 +3272,10 @@ board.onpointerdown=e=>{
   board.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,e);
   if(touches.size===1&&!pinch){firstTouch=e;return;}
+  postPlan?.alignment?.cancel();
+  postPlan?.cancelMark?.();
+  postPlan?.cancelProduct?.();
+  if(postPlan?.press){postPlan.press=postPlan.hover=null;paintAreas();}
   firstTouch=null;headPress=null;outletPress=null;pendingPick=null;drag=null;panStart=null;sketchPress=null;clearWallPreview();
   endResize(true);hideLens();
   cancelRunPress();
@@ -3338,6 +3372,30 @@ function pickedSpan(e,width,p){
   }
 }
 function beginPress(e){
+  if(postPlan){
+    if(e.button!==0&&e.button!==1)return;
+    if(e.pointerType!=='touch'){e.preventDefault();board.setPointerCapture(e.pointerId);}
+    // A touch near an SVG button can be retargeted by the browser.
+    // Resolve the original contact before stealing a placement or + drag.
+    const target=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):e.target;
+    const gap=target?.closest('[data-edit-product-gap]');
+    if(gap&&!spacePan&&e.button===0){
+      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId,gap,plan:postPlan};
+      return;
+    }
+    if(postPlan.alignment){
+      if(e.button===0&&!spacePan&&postPlan.alignment.start(postPlan.frame.local(point(e)),e))return;
+      panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+      return;
+    }
+    if(!spacePan&&e.button===0&&postPlan.startProduct?.(postPlan.frame.local(point(e)),e.pointerId))return;
+    if(!spacePan&&e.button===0&&postPlan.startMark?.(e))return;
+    if(postPlan.picking&&e.button===0&&!spacePan){
+      postPlan.press={a:areaPoint(e),id:e.pointerId,x:e.clientX,y:e.clientY};
+      paintAreas();
+    }else panStart={x:e.clientX,y:e.clientY,pan:{...pan},scale:board.getScreenCTM().a,id:e.pointerId};
+    return;
+  }
   // Chrome can redirect a touch on an opening to the nearby focusable
   // dimension. Prefer the actual plan shape underneath the finger.
   let hitTarget=e.target;
@@ -3490,7 +3548,7 @@ function flushMove(){
   if(e)handleMove(e);
 }
 board.onpointermove=e=>{
-  if(firstTouch||pinch||panStart||pendingPick||drag||sketchPress||ink||headEdit||outletEdit||(!move&&!resizeDrag&&!tool&&!pickingRun)){
+  if(!postPlan?.alignPress&&!postPlan?.markPress&&!postPlan?.productPress&&(firstTouch||pinch||panStart||pendingPick||drag||sketchPress||ink||headEdit||outletEdit||(!move&&!resizeDrag&&!tool&&!pickingRun))){
     handleMove(e);return;
   }
   queuedMove=e;
@@ -3525,8 +3583,23 @@ function handleMove(e){
     delete press.labelIndex;
   }
   if(press?.tapOnly)return;
+  if(press?.gap){
+    if(withinLabelTap(press,e))return;
+    delete press.gap;
+  }
   if(panStart?.id===e.pointerId){
     pan={x:panStart.pan.x-(e.clientX-panStart.x)/panStart.scale,y:panStart.pan.y-(e.clientY-panStart.y)/panStart.scale};moveViewport();return;
+  }
+  if(postPlan){
+    if(postPlan.alignment){
+      if(postPlan.alignPress?.id===e.pointerId)postPlan.alignment.move(postPlan.frame.local(point(e)),false);
+      return;
+    }
+    if(postPlan.productPress?.id===e.pointerId)postPlan.moveProduct(postPlan.frame.local(point(e)),false);
+    else if(postPlan.markPress?.id===e.pointerId)postPlan.moveMark(e,false);
+    else if(postPlan.picking)areaGesture(e,false);
+    else if(!spacePan&&e.pointerType==='mouse')postPlan.markCursor?.(e);
+    return;
   }
   if(ink){
     if(!ink.edit&&ink.press?.id===e.pointerId)inkStroke(e,false);
@@ -3586,6 +3659,10 @@ function handleMove(e){
   }
 };
 function cancelInput(){
+  postPlan?.alignment?.cancel();
+  postPlan?.cancelMark?.();
+  postPlan?.cancelProduct?.();
+  if(postPlan?.press){postPlan.press=postPlan.hover=null;paintAreas();}
   endGesture();stopDeskPan();hideLens();
   cancelAnimationFrame(moveFrame);moveFrame=0;queuedMove=null;
   touches.clear();firstTouch=null;pinch=null;
@@ -3598,7 +3675,7 @@ function cancelInput(){
 }
 board.onpointercancel=cancelInput;
 board.addEventListener('lostpointercapture',e=>{
-  if(touches.has(e.pointerId)||[drag,move,resizeDrag,panStart,sketchPress,ink?.press,pickingRun?.press,headPress,outletPress]
+  if(touches.has(e.pointerId)||[postPlan?.press,postPlan?.alignPress,postPlan?.markPress,postPlan?.productPress,drag,move,resizeDrag,panStart,sketchPress,ink?.press,pickingRun?.press,headPress,outletPress]
       .some(active=>active?.id===e.pointerId))cancelInput();
 });
 window.addEventListener('blur',cancelInput);
@@ -3607,6 +3684,24 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput
 board.onpointerup=e=>{
   if(queuedMove?.pointerId===e.pointerId)flushMove();
   if(finishTouch(e,false))return;
+  if(postPlan&&panStart?.id===e.pointerId&&panStart.gap&&withinLabelTap(panStart,e)){
+    // The delayed zoom redraw may have replaced the SVG during the tap.
+    // Use the reference pressed, only while still on the same plan.
+    const {gap,plan}=panStart;panStart=null;
+    if(plan===postPlan)gap.dispatchEvent(new Event('editgap'));
+    return;
+  }
+  if(postPlan?.alignPress?.id===e.pointerId){postPlan.alignment.move(postPlan.frame.local(point(e)),true);return;}
+  if(postPlan?.productPress?.id===e.pointerId){
+    postPlan.moveProduct(postPlan.frame.local(point(e)),true);return;
+  }
+  if(postPlan?.markPress?.id===e.pointerId){postPlan.moveMark(e,true);return;}
+  if(postPlan?.picking&&!panStart){areaGesture(e,true);return;}
+  if(!postPlan?.alignment&&postPlan?.units&&panStart?.id===e.pointerId&&withinLabelTap(panStart,e)){
+    const p=postPlan.frame.local(point(e));
+    const i=postPlan.units.findIndex(u=>p.x>=u.x&&p.x<=u.x+u.w&&p.y>=u.y&&p.y<=u.y+u.h);
+    if(i>=0)postPlan.focusUnit(i);
+  }
   if(headEdit&&!panStart){moveHead(e);headPress=null;return;}
   if(outletEdit&&!panStart){moveOutlet(e);outletPress=null;return;}
   if(sketchPress?.id===e.pointerId){drawFootprintStroke(e,true);return;}
@@ -3658,13 +3753,13 @@ board.onpointerup=e=>{
   }
 };
 const currentName=()=>rooms.find(r=>r.key===key)?.name||'Room';
-function reviewLines(){
+function reviewLines(includeDuctLevel=true){
   const walls=wallsFor(steps()),details=roomDetails(actions);
   const checks=fieldChecks(walls,features(),details);
   const matches=(details.checks||[]).map(c=>checkDistance(walls,c)).filter(r=>!r.difference);
   return [(checks.length?'DRAFT · '+checks.length+' checks · ':'')+currentName()+' · '+($('siteSummary').textContent||'Field survey'),
     ...(classicalOnly(features())?[productNote]:[]),
-    ...[commonDuctPlane(features().filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,features())),details.slab)].filter(Boolean),
+    ...[includeDuctLevel&&commonDuctPlane(features().filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,features())),details.slab)].filter(Boolean),
     ...(details.notes?[details.notes.replaceAll(/\s+/g,' ')]:[]),
     ...(details.connections||[]).map(c=>'W'+(c.wall+1)+' shared with '+c.room+' · check opposite face separately'),
     ...matches.map(result=>result.text), ...checks.map(item=>'Review: '+item.text)];
@@ -4002,13 +4097,24 @@ $('handoffDxf').onclick=()=>exportMeasuredCad();
 $('shareDxf').onclick=()=>exportMeasuredCad(true);
 $('handoffPrint').onclick=()=>{$('handoffSheet').close();window.print();};
 $('backup').onclick=()=>downloadFile(roomFile(currentName(),actions),'application/json','.field.json');
-$('restore').onclick=()=>$('roomFile').click();
+$('restorePost').hidden=!plannerRoot;
+$('restorePost').onclick=$('restore').onclick=()=>$('roomFile').click();
 $('roomFile').onchange=async()=>{
   const file=$('roomFile').files[0];$('roomFile').value='';
   if(!file)return;
   try{
     if(file.size>2_000_000)throw Error('Room file exceeds 2 MB.');
-    const copy=openRoomFile(await file.text());
+    const text=await file.text(),data=JSON.parse(text);
+    const post=data?.format==='sunrooof-measured-post-v1';
+    const copy=openRoomFile(post?JSON.stringify(data.measurement):text);
+    let selection;
+    if(post){
+      if(!plannerRoot)throw Error('Open this draft in the local planner workspace.');
+      const [geometry,catalog]=await Promise.all([import('./placement.js'),plannerData('catalog')]);
+      const details=roomDetails(copy.actions);
+      const frame=geometry.measuredFrame(copy.actions.filter(a=>a.type==='wall'),copy.actions.filter(a=>a.type==='feature'),details,details.approved?.wall);
+      selection=geometry.readPostSelection(data,frame,catalog,!!details.approved);
+    }
     if(unsaved)throw Error('Save or back up the current edits before opening another room. Reload after backing up.');
     const next={key:'field-room-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),name:copy.name};
     const raw=JSON.stringify({actions:copy.actions,history:[]});
@@ -4016,11 +4122,17 @@ $('roomFile').onchange=async()=>{
     rooms.push(next);
     try{switchRoom(next.key);}catch(err){rooms.pop();localStorage.removeItem(next.key);throw err;}
     $('handoffSheet').close();
+    if(selection){
+      try{localStorage.setItem(minimumKey(),String(selection.minimum));}
+      catch{$('status').textContent='Height setting is only available in this draft. Save the post file before leaving.';}
+      showPlan(selection.underBeams,selection);return;
+    }
     const urgent=fieldChecks(wallsFor(steps()),features(),roomDetails(actions)).find(item=>item.blocking);
     $('status').textContent=urgent?'Draft · '+urgent.text:'Opened '+next.name+' as a separate editable room.';
   }catch(err){$('fileMessage').textContent='Could not open room. '+err.message;}
 };
-let previewRun=0;
+
+let plannerAssets;
 const plannerModule=name=>import(new URL('src/'+name+'.js',plannerRoot).href);
 async function plannerData(name){
   const response=await fetch(new URL('data/'+name+'.json',plannerRoot));
@@ -4032,104 +4144,520 @@ const choiceButton=(text,action)=>{
   const b=words('button',text);b.type='button';b.onclick=action;return b;
 };
 const unitPoints=(frame,u)=>[[0,0],[u.w,0],[u.w,u.h],[0,u.h]].map(([x,y])=>frame.world({x:u.x+x,y:u.y+y}));
-function postDrawing(label,units,frame,summary){
+function postScene(label,units,frame,summary,paths,geometry){
   const scene=getScene();
-  for(const u of units){
+  scene.paths.push(...paths);
+  scene.panelGaps=[];
+  const seenPairs=new Set();
+  const mm=v=>Number(v.toFixed(3));
+  scene.portions=units.map((u,i)=>{
     const points=unitPoints(frame,u);
-    scene.paths.push({layer:'Sunrooof',points,closed:true});
-    scene.notes.push({p:frame.world({x:u.x+u.w/2,y:u.y+u.h/2}),panel:true,text:u.code+' '+u.finish+' '+u.w+' x '+u.h+' mm'});
-  }
-  appendFronts(scene,roomDetails(actions).elevations);
-  scene.title=currentName()+' / Post draft';
-  scene.review=[label,...summary,...reviewLines()];
-  downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',' - post draft.dxf');
+    const refs=geometry.alignmentReferences(frame,units,i);
+    const gaps=geometry.alignmentGaps(u,refs);
+    const gapNotes=[];
+    for(const g of gaps){
+      if(!g.end)continue;
+      gapNotes.push(g.side+' to '+g.end.label+'  '+mm(g.mm)+' mm');
+      const other=g.end.portion;
+      if(other!=null){
+        const pair=Math.min(i,other)+':'+Math.max(i,other);
+        if(seenPairs.has(pair))continue;
+        seenPairs.add(pair);
+      }
+      scene.panelGaps.push({a:frame.world(g.start),b:frame.world(g.end),between:other!=null});
+    }
+    scene.paths.push({layer:'Sunrooof',points,closed:true,outerFrame:true});
+    scene.notes.push({p:frame.world({x:u.x+u.w/2,y:u.y+u.h/2}),panel:true,gapNotes,
+      text:u.code+' '+u.finish+' '+mm(u.w)+' x '+mm(u.h)+' mm'});
+    return {unit:u,gaps};
+  });
+  scene.panelGaps.sort((a,b)=>Number(b.between)-Number(a.between));
+  scene.title=currentName();
+  scene.review=[label,...summary,...reviewLines(false)];
+  return scene;
 }
-async function showPlan(){
+
+function postDownloads(makeScene,saveDraft){
+  const row=words('section','');row.className='sheet-summary post-downloads';
+  const status=words('small','');status.setAttribute('role','status');
+  const pdf=choiceButton('Download PDF',async()=>{
+    const name=roomFileName(' - SUNROOOF.pdf');
+    pdf.disabled=true;status.textContent='Preparing PDF…';
+    try{
+      const scene=makeScene();
+      const [view,lib]=await Promise.all([import('./post-pdf.js'),import(new URL('vendor/pdf-lib/pdf-lib.esm.min.js',plannerRoot).href)]);
+      const bytes=await view.layoutPdf(lib,scene,scenePath);
+      if(!row.isConnected)return;
+      downloadBlob(new Blob([bytes],{type:'application/pdf'}),name);
+      status.textContent='Check Downloads for '+name;
+    }catch(err){status.textContent='Could not create PDF. '+err.message;}
+    finally{pdf.disabled=false;}
+  });
+  const cad=choiceButton('Download CAD',()=>{
+    try{
+      const scene=makeScene();
+      appendFronts(scene,roomDetails(actions).elevations);
+      scene.title+=' / Post draft';
+      const suffix=' - SUNROOOF.dxf';
+      downloadFile(exportDxf(scene).replaceAll('\n','\r\n'),'application/dxf',suffix);
+      status.textContent='Check Downloads for '+roomFileName(suffix);
+    }catch(err){status.textContent='Could not create CAD. '+err.message;}
+  });
+  cad.title='Editable DXF · 1:1 mm';
+  row.append(pdf,cad,choiceButton('Save draft',saveDraft),status);
+  return row;
+}
+let cancelSearch,lastPlan;
+const searchCache=new Map();
+async function searchLayouts(frame,catalog,rules,engine,config,revision){
+  // Finishes with identical outer sizes share geometry, never prices.
+  const dimensions=catalog.designs.map(d=>d.sizes.map(s=>engine.outerOf(s,frame.colours[d.code]||d.colours[0].code)));
+  const cacheKey=JSON.stringify([revision,frame.regions,dimensions,!!config.source,config.underBeams,config.minimum]);
+  if(searchCache.has(cacheKey))return searchCache.get(cacheKey);
+  const {local,world,obstacleLabels,openings,...snapshot}=frame;
+  const result=await new Promise((resolve,reject)=>{
+    const worker=new Worker(new URL('./placement-worker.js',import.meta.url),{type:'module'});
+    const finish=(result,error)=>{
+      worker.terminate();cancelSearch=null;
+      if(error)reject(Error(error));else resolve(result);
+    };
+    cancelSearch=()=>finish(null);
+    worker.onmessage=({data})=>finish(data.result,data.error);
+    worker.onmessageerror=worker.onerror=()=>finish(null,'Layout search failed. Reopen the preview to retry.');
+    try{
+      worker.postMessage({frame:snapshot,catalog,rules,config,engineUrl:new URL('src/engine.js',plannerRoot).href});
+    }catch(e){finish(null,e.message);}
+  });
+  if(result){
+    if(searchCache.size>=4)searchCache.delete(searchCache.keys().next().value);
+    searchCache.set(cacheKey,result);
+  }
+  return result;
+}
+function closePlan(){
+  cancelSearch?.();
+  ++previewRun;
+  postPlan=null;preview=null;
+  $('options').replaceChildren();
+  document.body.classList.remove('planning','marking','editing-mark');
+  board.style.cursor='';
+}
+function paintAreas(){
+  board.querySelector('.marked-areas')?.remove();
+  if(!postPlan?.marked||!postPlan.frame||printView)return;
+  const {frame,regions,anchor,press,hover}=postPlan;
+  const group=svg('g',{class:'marked-areas','pointer-events':'none'});
+  const {marks,markPress,picking}=postPlan;
+  for(const [i,region] of regions.entries()){
+    const editing=!picking&&!postPlan.alignment&&!postPlan.adjusted&&i===marks.index;
+    const r=editing&&markPress?.box||region;
+    const colour=editing&&markPress?.error?'#b13625':'#087966';
+    group.append(svg('polygon',{'data-mark':i,points:unitPoints(frame,r).map(p=>p.x+','+p.y).join(' '),
+      fill:editing?colour:'none','fill-opacity':markPress?.box ? .12 : .035,
+      stroke:editing?colour:'#507d76','stroke-width':editing?2:1.5,'stroke-dasharray':editing?'7 4':'3 4','vector-effect':'non-scaling-stroke'}));
+  }
+  if(!postPlan.alignment&&!picking&&regions.length)postPlan.drawGrips?.(group,markPress?.box||regions[marks.index]);
+  const start=anchor||press?.a;
+  if(!start)return;
+  const p=frame.world(start);
+  if(hover){
+    const box={x:start.x,y:start.y,w:hover.x-start.x,h:hover.y-start.y};
+    group.append(svg('polygon',{points:unitPoints(frame,box).map(p=>p.x+','+p.y).join(' '),fill:'#188574','fill-opacity':.16,stroke:'#087966','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
+  }
+  group.append(svg('circle',{cx:p.x,cy:p.y,r:5/board.getScreenCTM().a,fill:'#087966',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
+}
+function areaPoint(e){
+  const {local,room}=postPlan.frame,p=local(point(e));
+  return {x:Math.max(0,Math.min(Math.round(p.x),room.L)),y:Math.max(0,Math.min(Math.round(p.y),room.W))};
+}
+function areaGesture(e,finish){
+  const s=postPlan,press=s.press;
+  if(press?.id!==e.pointerId&&(!s.anchor||finish))return;
+  const a=s.anchor||press.a,b=areaPoint(e);
+  const hint=$('markHint');
+  if(!finish){
+    s.hover=b;
+    hint.textContent=measure(Math.abs(b.x-a.x))+' × '+measure(Math.abs(b.y-a.y));
+    paintAreas();return;
+  }
+  s.press=s.hover=null;
+  if(!s.anchor&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<6){
+    s.anchor=a;hint.textContent='Tap the opposite corner.';paintAreas();return;
+  }
+  s.anchor=null;
+  try{
+    const box=s.markBox(s.frame.room,a,b,s.regions);
+    s.setMarks([...s.regions,box],s.regions.length);
+  }catch(err){hint.textContent=err.message;paintAreas();}
+}
+const minimumKey=()=>key+'-placement-minimum';
+function roomMinimum(){
+  try{
+    const mm=Number(localStorage.getItem(minimumKey()));
+    if(mm>0&&mm<=50000)return mm;
+  }catch{}
+  return 8*304.8;
+}
+function minimumControl(panel,minimum,redo){
+  const line=words('details','');line.className='plan-setting';
+  line.append(words('summary','Minimum finished height · '+(minimum===8*304.8?'8 ft':measure(minimum))));
+  const form=words('form',''),field=words('input',''),error=words('p','');
+  field.setAttribute('aria-label','Minimum finished height in '+measureUnit);
+  field.value=minimum===8*304.8?'8 ft':String(minimum)+' mm';
+  field.onfocus=()=>field.select();
+  const apply=words('button','Apply');
+  form.append(field,apply);
+  form.onsubmit=e=>{
+    e.preventDefault();
+    try{
+      const value=parseLength(field.value,measureUnit);
+      if(!Number.isFinite(value)||value<=0||value>50000)throw Error();
+      try{localStorage.setItem(minimumKey(),String(value));}
+      catch{error.textContent='Could not save this room setting. Check device storage.';return;}
+      redo({minimum:value});
+    }catch{error.textContent='Use a height above zero and up to 50 m, e.g. 8 ft.';}
+  };
+  line.append(form,words('small','Floor to finished SUNROOOF · default 8 ft. Enter a value in '+measureUnit+' or type ft, in or mm.'),error);
+  panel.append(line);
+}
+function planToolbar(panel,state,hasLink,view){
+  const {marked,regions,redo,picking}=state;
+  const row=words('div','');row.className='plan-modes';
+  const mode=(label,on,props)=>{
+    const btn=choiceButton(label,()=>redo(props));
+    btn.setAttribute('aria-pressed',String(on));row.append(btn);
+  };
+  if(hasLink)mode('Approved',state.mode==='approved',{mode:'approved',picking:false});
+  mode('Automatic',state.mode==='auto',{mode:'auto',picking:false});
+  mode('By size',state.mode==='size',{mode:'size',picking:false});
+  mode('Marked',marked,{mode:'marked',picking:!regions.length});
+  panel.append(row);
+  if(hasLink&&state.mode!=='approved')panel.append(words('p','New draft · your approved layout stays unchanged.'));
+  if(state.adjusted){
+    const bar=words('div','');bar.className='adjust-tools';
+    bar.append(words('strong',marked?'Move inside marked areas':'Move in room'),
+      choiceButton('Back to suggestions',()=>redo({adjusted:null,editing:null})));
+    panel.append(bar);
+  }
+  if(!marked)return;
+  if(!state.adjusted)view.markEditor({state,panel,board,measure,button:choiceButton,words,put,inputMm,unit:unitName(),paint:paintAreas,point});
+  if(!geometryOnly&&!picking&&regions.length>1){
+    const label=words('label','Price marked areas as'),select=words('select','');
+    select.id='areaBilling';
+    for(const [v,text] of [['','Choose to see pricing'],['separate','Separate quote areas'],['together','One combined area']])
+      select.add(new Option(text,v));
+    select.value=state.billing;
+    select.onchange=()=>redo({billing:select.value});
+    label.className='plan-setting';label.append(select);panel.append(label);
+  }
+}
+async function showPlan(underBeams=false,settings={}){
+  cancelSearch?.();
+  const initial=!postPlan;
   const id=++previewRun,panel=$('options'),revision=JSON.stringify(actions),roomKey=key;
   const current=()=>id===previewRun&&roomKey===key&&revision===JSON.stringify(actions);
   const details=roomDetails(actions),objects=features(),walls=wallsFor(steps());
   const checks=fieldChecks(walls,objects,details);
   const blockers=checks.filter(i=>i.blocking);
-  const inspect=choiceButton('Review measurements',()=>$('handoff').click());
-  preview=null;inspected=null;draw();panel.replaceChildren();
+  const inspect=choiceButton('Review measurements',()=>{$('closePlan').click();$('handoff').click();});
+  const {mode=details.approved?'approved':'auto',regions=[],colours={},picking=false,billing='',minimum=roomMinimum()}=settings;
+  const marked=mode==='marked',bySize=mode==='size';
+  const adjusted=settings.adjusted,manualMode=bySize||!!adjusted;
+  const marks=settings.marks||{past:[],future:[],index:0};
+  lastPlan={roomKey,revision,underBeams,settings:{...settings,mode,regions,marks,colours,minimum,billing}};
+  const state=postPlan={mode,regions,marks,billing,marked,adjusted,picking:false,family:settings.family,colours,manual:settings.manual||[],active:settings.active||0};
+  const redo=state.redo=(patch={},below=underBeams)=>{
+    if(!current())return;
+    showPlan(below,{mode,regions,marks,colours,picking,billing,minimum,family:state.family,manual:state.manual,
+      active:state.active,adjusted:patch.mode?null:state.adjusted,editing:patch.mode?null:state.editing,variant:state.variant,...patch});
+  };
+  document.body.classList.add('planning');
+  document.body.classList.remove('marking','editing-mark');
+  board.style.cursor='';
+  preview=null;inspected=null;selectedWall=null;panel.replaceChildren();draw();
+  if(initial)document.querySelector('main').scrollIntoView({block:'start'});
   $('surveyMenu').open=false;
   if(classicalOnly(objects)){
-    panel.append(words('p',productNote),inspect);
+    const index=objects.findIndex(o=>o.sprinklers?.some(h=>h.type==='pendent'));
+    const headIndex=objects[index].sprinklers.findIndex(h=>h.type==='pendent');
+    panel.append(words('p',productNote+' · W'+(objects[index].wall+1)+'. Placement paused until the designer verifies rafter alignment.'),
+      choiceButton('Check hanging sprinkler',()=>{$('closePlan').click();correctFromGuide({target:'sprinkler',index,headIndex});}),inspect);
     panel.scrollIntoView({block:'nearest'});return;
   }
   if(blockers.length||details.scope&&details.scope!=='room'){
-    panel.append(words('p',blockers.length?'Placement paused · '+blockers[0].text:'Select a closed whole room for placement.'),inspect);
+    const count=blockers.length;
+    panel.append(words('p',count?'Placement paused · '+count+(count===1?' check':' checks')+' to resolve':'Select a closed whole room for placement.'));
+    for(const item of blockers){
+      const btn=choiceButton(displayMeasures(item.text),()=>{
+        $('closePlan').click();
+        correctFromGuide(item);
+      });
+      btn.className='plan-correction';btn.dataset.field=item.field||item.target;
+      panel.append(btn);
+    }
+    panel.append(inspect);
+    panel.firstChild.scrollIntoView({block:'nearest'});return;
+  }
+  const unresolved=objects.findIndex(f=>!gapTypes.has(f.kind)&&(f.kind==='WallFace'||f.pointOnly&&!f.sprinklers?.length));
+  if(unresolved>=0){
+    const f=objects[unresolved],name=featureName(f);
+    panel.append(words('p','Placement paused · '+name+' #'+(unresolved+1)+' on W'+(f.wall+1)+
+      (f.pointOnly?' has only a centre mark. Verify its size and position.':' needs a designer to confirm the room boundary.')),
+      choiceButton('Review '+name,()=>{$('closePlan').click();correctFromGuide({target:'object',index:unresolved,field:'width'});}),inspect);
     panel.scrollIntoView({block:'nearest'});return;
   }
   panel.append(words('p','Checking room and product dimensions…'));
   try{
-    const [geometry,engine,prices,catalog,rules]=await Promise.all([import('./placement.js'),plannerModule('engine'),plannerModule('quote'),plannerData('catalog'),plannerData('rules')]);
+    const [geometry,engine,prices,catalog,rules,view,panels,bars]=await (plannerAssets??=Promise.all([import('./placement.js'),plannerModule('engine'),geometryOnly?null:plannerModule('quote'),plannerData('catalog'),plannerData('rules'),
+      import('./product-view.js'),plannerModule('panel-geometry'),plannerModule('planner-interactions')]).catch(error=>{plannerAssets=null;throw error;}));
+    const render=view.productView(panels,bars);
     if(!current())return;
-    const link=details.approved;
-    const frame=geometry.measuredFrame(steps(),objects,details,link?.wall);
-    let options,source,comparison,refText='';
+    const link=mode==='approved'?details.approved:null;
+    const frame=geometry.measuredFrame(steps(),objects,details,details.approved?.wall);
+    frame.regions=marked?regions:[];
+    frame.colours=colours;
+    Object.assign(state,{frame,markBox:geometry.markBox,picking:marked&&picking});
+    panel.replaceChildren();
+    planToolbar(panel,state,!!details.approved,view);
+    if(marked){
+      document.body.classList.toggle('marking',picking);
+      paintAreas();
+      if(picking||!regions.length)return;
+    }
+    let source,refText='';
     if(link){
       const {validateHandoff}=await plannerModule('post-handoff');
       if(!current())return;
       source=validateHandoff(link.file,catalog).rooms[0];
-      comparison=geometry.compareApproved(frame,source,link,engine.params(rules));
-      options=comparison.units?[{units:comparison.units}]:[];
       refText=[link.file.client,source.name,link.file.version,link.file.approval.reference].filter(Boolean).join(' · ');
-    }else options=geometry.findOptions(frame,catalog,rules,engine);
-    panel.replaceChildren();
+    }
+    const showProduct=units=>{
+      const product=render(frame,units,catalog);
+      if(preview?.group.isConnected)preview.group.replaceWith(product.group);
+      else board.append(product.group);
+      preview=product;
+    };
+    const showGaps=view.gapInspector({board,frame,panel,state,geometry,measure,showProduct,minimum,
+      slab:details.slab,params:engine.params(rules),catalog,underBeams,parse:v=>parseLength(v,measureUnit),unit:unitName(),measureUnit,paintAreas});
+    let comparison;
+    if(manualMode){
+      const manual=view.manualEditor({state,panel,frame,catalog,engine,geometry,params:engine.params(rules),underBeams,
+        minimum,slab:details.slab,measure,parse:v=>parseLength(v,measureUnit),settings,showProduct,showGaps,board});
+      comparison={options:manual?[manual]:[],rejected:[]};
+    }else{
+      const loading=words('p','Finding layouts…');loading.setAttribute('role','status');panel.append(loading);
+      comparison=await searchLayouts(frame,catalog,rules,engine,{source,offset:link&&{along:link.along,inset:link.inset},underBeams,minimum},revision);
+      if(!current()||!comparison)return;
+      loading.remove();
+    }
+    minimumControl(panel,minimum,redo);
+    for(const reason of comparison.rejected){
+      const warning=words('p',(reason.startsWith('Below the minimum')?'Placement blocked':'Crossing blocked')+' · '+reason);
+      warning.className='height-block';panel.append(warning);
+    }
+    const options=[...comparison.options];
+    const beams=frame.obstacles.filter(o=>o.kind==='Beam');
+    if(beams.length){
+      const toggle=choiceButton('Allow below beams',()=>redo({},!underBeams));
+      toggle.className='beam-switch';
+      toggle.setAttribute('role','switch');
+      toggle.setAttribute('aria-checked',String(underBeams));
+      toggle.append(words('span',underBeams?'On':'Off'));
+      panel.append(toggle);
+      if(underBeams){
+        const missing=beams.filter(o=>!Number.isFinite(o.topLimit)).length;
+        panel.append(words('p','Keep at least 50 mm below each crossed beam.'+
+          (missing?' '+missing+' blocked by unverified heights or fittings.':'')));
+      }
+    }
+    if(manualMode&&!options.length)return;
+    if(comparison.rejected.some(r=>!r.startsWith('Below the minimum'))&&options.length)
+      panel.append(words('p','Only layouts that avoid the blocked crossing are shown.'));
+    if(!link&&underBeams)options.sort((a,b)=>Number(b.crossings.some(c=>c.kind==='Beam'))-Number(a.crossings.some(c=>c.kind==='Beam')));
     if(link){
       panel.append(words('p','Approved source · '+refText+' · '+source.width+' × '+source.length+' mm. Measured span in this direction '+measure(frame.room.L)+' × '+measure(frame.room.W)+'.'));
       if(comparison.conflicts.length)panel.append(words('p','Original position needs review · '+comparison.conflicts.join(' · ')));
     }
-    if(checks.length)panel.append(words('p','Draft only · '+checks.length+' measurement checks. Pricing is paused.'),inspect);
-    if(!options.length){
-      panel.append(words('p',link?'No verified position found for this product group. Review the reference wall or revise the layout.':'No option found at the tested positions. Check measured gaps or review manually.'));
+
+    if(!options.length&&!comparison.rejected.length){
+      panel.append(words('p',link?'No verified position found for this product group. Review the reference wall or revise the layout.':marked?'No layout fits every marked area. Drag a corner to enlarge the area or move it away from obstacles.':'No option found at the tested positions. Check measured gaps or review manually.'));
     }
-    const buttons=words('div','');buttons.className='preview-choices';panel.append(buttons);
+    const buttons=words('div','');buttons.className='preview-choices';buttons.hidden=manualMode;
+    const variations=words('div','');variations.className='layout-variants';
+    panel.append(buttons,variations);
+    const groups=new Map();
+    if(checks.length){
+      inspect.className='review-checks';
+      inspect.textContent=checks.length+(checks.length===1?' measurement check':' measurement checks')+' · Review before pricing →';
+      panel.append(inspect);
+    }
+    let restored;
     for(const option of options){
       const family=catalog.designs.find(d=>d.code===option.designCode);
-      const units=option.units.map(u=>({...u,finish:link?u.finish:family.colours[0].code,family:link?u.family:family.code}));
-      const warnings=geometry.zoneChecks(frame,units);
+      const finish=family?.colours.find(c=>c.code===colours[family.code])||family?.colours[0];
+      const units=option.units.map(u=>{
+        const design=link?catalog.designs.find(d=>d.code===u.family):family;
+        const {cols,rows,consoles}=design.sizes.find(s=>s.code===u.code);
+        const area=marked&&billing==='separate'?regions.findIndex(r=>geometry.insideMark(u,r))+1:0;
+        return {cols,rows,consoles,...u,...(area?{areaId:'mark-'+area,area:'Area '+area}:{}),finish:link?u.finish:finish.code,family:design.code};
+      });
+      const warnings=geometry.zoneChecks({...frame,top:option.top},units);
+      const height=geometry.heightCheck(details.slab,option.top,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),minimum);
+      if(height.reason)warnings.push(height.reason);
+      if(prices&&marked&&regions.length>1&&!billing)warnings.push('Choose separate or combined quote areas to see pricing.');
+      if(source?.areas?.length>1&&source.units.some(u=>!u.areaId&&(!u.area||source.areas.filter(a=>a.name===u.area).length!==1)))
+        warnings.push('Ambiguous approved area names. Re-export the pre layout with area IDs.');
       if(link&&link.file.catalogRevision!==catalog.geometryRevision)warnings.push('Check the approved catalogue revision.');
-      const moved=!!comparison?.conflicts.length;
-      const label=link?(moved?'Proposed shift · approval required':'Original positions fit in plan'):family.name+' · '+family.colours[0].name;
-      const groups=new Map();
-      for(const unit of units){
-        const code=unit.family+'-'+unit.finish;
-        if(!groups.has(code))groups.set(code,[]);
-        groups.get(code).push(unit);
-      }
-      const canPrice=!unsaved&&!checks.length&&!warnings.length;
-      const quotes=canPrice?[...groups.values()].map(group=>prices.quoteFor({units:group},catalog.designs.find(d=>d.code===group[0].family),group[0].finish)):[];
-      const price=canPrice?prices.inr(quotes.some(q=>q.missing)?null:quotes.reduce((n,q)=>n+q.subtotal,0))+' before tax':'Draft only';
-      const btn=choiceButton(label+' · '+units.length+(units.length===1?' unit · ':' units · ')+price,()=>{
+      const changes={original:'Original positions fit in plan',shift:'Proposed shift',rotate:'Rotate '+option.degrees+'°',
+        rearrange:'New arrangement',smaller:'Smaller layout'};
+      const needsApproval=link&&(option.change!=='original'||option.crossings.length>0);
+      const countOf=list=>list.reduce((sum,u)=>sum+(u.consoles??catalog.designs.find(d=>d.code===u.family).sizes.find(s=>s.code===u.code).consoles),0);
+      const count=countOf(units);
+      const over=[...new Set(option.crossings.map(c=>c.kind.toLowerCase()))];
+      const label=(link?changes[option.change]:(family.code==='GR'?'Modern':family.name)+' · '+finish.name)
+        +(over.length?' · Below '+over.join(' & '):'')+(needsApproval?' · approval required':'');
+      const quoteUnits=list=>geometry.commercialGroups(list).map(group=>{
+        const first=group[0];
+        return {...prices.quoteFor({units:group},catalog.designs.find(d=>d.code===first.family),first.finish),
+          areaId:first.areaId,area:first.area};
+      });
+      if(unsaved)warnings.push('Save the survey before pricing.');
+      const canPrice=!!prices&&!checks.length&&!warnings.length;
+      const quotes=canPrice?quoteUnits(units):[];
+      const subtotal=lines=>lines.some(q=>q.missing)?null:lines.reduce((n,q)=>n+q.subtotal,0);
+      const price=!prices?'Layout only':canPrice&&subtotal(quotes)!=null?prices.inr(subtotal(quotes))+' before tax':'Review only · price held';
+      const previous=link&&canPrice?subtotal(quoteUnits(source.units)):null;
+      const groupKey=link?option:family.code+'-'+over.join();
+      if(!groups.has(groupKey))groups.set(groupKey,[]);
+      const group=groups.get(groupKey);
+      const btn=choiceButton(label+' · '+count+(count===1?' console · ':' consoles · ')+price,()=>{
         if(!current()||placement||pickingRun||tool)return;
         for(const b of buttons.children)b.setAttribute('aria-pressed',String(b===btn));
-        preview={polygons:units.map(u=>unitPoints(frame,u))};draw();
-        panel.querySelector('.sheet-summary')?.remove();
-        const summary=words('section','');summary.className='sheet-summary';
-        const heading='Post layout draft · '+label;
-        const notes=[refText,checks.length?checks.length+' open survey checks':'Confirm installation on site',...warnings,
-          link?'Reference W'+(frame.reference+1)+' · '+measure(link.along)+' along, '+measure(link.inset)+' inward':'New proposal · default finish',
-          moved?'Shift along '+measure(comparison.dx)+' · inward '+measure(comparison.dy):'',
+        if(!link)state.family=family.code;
+        state.variant=group.findIndex(v=>v.btn===btn);
+        lastPlan.settings={mode,regions,marks,colours,minimum,billing,adjusted:state.adjusted,family:state.family,restore:units,manual:state.manual,active:state.active};
+        variations.replaceChildren();
+        if(group.length>1){
+          group.forEach(({btn:target,count,layout},i)=>{
+            const parts=layout.length;
+            target.hidden=target!==btn;
+            const pick=choiceButton('',()=>target.click());
+            pick.setAttribute('aria-pressed',String(target===btn));
+            pick.append(words('strong','Layout '+(i+1)),view.layoutMap(frame,layout,scenePath),
+              words('small',count+' panels · '+parts+(parts===1?' part':' parts')));
+            variations.append(pick);
+          });
+        }
+        const product=render(frame,units,catalog);
+        preview=product;state.units=units;
+        if(!manualMode)state.focusUnit=i=>{
+          state.active=i;lastPlan.settings.active=i;
+          if(marked)state.selectMark(regions.findIndex(r=>geometry.insideMark(units[i],r)),false);
+          showGaps(units,i,option);
+          if(marked)paintAreas();
+        };
+        let active=Math.min(state.active,units.length-1);
+        if(marked&&!adjusted&&!geometry.insideMark(units[active],regions[marks.index]))
+          active=Math.max(0,units.findIndex(u=>geometry.insideMark(u,regions[marks.index])));
+        draw();state.focusUnit(active);
+        panel.querySelector('.adjust-layout')?.remove();
+        if(!manualMode&&!link){
+          const edit=choiceButton('Move or rotate SUNROOOF',()=>redo({adjusted:units}));
+          edit.className='adjust-layout';
+          panel.querySelector('.layout-readings').after(edit);
+        }
+        panel.querySelector('.finish-picker')?.remove();
+        if(!link){
+          const picker=words('div','');picker.className='finish-picker';
+          picker.append(words('span',finish.name));
+          for(const c of family.colours){
+            const swatch=choiceButton('',()=>redo({colours:{...colours,[family.code]:c.code},family:family.code,crossing:over.join()}));
+            swatch.title=c.name;swatch.setAttribute('aria-label',c.name);
+            swatch.setAttribute('aria-pressed',String(c===finish));
+            swatch.style.setProperty('--swatch',c.swatch);picker.append(swatch);
+          }
+          variations.after(picker);
+        }
+        panel.querySelectorAll('.sheet-summary,.post-notes').forEach(node=>node.remove());
+        const summary=words('section','');summary.className='post-notes';
+        const heading=(canPrice?'Post layout draft · ':'DRAFT · REVIEW ONLY · ')+label;
+        const notes=[refText,checks.length?checks.length+(checks.length===1?' open survey check':' open survey checks'):'Confirm installation on site',...warnings,
+          link?'Reference W'+(frame.reference+1)+' · '+measure(link.along)+' along, '+measure(link.inset)+' inward':marked?'New proposal · '+regions.length+' marked area'+(regions.length===1?'':'s'):bySize?'New proposal · By size':'New proposal · Automatic',
+          comparison.rejected.some(r=>!r.startsWith('Below the minimum'))&&!over.length?'Side clearance layout only. Lowered option failed the minimum height check.':'',
+          link?'Original · '+source.units.map(u=>u.code+' '+u.finish).join(', '):'',
+          link?'Consoles · '+countOf(source.units)+' selected → '+count+' proposed':'',
+          adjusted?'Manually adjusted placement':'',
+          'Minimum finished height · '+measure(minimum)+(height.finished!=null?' · Catalogue finished level '+measure(height.finished):''),
+          ...(quotes.length>1?quotes.map(q=>(q.area||'Area')+' · '+prices.inr(q.subtotal)+' before tax'):[]),
+          previous!=null&&subtotal(quotes)!=null&&previous!==subtotal(quotes)?'Catalogue change before tax · '+prices.inr(subtotal(quotes)-previous):'',
+          option.dx||option.dy?'Shift along '+measure(option.dx)+' · inward '+measure(option.dy):'',
           'Offsets from the upper left of the measured bounds at '+Number(frame.angle.toFixed(3))+'° · '+price,
-          commonDuctPlane(objects.filter(f=>f.kind==='Duct').map(f=>resolvedDuct(f,details.slab,objects)),details.slab),
+          option.top!=null?'Proposed SUNROOOF top · '+measure(option.top)+' above floor. Confirm mounting and finished height.':'',
+          ...option.crossings.map(c=>c.name+' · '+measure(c.limit+c.clearance-option.top)+' clear below'),
           ...frame.zones.map(z=>z.name+' underside · '+(z.bottom==null?'unmeasured':measure(z.bottom)))].filter(Boolean);
         summary.append(words('h2',heading),...notes.map(n=>words('p',n)));
         const list=words('ol','');
-        for(const u of units)list.append(words('li',u.code+' · '+u.finish+' · '+measure(u.w)+' × '+measure(u.h)+' · left '+measure(u.x)+' · top '+measure(u.y)));
-        summary.append(list,choiceButton('Print / PDF',()=>window.print()),
-          choiceButton('Post DXF',()=>postDrawing(heading,units,frame,notes)),
-          choiceButton('Save post draft',()=>downloadFile(JSON.stringify({format:'sunrooof-measured-post-v1',status:'draft',measurement:JSON.parse(roomFile(currentName(),actions)),units:'mm',catalogRevision:catalog.geometryRevision,checks,notes,placements:units.map(u=>({...u,corners:unitPoints(frame,u)})),quotes},null,2),'application/json',' - post draft.json')));
+        const gapFrame={...frame,underBeams,underDucts:true,top:option.top};
+        const gaps=[];
+        for(const u of units){
+          const item=words('li',u.code+' · '+u.finish+' · '+measure(u.w)+' × '+measure(u.h)+' · left '+measure(u.x)+' · top '+measure(u.y));
+          const readings=geometry.productGaps({...gapFrame,obstacles:[],openings:[]},[u],0);
+          // Keep the draft linear in the number of portions. The full list of
+          // object and wall distances is recomputed from the imported survey.
+          gaps.push({walls:readings.walls.map(({side,wall,mm})=>({side,wall,mm})),margins:readings.margins});
+          item.append(words('small',readings.walls.map(g=>g.side+' W'+(g.wall+1)+' '+measure(g.mm)).join(' · ')));
+          list.append(item);
+        }
+        summary.append(list,choiceButton('Print',()=>window.print()));
+        const downloads=postDownloads(()=>postScene(heading,units,frame,notes,product.paths,geometry),
+          ()=>downloadFile(JSON.stringify({format:'sunrooof-measured-post-v1',status:'draft',measurement:JSON.parse(roomFile(currentName(),actions)),units:'mm',catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,regions:frame.regions,referenceWall:frame.reference,underBeams,top:option.top,crossings:option.crossings,change:option.change||'new',checks,notes,placements:units.map((u,i)=>({...u,corners:unitPoints(frame,u),gaps:gaps[i]})),quotes},null,2),'application/json',' - post draft.json'));
+        panel.querySelector('.plan-modes').after(downloads);
         panel.append(summary);
       });
+      btn.hidden=group.length>0;
+      group.push({btn,count,layout:units});
+      btn.dataset.design=units[0].family;
+      btn.dataset.crossing=over.join();
+      const name=link?label:(family.code==='GR'?'Modern':family.name)+(option.compact?' · Fewer consoles':'');
+      btn.replaceChildren(words('strong',name),words('span',count+(count===1?' console':' consoles')+(over.length&&!link?' · Below '+over.join(' & '):'')),words('small',price));
+      if(settings.restore&&geometry.sameSelection(settings.restore,units))restored=btn;
       buttons.append(btn);
     }
-    buttons.firstChild?.click();
-  }catch(error){if(current())panel.replaceChildren(words('p',error.message),inspect);}
-  if(current())panel.scrollIntoView({block:'nearest'});
+    if(settings.restore){
+      if(restored&&!settings.stale)restored.click();
+      else{
+        buttons.replaceChildren();
+        panel.append(words('p','Saved layout needs review. The reference, catalogue or verified fit has changed. No replacement was selected.'),
+          choiceButton('Find new layouts',()=>redo({family:undefined,adjusted:null})));
+      }
+      return;
+    }
+    const preferred=link?[]:[...buttons.children].filter(b=>b.dataset.design===settings.family);
+    if(!link&&settings.family&&!preferred.length&&options.length){
+      buttons.before(words('p','Previous design or finish does not fit. Showing another available design.'));
+    }
+    const preferredGroup=preferred.filter(b=>b.dataset.crossing===(settings.crossing??preferred[0]?.dataset.crossing));
+    (preferredGroup[settings.variant]||preferredGroup[0]||preferred[0]||buttons.firstChild)?.click();
+  }catch(error){
+    if(!current())return;
+    const unavailable=/failed to fetch|importing a module|module script|load failed|networkerror|could not load|layout search failed/i.test(error.message);
+    if(!unavailable){panel.replaceChildren(words('p',error.message),inspect);return;}
+    const message=words('p','SUNROOOF could not load. Reconnect to the local planner and try again. '+
+      (unsaved?'Save your survey edits first.':'Your saved measurements are still on this device.'));
+    message.setAttribute('role','alert');
+    // Browsers can remember failed module imports for the page lifetime.
+    const retry=choiceButton('Reload planner',()=>{
+      if(current()&&!unsaved)location.reload();
+    });
+    panel.replaceChildren(message,...(unsaved?[]:[retry]),choiceButton('Back to survey',()=>$('closePlan').click()));
+  }
 }
-$('layout').onclick=showPlan;
+$('closePlan').onclick=()=>{closePlan();draw();};
+$('planNow').onclick=$('layout').onclick=()=>{
+  if(lastPlan?.roomKey===key&&lastPlan.revision===JSON.stringify(actions))
+    showPlan(lastPlan.underBeams,lastPlan.settings);
+  else showPlan();
+};
 $('linkPre').hidden=!plannerRoot;
 $('linkPre').onclick=()=>{
   $('surveyMenu').open=false;
@@ -5322,6 +5850,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
 }
 
 draw();
+if(localDemo==='sunrooof'&&plannerRoot&&!$('planNow').hidden)showPlan();
 let resizeFrame=0;
 const resizeBoard=()=>{
   if(resizeFrame)return;
@@ -5346,7 +5875,7 @@ async function prepareOffline(){
     return;
   }
   try{
-    const registration=await navigator.serviceWorker.register('./offline-worker.js');
+    const registration=await navigator.serviceWorker.register('./offline-worker.js',{updateViaCache:'none'});
     const worker=registration.installing;
     if(worker)worker.addEventListener('statechange',()=>{
       if(worker.state==='redundant'&&!registration.active)status.textContent='Offline setup failed';

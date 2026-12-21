@@ -73,13 +73,15 @@ Run the regression checks with Node.js 22.7 or newer.
 node --test test/*.mjs
 ```
 
-## Optional planner integration
+## Public planner build
 
-The public app includes field capture and CAD export. A private installation with the existing Sunrooof planner can also preview closed rooms including sloping walls, steps and circular corners. Set `data-planner-root="/planner/"` on the HTML root element to the same-origin directory containing the planner's `src/engine.js`, `src/quote.js`, `data/catalog.json` and `data/rules.json`. Include the trailing slash. The local server below also serves the shared pre-layout validator and its dependencies.
+Run `node build.mjs` and serve `dist/` at the site root. Vercel builds this static app from the repository. It includes panel geometry, rules and on-device exports. Pricing is available only with the private planner.
+
+Tap a distance on the plan, including after zooming. For a gap between two SUNROOOFs, choose which frame should move and enter the edge-to-edge distance. The other frame stays fixed. Only valid placements can be applied.
 
 ## On site and at handoff
 
-Open the standalone app over HTTPS or localhost while connected. Wait for **Offline ready** before leaving coverage. The room editor then opens again on the same browser and address offline. The optional private planner needs its own connection.
+Open the standalone app over HTTPS or localhost while connected. Wait for **Offline ready** before leaving coverage. The room editor then opens again on the same browser and address offline. The public build also caches layout tools and PDF generation.
 
 Record a positive height for **each room**. Choose what you measured from the floor to (slab, false ceiling or tin shed). Enter this when adding a room or starting the first wall or rectangle. For an older draft, update **Room settings → Site details** before final handoff. A measured floor-to-slab height is needed to calculate an AC drop from the slab. Use the local slab level where it changes. **Finish survey** lists missing heights, open boundaries and object positions needing confirmation. The badge counts individual pending fields. Tap a row to correct that reading. Saving or cancelling returns you to the updated list. On long lists, filter by category, missing readings, positions, estimates or blocking checks. Use **Check diagonal** for an optional independent site reading. Once recorded, a mismatch needs correction. After resolving the checks, select **Confirm site inventory** and check the room in person, including groups showing zero objects. A later measurement change requires a new confirmation. Pending items also appear on the DXF and printout. A calculated closing wall is labelled in the drawing.
 
@@ -109,6 +111,24 @@ python3 serve.py --planner /path/to/Sunrooof-planner --port 5098
 ```
 
 
+### Layouts for the measured room
+
+Open `/field/?demo=sunrooof` on the local planner server for an isolated example. In a closed measured room, tap **Sunrooof** beside Finish. **Automatic** searches the room. Compare up to three distinct layouts per design and crossing choice using the small plan previews.
+
+**By size** searches the panel grid, product name or code. For example, enter `4 by 3` and choose Minimalist MI4C. The app uses the catalogue size including the frame. Tap to place, drag to move, rotate 90° or set an exact wall gap. Select **Place here** to keep the preview position. **+ Add size** adds another portion in the same design family and finish. A red preview must be corrected or cancelled before saving or exporting.
+
+**Tap a gap** on the plan, or an underlined wall, mark or object distance in the readings. Replace the selected number and press **Update** or Enter. The unit dropdown converts the current value for this edit only. The preview explains how far the frame will move. If the mark is too small, resize it or choose a gap in the displayed range. The outer frame size stays fixed. Inside **Centre & gaps**, use **Preview** and then **Apply**. Diagonal checks, vertical clearances and approved layouts stay read-only.
+
+**Centre & gaps** works on Automatic, By size and Marked previews. The four + points start at nearby edges. Drag a point or select it and tap the plan. Choose Horizontal, Vertical or Both to balance opposite gaps, or select a side and enter an exact gap. The distances follow the plan axes from the outer frame to the selected points. Choose All together to keep spacing between portions. Apply saves the positions. Custom points are temporary and the next edit starts from nearby edges again.
+
+Choose **Facing** in **Align centre with** to line up with the midpoint of a door, window or opening while keeping the distance to its wall. **Under** (or **Centre directly under** in rooms without openings) targets the middle of a straight measured beam or duct. Select Allow below beams for a beam. The usual room, mark, clearance and finished height checks still apply. Lowered layouts need height review before pricing.
+
+**Marked** accepts a drag or two taps on opposite corners. After marking, drag a corner to resize both sides, a side dot to adjust one side or the interior to move the whole area. Drag outside to pan. **Edit size & position** accepts exact dimensions and distances from the top and left of the room bounds in the plan reference frame. The app checks for overlap, then updates recommendations when you release or press Apply. Even a mark with no fit can be resized.
+
+Use **+ Area** to add a mark. Tap a mark or use the area list to select it. **Remove area** is under **Edit size & position**. Undo and Redo track mark changes during this session, including Clear. Pinch zoom and cancelled drags preserve the original area. Every proposed product must lie inside a mark and every mark must receive a product. Actual walls and obstacles still govern clearances. A mark is a search limit, so the product keeps its catalogue size.
+
+Select a design card and a finish to see its frame, glazing and panels. In Automatic or Marked, **Move or rotate SUNROOOF** adjusts the recommended products directly while keeping the catalogue sizes, clearance checks and any area constraints. **Back to suggestions** drops these manual adjustments and returns to the area controls. Use **Save post draft** first to keep a copy. Finish changes rerun the fit check. **Post DXF** exports the selected product linework and **Save post draft** records the marked areas and placements. Tap any portion to see its four wall gaps measured from the middle of its outer edges, plus distances to the mark if present. Expand **All gaps** to see the shortest distances to walls, measured obstacles and other portions. A vertical gap is labelled **below**. The saved draft carries the four readings in mm. Reopening recalculates all distances from the survey. Save a draft to keep the selection across reloads. With a linked pre-layout, **Approved** checks the original selection. The other three modes create new proposals.
+
 ### Review and matching an approved design
 
 - Open **Handoff** before leaving the site. Fix **Check now** items first. Warnings stay with drafts in print and CAD. Crossed boundaries can be opened for repair. A genuine column or service that crosses a wall can be documented with **Continues through wall**. Changing its shape or the boundary invalidates that exception. Its measurement remains subject to review.
@@ -116,8 +136,12 @@ python3 serve.py --planner /path/to/Sunrooof-planner --port 5098
 - For a false ceiling, select **Height reference** or **Keep Sunrooof out**. Unclassified full-room ceilings are provisional height references. Confirm measured curves in **Site details**. Verify the independent floor-to-beam height against the slab minus the drop.
 - A pending object is recoverable on the same browser and address while the saved room revision matches. Use **Save editable room file** before moving devices. Separate dialogs and unfinished wall strokes do not have automatic recovery.
 - In the private local pre-planner, choose **Send to post studio**, record an existing approval and select **Download for Field Studio**. Open the measured room under the private planner-enabled server, then **Room settings → Match approved layout**. Pick the matching room, wall and two measured offsets to the area corner. When the room is on your right, measure along the wall from the corner behind you. The measured room file now includes the linked approval information. Only share it with its intended recipients.
-- **Sunrooof preview** checks the source product group in the measured room and can suggest moving the group without resizing it. A proposed shift requires fresh approval. Unlink to see fresh catalogue alternatives. The irregular-room search checks a limited set of positions. An unsuccessful search leaves manual review open.
-- **Print / PDF**, **Post DXF** and **Save post draft** export the selected draft. To continue editing, save the editable room separately. The price is a catalogue subtotal before tax, where available. These outputs require site and designer verification, including clearance for mounting and services. DXF dimensions are text labels.
+- **Sunrooof preview** checks the selected layout in place, then tests a rigid shift and quarter turns. For a single quote area, family and finish it can suggest a new catalogue arrangement, preferring the same console count before a reduction. Mixed groups keep their original products. Revised options stay drafts for approval. Search is bounded and can miss a valid position.
+- **Allow below beams** starts off for new layouts. Turning it on adds options below measured beams. Plain measured ducts allow crossing independently. For one shared top, use the lowest crossed underside minus 50 mm. The 152.4 mm standard side clearance still applies beside a run. Missing measurements or attached fittings keep the obstacle in place. Check mounting and finished height before approving a layout.
+- **Minimum finished height** defaults to 8 ft (2438.4 mm). Tap to edit it for this room. A crossing at or below the minimum is excluded. Other lowered designs require confirmation of assembly depth before pricing. The catalogue installation drop applies from the slab only.
+- Outlet projections, sprinkler branches and measured head positions reserve space in the fit check. Pricing stays on hold for designer review when these fittings are present. A hanging head pauses placement for rafter alignment review.
+- Choose separate quote areas or one combined area for multiple marks. Linked layouts keep their original area assignments. Repeated area names in legacy files may require a fresh handoff.
+- **Download PDF**, **Download CAD** (DXF in millimetres) and **Save draft** export the selected draft. Use **Finish survey → Open post draft as a copy** to replay a saved selection and its measured room. The app reruns fit and pricing checks. A stale layout requires a new selection. The price is a catalogue subtotal before tax, where available. These outputs require site and designer verification, including clearance for mounting and services. DXF dimensions are text labels.
 
 Run all standalone tests with `node --test test/*.mjs`.
 

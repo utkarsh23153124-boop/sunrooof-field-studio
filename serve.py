@@ -1,17 +1,32 @@
 """Run the private field workspace locally, optionally with its Sunrooof catalogue."""
 import argparse
+from hashlib import sha256
+import json
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = Path(__file__).resolve().parent
-SHELL = {'app.js', 'style.css', 'model.js','cad.js', 'placement.js', 'curves.js', 'guides.js', 'handoff.js',
+SHELL = {'app.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
          'manifest.webmanifest', 'field-180.png', 'field-192.png', 'field-512.png',
          'brand/wordmark.png', 'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
          'offline-worker.js', 'survey-storage.js', 'dxf-template.js'}
-PLANNER = {'src/post-handoff.js', 'src/manual-room.js', 'src/area-rotation.js', 'src/engine.js', 'src/quote.js', 'src/obstacle-tools.js', 'src/country-pricing.js',
+PLANNER = {'vendor/pdf-lib/pdf-lib.esm.min.js', 'src/panel-geometry.js', 'src/planner-interactions.js', 'src/post-handoff.js', 'src/manual-room.js', 'src/area-rotation.js', 'src/engine.js', 'src/quote.js', 'src/obstacle-tools.js', 'src/country-pricing.js',
            'src/gcc-pricebook.js', 'data/rules.json', 'data/catalog.json'}
+
+
+def planner_worker(worker, planner):
+    """Only the private loopback server adds a planner to the offline shell."""
+    # Refresh the complete snapshot on engine, catalogue or field edits.
+    revision = sha256()
+    for name in sorted(SHELL | {'index.html'}):
+        revision.update((APP / name).read_bytes())
+    for name in sorted(PLANNER):
+        revision.update((planner / name).read_bytes())
+    config = {'revision': revision.hexdigest(),
+              'assets': ['/planner/' + name for name in sorted(PLANNER)]}
+    return ('self.fieldPlanner = ' + json.dumps(config) + ';\n').encode() + worker
 
 
 class Workspace(SimpleHTTPRequestHandler):
@@ -43,6 +58,8 @@ class Workspace(SimpleHTTPRequestHandler):
             return None
         try:
             data = file.read_bytes()
+            if name == 'offline-worker.js' and self.server.planner:
+                data = planner_worker(data, self.server.planner)
         except OSError:
             self.send_error(404)
             return None

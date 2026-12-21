@@ -6,3 +6,5 @@ __pycache__/
 *.dxf
 *.dwg
 *.zip
+
+dist/

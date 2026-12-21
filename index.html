@@ -17,6 +17,8 @@
       <details class="survey-menu" id="surveyMenu"><summary aria-label="Room settings"><span>Room settings</span><svg class="phone-settings" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></summary><div class="survey-menu-panel">
         <label class="scope-pick">Survey area <select id="surveyScope"><option value="room">Whole room</option><option value="passage">Open passage / area</option><option value="wall">Single wall</option><option value="fragment">Partial measurement</option></select></label><button id="zones">Ceiling levels</button><button id="connections">Shared walls</button><button id="roomDetails">Site details</button><button id="linkPre" hidden>Match approved layout</button><button id="layout" hidden>Sunrooof preview ↗</button>
       </div></details>
+      <button type="button" id="planNow" hidden>Sunrooof</button>
+      <button type="button" id="closePlan" hidden>Back to survey</button>
       <button id="handoff" class="primary">Finish<span class="survey-word"> survey</span> <span id="finishCount" hidden></span></button>
     </div>
   </div>
@@ -153,7 +155,7 @@
 <div class="guide-filter" hidden id="guideFilter"><label>Show<select id="guideSubset" aria-label="Filter checks"></select></label></div>
 <div id="reviewItems"></div>
 <h3 class="finish-files" id="fileTitle">Room files</h3>
-<div class="handoff-tools"><button id="backup" class="primary">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="restore">Open room file as a copy</button></div>
+<div class="handoff-tools"><button id="backup" class="primary">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="restore">Open room file as a copy</button><button id="restorePost" hidden>Open post draft as a copy</button></div>
 <input hidden type="file" id="roomFile" accept=".json,application/json"><p id="fileMessage" role="status"></p></dialog>
 <dialog id="library" aria-labelledby="libraryTitle"><div class="panelhead"><h2 id="libraryTitle">All site objects</h2><button id="libraryClose">Close</button></div><input id="search" aria-label="Search site objects" placeholder="Search objects"><div id="catalog"></div></dialog>
 <dialog id="outletSheet" aria-labelledby="outletTitle">

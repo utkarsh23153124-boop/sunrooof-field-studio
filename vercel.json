@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": null,
+  "buildCommand": "node build.mjs",
   "installCommand": null,
   "headers": [
     {
@@ -36,5 +36,6 @@
       "destination": "/",
       "permanent": true
     }
-  ]
+  ],
+  "outputDirectory": "dist"
 }
