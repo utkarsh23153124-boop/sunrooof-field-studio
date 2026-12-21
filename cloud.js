@@ -375,6 +375,26 @@ export function connect(ctx){
       const staff=unwrap(await client.from('field_staff').select('role').eq('email',email.toLowerCase()).maybeSingle());
       if(token!==epoch)return;
       if(!staff){active=false;verified='';throw Error('Staff access unavailable. Check your account with the admin.');}
+      if(staff.role==='admin'){
+        const panel=el('details'),link=el('input'),result=el('div');
+        link.type='url';link.placeholder='Paste quotation link';link.setAttribute('aria-label',link.placeholder);
+        panel.append(el('summary','Manage a quotation link'),link,button('Check link',async()=>{
+          result.replaceChildren();
+          let u;
+          try{u=new URL(link.value);}catch{}
+          if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname))throw Error('Paste a Field Studio quotation link.');
+          const info=await proposals({action:'info',id:u.pathname.split('/').pop()});
+          if(token!==epoch)return;
+          const label=info.name+' · '+info.date+' · v'+info.version;
+          result.append(el('p',label),button('Disable this link',async()=>{
+            if(!confirm('Disable the link for '+label+'?'))return;
+            await proposals({action:'disable',id:info.id,version:info.version});
+            result.replaceChildren(hint('Link disabled.'));
+          }));
+        }),result);
+        link.oninput=()=>result.replaceChildren();
+        list.before(panel);
+      }
       active=true;
       await flush();
       if(token!==epoch)return;
@@ -460,5 +480,27 @@ export function connect(ctx){
       response.status===401?'Sign in again to load rates.':'Rates unavailable. Reconnect or select the approved PRE file.');
     return response.text();
   }
-  return {schedule,paint,refresh,checkExport,quotationFile};
+  async function verifyRooms(refs){
+    guard();
+    if(!refs.length)return;
+    if(refs.some(s=>!s?.id||s.pending))throw Error('Open Cloud rooms and sync the selected rooms first.');
+    const rows=unwrap(await client.from('field_rooms').select(fields).in('id',refs.map(s=>s.id)));
+    guard();
+    if(refs.some(s=>!rows.some(r=>r.id===s.id&&r.revision===s.revision&&r.mutation===s.mutation)))
+      throw Error('A room changed. Open the latest version in Cloud rooms.');
+  }
+  async function proposals(data){
+    guard();
+    const session=unwrap(await client.auth.getSession()).session;
+    if(!session||session.user.id!==uid)throw Error('Sign in again to manage links.');
+    const response=await fetch('/api/proposals',{method:'POST',cache:'no-store',redirect:'error',
+      headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+      body:JSON.stringify(data),signal:AbortSignal.timeout(30000)});
+    const body=await response.json().catch(()=>({}));
+    guard();
+    if(!response.ok)throw Error(body.error||(response.status===404?'Link not found. Check the full link.':response.status===413?'Too many plans. Select fewer rooms.':
+      response.status===403?'Only the admin who created this link can change it.':'Could not save the link. Check your connection and try again.'));
+    return body;
+  }
+  return {schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals};
 }

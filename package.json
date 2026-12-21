@@ -5,5 +5,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test test/*.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1"
   }
 }

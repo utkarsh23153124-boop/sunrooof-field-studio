@@ -1001,7 +1001,7 @@ function persist(){
 }
 window.addEventListener('beforeunload',e=>{if(unsaved||headEdit||outletEdit||changedPlacement()||ink?.start){e.preventDefault();e.returnValue='';}});
 function unitHint(){
-  return narrowWorkspace.matches&&['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'Enter values in '+unitName()+'. For mixed units, choose Full keyboard in Layers.':(measureUnit==='ft-in'?'Bare numbers are feet.':'Bare numbers use '+unitName()+'.')+' You can also type 5 ft 6 in, 20 cm or 150 mm.';
+  return narrowWorkspace.matches&&['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'Enter values in '+unitName()+'. For mixed units, choose Full keyboard in Layers.':(measureUnit==='ft-in'?'Enter values in feet.':'Enter values in '+unitName()+'.')+' You can also type 5 ft 6 in, 20 cm or 150 mm.';
 }
 function openForm(title,html,save){
   resetPlacement();draw();
@@ -1411,9 +1411,9 @@ function featureForm(kind,original){
   const fromEnd=gap && original?.anchorEnd==='end' && Number.isFinite(original.anchorDistance);
   const startOffset=()=>fromEnd?walls[Number($('ref').value)].length-val('span')-val('run'):val('run');
   const acFloor=kind==='AC'&&(!original?.heightReading&&!Number.isFinite(original?.drop)||original?.heightReading?.from==='floor');
-  const vertical=acFloor?[]:verticalFields(kind);
+  const vertical=acFloor?[]:inputLevels(kind);
   const optional=vertical.filter(([k])=>optionalLevel(kind,k));
-  const dimension=([key,title])=>number(key,(key==='depth'&&!planOnlyKinds.has(kind)?'Body thickness':title)+' (mm)',0,false);
+  const dimension=([key,title])=>number(key,(key==='depth'&&!planOnlyKinds.has(kind)?'Thickness, top to bottom':title)+' (mm)',0,false);
   const dims=acFloor?number('acBottom','Floor to bottom of AC (mm)',.01,false):
     vertical.filter(row=>!optional.includes(row)).map(dimension).join('')+
     (optional.length?'<details><summary>Extra measurements</summary>'+optional.map(dimension).join('')+'</details>':'');
@@ -1423,7 +1423,7 @@ function featureForm(kind,original){
     '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><p id="formGuides" class="hint"></p><div id="refHint" class="hint"></div><div class="pair">'+
     number('run',fromEnd?'Gap from wall end (mm)':'Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
     (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">'+handed('Right','Left')[0]+' of arrow</option><option value="-1">'+handed('Right','Left')[1]+' of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
-    ceilingField(kind,original)+'<h3>Vertical measurements</h3><p class="hint">Leave unmeasured values blank.</p><div class="pair">'+dims+'</div>',()=>{
+    ceilingField(kind,original)+'<h3>Height and thickness</h3><p class="hint">Leave blank if you did not measure it.</p><div class="pair">'+dims+'</div>',()=>{
       const f={type:'feature',kind,...identityFields(original),...(original?.section?{section:original.section}:{}),name:$('name').value.trim(),wall:Number($('ref').value),run:startOffset(),span:isRound()?val('width'):val('span')};
       if(circle && !$('width').value){f.pointOnly=true;f.span=0;}
       if($('approximate').checked)f.approximate=true;
@@ -1902,7 +1902,7 @@ function closeBoundary(){
 }
 $('closeRoom').onclick=closeBoundary;
 function readLevels(kind,prefix){
-  return Object.fromEntries(verticalFields(kind).map(([k])=>[k,!$(prefix+k)?.disabled&&$(prefix+k)?.value?val(prefix+k):null]));
+  return Object.fromEntries(inputLevels(kind).map(([k])=>[k,!$(prefix+k)?.disabled&&$(prefix+k)?.value?val(prefix+k):null]));
 }
 function gapReading(mm){return mm<0?liveMeasure(-mm)+' outside':liveMeasure(mm);}
 function guideText(gaps,f){
@@ -2007,7 +2007,7 @@ function outlineForm(original){
       ...outlineBounds(points),gap:0,side:1,positionSource:walking()?(picked?'placed on plan':original?.positionSource??'placed on plan'):'measured offsets'};
     if($('approximate').checked)f.approximate=true;
     if($('outlineVerified')?.checked||walking()&&fromTape())f.positionSource='measured offsets';
-    for(const [k] of verticalFields(kind))f[k]=$('out_'+k).value?val('out_'+k):null;
+    for(const [k] of inputLevels(kind))f[k]=$('out_'+k).value?val('out_'+k):null;
     if(kind==='Ceiling')f.ceilingRole=$('ceilingRole').value;
     reconcileHeightEdit(f,original);
     readFullHeight(f,'out_height');
@@ -2053,8 +2053,8 @@ function outlineForm(original){
   $('fields').insertAdjacentHTML('afterbegin',clearancePreview);
   const setLevels=()=>{
     const kind=$('outlineKind').value;
-    $('outlineLevels').innerHTML=ceilingField(kind,original)+verticalFields(kind).map(([k,l])=>number('out_'+k,l+' (mm)',0,false)).join('');
-    if(original && kind===original.kind)for(const [k] of verticalFields(kind))put($('out_'+k),original[k]);
+    $('outlineLevels').innerHTML=ceilingField(kind,original)+inputLevels(kind).map(([k,l])=>number('out_'+k,l+' (mm)',0,false)).join('');
+    if(original && kind===original.kind)for(const [k] of inputLevels(kind))put($('out_'+k),original[k]);
     offerFullHeight($('out_height'),kind,original);
   };
   setLevels();$('outlineKind').onchange=setLevels;
@@ -2208,11 +2208,11 @@ function prepareObject(kind){
   const shape=column||duct?'<label>Shape<select id="newShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'';
   const routeSupported=routeKinds.has(kind);
   let readInitialHeight;
-  const beamMode=linear?'<label>How to place<select id="newMode"><option value="full">Full wall</option><option value="custom">Measured run</option><option value="between">Between two room walls</option><option value="ends">Tap two ends</option></select></label>':'';
-  const readings=verticalFields(kind);
+  const beamMode=linear?'<label>How to place<select id="newMode"><option value="full">Full wall</option><option value="custom">Enter length</option><option value="between">Wall to wall</option><option value="ends">Tap two ends</option></select></label>':'';
+  const readings=inputLevels(kind);
   const main=readings.filter(([k])=>!optionalLevel(kind,k));
   const other=readings.filter(row=>!main.includes(row));
-  const input=([k,l])=>number('new_'+k,(k==='depth'&&!planOnlyKinds.has(kind)?'Body thickness':l)+' (mm)',0,false);
+  const input=([k,l])=>number('new_'+k,(k==='depth'&&!planOnlyKinds.has(kind)?'Thickness, top to bottom':l)+' (mm)',0,false);
   const extra=kind==='AC'?number('acBottom','Floor to bottom of AC (mm)',.01,false):
     main.map(input).join('')+(other.length?'<details><summary>Extra measurements</summary>'+other.map(input).join('')+'</details>':'');
   openForm(catalogue[kind].label,shape+number('newWidth',pointShape?'Diameter, if measured (mm)':widthLabel,.01,!pointShape)+beamMode+(!opening&&!pointShape?number('newSpan',column?'Other side (mm)':'Length (mm)',.01):'')+extra,()=>{
@@ -2261,11 +2261,11 @@ function prepareObject(kind){
   });
   $('fields').insertAdjacentHTML('beforeend',estimateField);
   if(!$('new_localSlab')&&(kind==='AC'||pipeKinds.has(kind))&&slabAreas(features()).size){
-    $('fields').insertAdjacentHTML('beforeend','<details><summary>Slab area</summary>'+number('new_localSlab','Local floor to slab (mm)',.01,false)+'</details>');
+    $('fields').insertAdjacentHTML('beforeend','<details><summary>Ceiling area</summary>'+number('new_localSlab','Local floor to slab (mm)',.01,false)+'</details>');
   }
   if($('new_drop')){
     const old=$('new_drop').closest('label'),el=document.createElement('div');old.replaceWith(el);
-    readInitialHeight=mountReading(el,null,null);
+    readInitialHeight=mountReading(el,null,null,kind);
     if(kind==='Beam'){
       const from=el.querySelector('.height-from'),mm=el.querySelector('.height-mm');
       from.value='slab';
@@ -2276,7 +2276,7 @@ function prepareObject(kind){
       from.options[1].textContent='Floor to beam bottom';
       from.querySelector('[value=beam]').remove();
       from.parentElement.hidden=true;
-      const toggle=choiceButton('Use floor height',()=>{
+      const toggle=choiceButton('Measure from floor',()=>{
         from.value=from.value==='slab'?'floor':'slab';
         from.dispatchEvent(new Event('input',{bubbles:true}));
         mm.focus();
@@ -2284,8 +2284,8 @@ function prepareObject(kind){
       toggle.className='beam-reference';
       const updateBeam=()=>{
         const direct=from.value==='slab';
-        el.querySelector('.reading-label').textContent=measureLabel((direct?'Beam drop':'Floor to beam bottom')+' (mm)')+' · Required';
-        toggle.textContent=direct?'Use floor height':'Use drop';
+        el.querySelector('.reading-label').textContent=heightDistance(from.value,'Beam')+' · Required';
+        toggle.textContent=direct?'Measure from floor':'Measure from slab';
         mm.placeholder=direct?'Slab to bottom of beam':'Floor to bottom of beam';
       };
       from.addEventListener('input',updateBeam);updateBeam();mm.parentElement.before(toggle);
@@ -2454,7 +2454,7 @@ function editRun(f){
     verified:f.positionSource==='measured offsets',vertical:f},mid(a,d),mid(b,c),f);
 }
 function runForm(r,a,b,original){
-  const fields=verticalFields(r.kind);
+  const fields=inputLevels(r.kind);
   let commitGap=null;
   const candidate=()=>{
     const coords=[0,1,2,3].map(i=>val('end'+i));if(!coords.every(Number.isFinite))throw Error('Enter both endpoint offsets.');
@@ -2720,7 +2720,7 @@ function startPlacement(kind,pt,original=null,pointer=null,wall=null){
   if(!gap&&!round)controls.push('<label>Wall direction<select id="orient"><option value="wall">Along wall</option><option value="0">Horizontal</option><option value="90">Vertical</option></select></label>');
   if(gap)controls.push('<div class="gap-inputs"><label><span id="startLabel"></span><input id="nearGap" placeholder="e.g. 20 cm or 6 in" autocomplete="off"></label><label><span id="endLabel"></span><input id="farGap" placeholder="e.g. 20 cm or 6 in" autocomplete="off"></label></div>');
   // For AC the Measure height action edits the single reading, including its reference.
-  const placementLevels=kind==='AC'?[]:verticalFields(kind);
+  const placementLevels=kind==='AC'?[]:inputLevels(kind);
   controls.push('<details><summary>Measurements &amp; position</summary>'+placementLevels.map(([k,l])=>number('p_'+k,l+' (mm)',0,false)).join('')+(gap?'<input id="pos" type="hidden">':number('pos','Start from wall corner (mm)',0,false))+(gap?'':number('clear','Gap to wall (mm)',0,false))+'</details>');
   if(kind==='Door')controls.push('<label>Door symbol<select id="doorSwing"></select></label>');
   $('placeFields').innerHTML=controls.join('');
@@ -2869,7 +2869,7 @@ function refreshPlacement(pointer=null){
     f.positionSource=inheritedOffsets?'measured offsets':'placed on plan';
   }
   if(gap && !placement.driver && !original)f.positionSource='placed on plan';
-  for(const [k] of verticalFields(kind))if($('p_'+k))f[k]=$('p_'+k).value?val('p_'+k):null;
+  for(const [k] of inputLevels(kind))if($('p_'+k))f[k]=$('p_'+k).value?val('p_'+k):null;
   if(sizes?.vertical?.roomLevel)f.roomLevel=sizes.vertical.roomLevel;
   readFullHeight(f,'p_height');
   $('pos').disabled=full;if(!gap)$('pos').closest('label').hidden=full;if($('clear'))$('clear').disabled=false;
@@ -4184,10 +4184,10 @@ function showSurveyGuide(back){
   const complete=!guide.pending&&!guide.needsConfirmation&&!unsaved&&roomReadable;
   updateSurveyBadge(guide);
   $('finishStatus').textContent=guide.pending?guide.pending+' pending'+(guide.blocking?' · '+guide.blocking+' blocking':''):
-    complete?'Survey complete':unsaved?'Check local save':'Confirm the site inventory';
+    complete?'Survey complete':unsaved?'Check local save':'Check the room against the drawing';
   $('handoffInfo').textContent=[currentName(),steps().length+' walls',objects.length+' objects',displayMeasures(level),classicalOnly(objects)?productNote:'',details.notes,saveProblem].filter(Boolean).join(' · ');
   $('finishStatus').parentElement.classList.toggle('complete',complete);
-  $('inventory').textContent=guide.pending?'Site checklist':guide.needsConfirmation?'Confirm site inventory':'Review site inventory';
+  $('inventory').textContent=guide.pending?'Site checklist':guide.needsConfirmation?'Confirm room details':'Review room details';
   $('inventory').disabled=!steps().length;
   $('inventory').classList.toggle('primary',!guide.pending&&guide.needsConfirmation);
   $('finishDiagonal').hidden=(details.scope??'room')!=='room'||steps().length<4||distance(wallsFor(steps()).at(-1).end,origin)>1e-6;
@@ -4781,10 +4781,29 @@ async function showPlan(underBeams=false,settings={}){
               if(fieldChecks(walls,objects,details).length)throw Error('Review the survey before quoting.');
             };
             validate();
-            const {openQuotation}=await import('./quotation.js');
+            const [{openQuotation},{savedLayout},{validateHandoff}]=await Promise.all([
+              import('./quotation.js'),import('./quote-rooms.js'),plannerModule('post-handoff')]);
             validate();
             openQuotation({groups:geometry.commercialGroups(units),catalog,room:currentName(),site:details.site,
               scene:getScene(),product:product.group,scenePath,validate,exportVersion,
+              extras:rooms.filter(r=>r.key!==key).map(r=>{
+                try{
+                  const post=JSON.parse(roomStore.getItem(r.key))?.post;
+                  return {...r,reason:!post||post.cleared?'Save a SUNROOOF layout first.':post.review?'Check the layout first.':''};
+                }catch{return {...r,reason:'Open this room to check the saved drawing.'};}
+              }).sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)),readExtra:r=>{
+                const raw=roomStore.getItem(r.key);
+                const layout=savedLayout(JSON.parse(raw),{catalog,rules,engine,validateHandoff,
+                  checks:(w,o,d)=>fieldChecks(w,o,d,r.key)});
+                return {groups:layout.groups,site:layout.site,plan:()=>({scene:layout.scene(),product:render(layout.frame,layout.units,catalog).group}),
+                  validate:()=>{
+                    const fresh=roomStore.getItem(r.key);
+                    if(raw!==fresh&&!receiptOnly(raw,fresh))throw Error(r.name+' changed. Open the quotation again.');
+                    return JSON.parse(fresh).sync;
+                  }};
+              },
+              currentSync:()=>JSON.parse(savedRaw)?.sync,links:workspaceId&&cloud?.proposals,
+              linkStore:roomStore,verifyRooms:workspaceId&&cloud?.verifyRooms,
               signIn:()=>{if(cloud)$('cloud').click();},loadRates:workspaceId&&cloud?.quotationFile});
           }catch(err){status.textContent=err.message;}
           finally{quote.disabled=false;}
@@ -4949,8 +4968,22 @@ function choosePoint(message,onPoint){
   const handler=pickAnchor;
   draw();board.scrollIntoView({block:'center'});
 }
-const readingControls='<label>Measured from<select class="height-from"><option value="slab">Slab down to bottom</option><option value="floor">Floor up to bottom</option><option value="beam">Beam bottom down to object</option></select></label><label class="beam-row">Reference beam<select class="height-beam"></select></label><button type="button" class="pick-beam">Tap beam on plan</button><label><span class="reading-label">Distance</span><input class="height-mm" placeholder="e.g. 20 cm or 6 in"></label>';
-function mountReading(el,initial,original){
+const readingControls='<label>Measure from<select class="height-from"><option value="slab">Slab</option><option value="floor">Floor</option><option value="beam">Bottom of a beam</option></select></label><label class="beam-row">Reference beam<select class="height-beam"></select></label><button type="button" class="pick-beam">Tap beam on plan</button><label><span class="reading-label">Distance</span><input class="height-mm" placeholder="e.g. 20 cm or 6 in"></label>';
+function inputLevels(kind){
+  const labels={
+    drop:heightDistance('slab',kind,false),underside:heightDistance('floor',kind,false),
+    localSlab:'Floor to slab here, if different',upperLevel:'Floor to slab or shed here',
+    sill:'Floor to bottom of window',height:gapTypes.has(kind)?'Opening height':'Floor to top',
+    depth:planOnlyKinds.has(kind)?'Depth':'Thickness, top to bottom'
+  };
+  return verticalFields(kind).map(([key,title])=>[key,labels[key]||title]);
+}
+function heightDistance(ref,kind,unit=true){
+  const object=(catalogue[kind]?.label||'object').replace(/^([A-Z])(?=[a-z])/,c=>c.toLowerCase());
+  const start=ref==='floor'?'Floor':ref==='beam'?'Bottom of beam':'Slab';
+  return start+' to bottom of '+object+(unit?' ('+unitName()+')':'');
+}
+function mountReading(el,initial,original,kind=original?.kind){
   el.innerHTML=readingControls;
   const select=el.querySelector('.height-from'),beams=el.querySelector('.height-beam'),mm=el.querySelector('.height-mm');
   beams.add(new Option('Choose beam',''));
@@ -4981,7 +5014,7 @@ function mountReading(el,initial,original){
   const update=()=>{
     preview();
     el.querySelector('.beam-row').hidden=select.value!=='beam';el.querySelector('.pick-beam').hidden=select.value!=='beam';
-    el.querySelector('.reading-label').textContent=select.value==='floor'?'Floor to bottom':select.value==='beam'?'Drop below this beam':'Drop below slab';
+    el.querySelector('.reading-label').textContent=heightDistance(select.value,el.id==='routeReading'?$('routeKind').value:kind);
   };
   // Values belong to the surface (and specific beam) they were measured from.
   const keyForReading=()=>select.value==='beam'?'beam:'+beams.value:select.value;
@@ -5052,7 +5085,7 @@ function applyHeight(f,reading){
 $('heightTool').onclick=()=>{
   const f=activeObject();if(!f)return;
   const dialog=$('heightSheet'),original=placement?placement.original:f;
-  dialog.querySelector('h2').textContent='Object height';
+  dialog.querySelector('h2').textContent=featureName(f)+' height';
   $('heightIssue').hidden=true;
   const initial=f.heightReading??(f.drop!=null?{from:'slab',mm:f.drop}:f.underside!=null?{from:'floor',mm:f.underside}:f.kind==='AC'||!roomDetails(actions).slab?{from:'floor'}:null);
   const read=mountReading($('heightFields'),initial,f);
@@ -5139,7 +5172,7 @@ $('quickDelete').onclick=()=>{
 $('copySize').onclick=()=>{
   const f=placement?.original||inspected;if(!f)return;
   resetPlacement();
-  const vertical=Object.fromEntries(verticalFields(f.kind).map(([k])=>[k,f[k]??null]));
+  const vertical=Object.fromEntries(inputLevels(f.kind).map(([k])=>[k,f[k]??null]));
   if(f.roomLevel)vertical.roomLevel=f.roomLevel;
   if(f.localSlab)vertical.localSlab=f.localSlab;
   if(f.slabArea)vertical.slabArea=f.slabArea;
@@ -5649,7 +5682,7 @@ function routeRows(w,root,update){
         r.level.value=r.values.get(key)??'';
         r.reference=key;
       }
-      r.label.textContent=(ref==='floor'?'Floor to bottom':ref==='beam'?'Drop from beam':'Drop from slab')+' ('+unitName()+')';
+      r.label.textContent=heightDistance(ref,$('routeKind').value);
     }
     const last=rows.at(-1);
     const attached=(last?.input??$('routeLength')).dataset.toWall==='true';
@@ -5840,7 +5873,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
     '<label>Section<select id="routeShape"><option value="straight">Straight run</option><option value="right">Rounded right bend · 90°</option><option value="left">Rounded left bend · 90°</option></select></label>'+
     '<label>Direction<select id="routeDirection"></select></label>'+signedInput('routeAngle','Angle clockwise (degrees)')+
     number('routeLength','Length along centre (mm)',.01,false)+number('routeRadius','Inside bend radius (mm)',.01,false)+number('routeWidth','Width or pipe diameter (mm)',.01)+number('routeEndWidth','Width at other end, if different (mm)',.01,false)+
-    '<label>AC duct shape<select id="routeSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>'+'<details id="ductExtra"><summary>Extra duct measurements</summary>'+number('routeDepth','Body thickness (mm)',.01,false)+number('routeLocalSlab','Local floor to slab (mm)',.01,false)+'</details>'+
+    '<label>AC duct shape<select id="routeSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>'+'<details id="ductExtra"><summary>Extra duct measurements</summary>'+number('routeDepth','Thickness, top to bottom (mm)',.01,false)+number('routeLocalSlab','Local floor to slab (mm)',.01,false)+'</details>'+
     '<label id="unknownTurn"><input type="checkbox" id="bendUnknown"> Bend size still to measure</label><details id="routeHeights"><summary>Height measurement</summary><div id="routeReading"></div></details>';
   let read,nextShape=null;
   const uid=original?.uid||objectId({});
@@ -5948,6 +5981,7 @@ function routeForm(parent,original,anchor,initialShape='straight'){
   areaPicker($('routeLocalSlab'),inherited);
   read=mountReading($('routeReading'),inherited?.heightReading??(inherited?.drop!=null?{from:'slab',mm:inherited.drop}:null),original);
   const update=()=>{
+    $('routeReading').querySelector('.reading-label').textContent=heightDistance($('routeReading').querySelector('.height-from').value,kind.value);
     const straight=$('routeShape').value==='straight';
     if(!straight||$('routeEndWidth').value)delete $('routeLength').dataset.toWall;
     chainUI?.refresh();
@@ -6135,10 +6169,10 @@ function updateSurvey(change){
   const next={...roomDetails(actions),...change};
   actions=actions.filter(a=>a.type!=='survey').concat(next);
 }
-function fieldChecks(walls,objects,details){
+function fieldChecks(walls,objects,details,hostKey=key){
   const checks=surveyChecks(walls,objects,details);
   for(const c of details.connections||[]){
-    const peer=findPeer(c);
+    const peer=findPeer(c,hostKey,objects);
     if(!peer||!peer.valid)
       checks.push({target:'connections',blocking:true,text:'Check the opposite wall in '+c.room+'. '+(peer?'Its measurements changed.':'Linked survey unavailable or ambiguous on this device.')});
   }
@@ -6151,13 +6185,13 @@ function confirmInventory(){
     ['Boundary and openings',walls.length+' walls · '+objects.filter(o=>gapTypes.has(o.kind)).length+' openings'],
     ['Beams, columns and stairs',objects.filter(o=>catalogue[o.kind].group==='Structure').length+' structural items'],
     ['AC, pipes and fixtures',objects.filter(o=>catalogue[o.kind].group==='Services').length+' service items'],
-    ['Ceiling zones, drops and floor reference',heightSummary(details)+' · '+objects.filter(o=>catalogue[o.kind].group==='Ceiling').length+' ceiling or other items'],
+    ['Ceiling and room height',heightSummary(details)+' · '+objects.filter(o=>catalogue[o.kind].group==='Ceiling').length+' ceiling or other items'],
     ['Wall views, sides and connections',(details.elevations||[]).length+' front views · '+(details.connections||[]).length+' shared walls']
   ];
   const bends=objects.filter(f=>f.route?.autoBend);
   if(bends.length)entries.splice(3,0,['I checked the space around all estimated bends',
     bends.length+' automatic turns. If a curve needs correction, tap the bend and enter the distance from the start of the curve to the corner.']);
-  openForm('Check against the site','<p>Check every group in person. Tick zero only if nothing is present. Cancel and add any missing measurements first.</p>'+
+  openForm('Check against the site','<p>Check each group on site. If the count is 0, make sure nothing is missing. Go back to add missing items.</p>'+
     entries.map(([title,count])=>'<label class="inventory-line"><input type="checkbox" required><span>'+title+'<small>'+count+'</small></span></label>').join(''),()=>{
       if(!walls.length)throw Error('Measure a wall first.');
       updateSurvey({confirmed:surveyRevision(walls,objects,details)});
@@ -6259,17 +6293,17 @@ window.addEventListener('beforeprint',()=>{
   }
 });
 
-function findPeer(c){
+function findPeer(c,hostKey=key,hostFeatures=features()){
   const found=[];
-  for(const r of rooms.filter(r=>r.key!==key)){
+  for(const r of rooms.filter(r=>r.key!==hostKey)){
     try{
       const a=decodeDraft(roomStore.getItem(r.key)).actions;
       const link=roomDetails(a).connections?.find(link=>link.id===c.id);
       if(!link)continue;
       const w=wallsFor(a.filter(o=>o.type==='wall'))[link.wall];
       const valid=w&&!w.rise&&Math.abs(w.length-c.length)<.001&&link.openings===sharedOpenings(a,link.wall)&&
-        mirroredOpenings(a,link.wall,w.length).every(f=>features().some(o=>o.wall===c.wall&&o.kind===f.kind&&Math.abs(o.run-f.run)<.001&&o.span===f.span&&o.height==f.height&&o.sill==f.sill))&&
-        features().filter(f=>f.wall===c.wall&&gapTypes.has(f.kind)).length===JSON.parse(link.openings).length;
+        mirroredOpenings(a,link.wall,w.length).every(f=>hostFeatures.some(o=>o.wall===c.wall&&o.kind===f.kind&&Math.abs(o.run-f.run)<.001&&o.span===f.span&&o.height==f.height&&o.sill==f.sill))&&
+        hostFeatures.filter(f=>f.wall===c.wall&&gapTypes.has(f.kind)).length===JSON.parse(link.openings).length;
       found.push({r,valid});
     }catch{/* Unreadable rooms cannot confirm a shared measurement. */}
   }
@@ -7095,7 +7129,7 @@ function showTapSizes(){
   if(row.hidden){row.replaceChildren();delete row.dataset.signature;return;}
   const full=$('mode')?.value==='full';
   const pairs=[['pSpan',placement.gap?'Opening':'Length'],['pWidth',pipeKinds.has(placement.kind)||placement.round?'Diameter':'Width'],
-    ['p_drop','Drop']].filter(([id])=>$(id));
+    ['p_drop','Slab to bottom']].filter(([id])=>$(id));
   const signature=placement.kind+unitName()+pairs.map(p=>p.join()).join();
   if(row.dataset.signature!==signature){
     row.dataset.signature=signature;row.replaceChildren();

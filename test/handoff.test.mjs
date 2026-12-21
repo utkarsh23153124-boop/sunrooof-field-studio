@@ -41,7 +41,7 @@ test('AC units use a single bottom height, preserving old depth data without req
     positionSource:'measured offsets',heightReading:{from:'floor',mm:2700}};
   assert.deepEqual(reviewRoom(ws,[ac],survey),[]);
   const unread=reviewRoom(ws,[{...ac,heightReading:null}],survey);
-  assert.match(unread[0].text,/height to bottom of AC/);
+  assert.match(unread[0].text,/floor to bottom of AC unit/);
   assert.doesNotMatch(unread[0].text,/depth/);
   const old={...ac,depth:300};
   const restored=openRoomFile(roomFile('Old AC',[...walls,survey,old])).actions.at(-1);

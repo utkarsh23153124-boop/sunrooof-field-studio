@@ -1,3 +1,4 @@
+import {planTitle} from './quote-rooms.js';
 import {revision} from './quotation/revision.js';
 import {configure,quotationMaster,quotationCountries,countryDefaults} from './quotation/country-pricing.js';
 import {commercialMoney,commercialQuote,roomLine} from './quotation/commercial.js';
@@ -44,7 +45,28 @@ function proposalPlan(scene,product,scenePath){
   svg.append(product.cloneNode(true));
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
 }
-export function openQuotation({groups,catalog,room,site,scene,product,scenePath,validate,exportVersion,signIn,loadRates}){
+export function calculateOffer(book,client,rooms,catalog,remotes){
+  const config=countryDefaults(client.country);
+  if(client.country!=='IN'&&client.tax==='included')Object.assign(config,{taxMode:'calculated',taxLabel:'VAT'});
+  const master=quotationMaster(book.master,config);
+  const lines=rooms.flatMap(r=>quoteLines(r.groups,catalog,r.name,r.floor));
+  for(const [product,quantity] of remotes){
+    if(!product.includes('Remote')||!Object.hasOwn(master.rates,product)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)
+      throw Error('Check the remote quantity.');
+    lines.push({product,kind:'remote',quantity,area:'',floor:''});
+  }
+  const q=commercialQuote(lines,master.rates,{mode:client.mode,value:client.discount||0},
+    {...config,gst:client.tax==='included',freight:client.freight?{mode:'manual',amount:client.freight}:undefined});
+  return {q,master:{steps:master.steps,terms:master.terms,scope:master.scope}};
+}
+async function jpeg(src){
+  const image=new Image();image.src=src;await image.decode();
+  const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=960;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,1400,960);ctx.drawImage(image,0,0);
+  return canvas.toDataURL('image/jpeg',.91);
+}
+export function openQuotation({groups,catalog,room,site,scene,product,scenePath,validate,exportVersion,signIn,loadRates,
+  extras=[],readExtra,currentSync,links,linkStore,verifyRooms}){
   const dialog=document.createElement('dialog');
   dialog.id='proposal';dialog.setAttribute('aria-labelledby','quoteTitle');
   dialog.innerHTML=`<form>
@@ -56,6 +78,8 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     <fieldset hidden>
       <label>Client name<input name="name" maxlength="80" autocomplete="name" required></label>
       <div class="quote-pair"><label>Room<input name="room" maxlength="80" required></label><label>Floor<input name="floor" maxlength="32"></label></div>
+      <details class="other-rooms"><summary>Add rooms</summary><small>Choose rooms for this client. Missing a room? Open it in Cloud rooms first.</small>
+        <div class="room-list"></div><button type="button" class="clear-rooms">Remove extra rooms</button></details>
       <details><summary>Contact &amp; site</summary>
         <label>Mobile<input name="mobile" type="tel" autocomplete="tel" maxlength="28"></label>
         <label>Email<input name="email" autocomplete="email" type="email" maxlength="100"></label>
@@ -65,7 +89,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
       </details>
       <details><summary>Pricing &amp; remotes</summary>
         <label>Country<select name="country"></select></label>
-        <div class="quote-pair"><label>Wellness Courtesy<select name="mode"><option value="percent">Percent</option><option value="amount">Amount</option><option value="final">Final price</option></select></label>
+        <div class="quote-pair"><label>Discount<select name="mode"><option value="percent">Percent</option><option value="amount">Amount</option><option value="final">Final price</option></select></label>
         <label>Value<input name="discount" type="number" min="0" step="0.01" inputmode="decimal" value="0"></label></div>
         <label>Freight / installation<input name="freight" placeholder="Automatic" inputmode="decimal"></label>
         <label>Tax<select name="tax"></select></label>
@@ -76,9 +100,18 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     <p role="alert"></p><button class="primary" type="submit" hidden>Preview quotation</button>
   </form>
   <section hidden><div class="quote-heading"><button type="button">Edit</button><button type="button" class="primary">Print / Save PDF</button></div>
+  <div class="sharing" hidden>
+    <small>Anyone with the link can see these plans, prices and client details.</small>
+    <div class="quote-pair"><button type="button" class="publish">Create link</button><button type="button" class="update" hidden>Update same link</button></div>
+    <div class="existing" hidden><select aria-label="Saved links"></select><input aria-label="Client link" readonly>
+    <div class="quote-pair"><button type="button" class="copy">Copy link</button><button type="button" class="disable">Disable link</button></div></div>
+    <details class="recover-link"><summary>Use a link from another device</summary>
+      <input aria-label="Existing quotation link" type="url" placeholder="Paste quotation link">
+      <button type="button">Check link</button></details>
+    <small role="status"></small></div>
   <iframe title="Client quotation preview"></iframe><p role="alert"></p></section>`;
   const $=s=>dialog.querySelector(s);
-  const form=$('form'),get=name=>form.elements.namedItem(name),error=$('form p'),preview=$('section'),frame=$('iframe');
+  const form=$('form'),get=name=>form.elements.namedItem(name),error=$('form [role=alert]'),preview=$('section'),frame=$('iframe');
   const submit=$('[type=submit]'),print=$('section .primary');
   get('room').value=room;get('address').value=site||'';
   $('form button').onclick=()=>dialog.close();
@@ -86,19 +119,47 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
   dialog.onclose=()=>{if(loadRates)prices=null;dialog.remove()};
   document.body.append(dialog);dialog.showModal();
   const remoteLines=[];
-  function calculate(){
+  const selected=new Map();
+  const extraBox=$('.other-rooms');
+  extraBox.hidden=!extras.length;
+  function countRooms(){
+    extraBox.querySelector('summary').textContent=selected.size?'Rooms in quote · '+(1+selected.size):'Add rooms ('+extras.length+' available)';
+    $('.clear-rooms').hidden=!selected.size;
+  }
+  for(const r of extras){
+    const line=document.createElement('div'),label=document.createElement('label'),tick=document.createElement('input');
+    const floor=document.createElement('input'),note=document.createElement('small');
+    tick.type='checkbox';floor.placeholder='Floor';floor.maxLength=32;floor.hidden=true;
+    floor.setAttribute('aria-label','Floor for '+r.name);
+    label.append(tick,r.name);line.append(label,floor,note);$('.room-list').append(line);
+    if(r.reason){tick.disabled=true;note.textContent=r.reason;}
+    tick.oninput=()=>{
+      note.textContent='';selected.delete(r.key);floor.hidden=true;
+      if(tick.checked)try{
+        const data=readExtra(r);
+        selected.set(r.key,{...data,name:r.name,floor});floor.hidden=false;
+        if(data.site&&data.site!==site)note.textContent='Check site · '+data.site;
+      }catch(err){tick.checked=false;note.textContent=r.name+' · '+err.message;}
+      countRooms();
+    };
+  }
+  countRooms();
+  $('.clear-rooms').onclick=()=>{
+    for(const tick of extraBox.querySelectorAll(':checked')){tick.checked=false;tick.oninput();}
+    render();
+  };
+  function checkAll(){
     validate();
+    return [...selected.values()].map(r=>r.validate());
+  }
+  function calculate(){
+    checkAll();
     const client=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
-    const config=countryDefaults(client.country);
-    if(client.country!=='IN'&&client.tax==='included')Object.assign(config,{taxMode:'calculated',taxLabel:'VAT'});
-    const master=quotationMaster(prices.master,config);
-    const lines=quoteLines(groups,catalog,client.room,client.floor);
-    for(const [product,input] of remoteLines){
-      if(input.valueAsNumber>0)lines.push({product,kind:'remote',quantity:input.valueAsNumber,area:'',floor:''});
-    }
-    const q=commercialQuote(lines,master.rates,{mode:client.mode,value:client.discount||0},
-      {...config,gst:client.tax==='included',freight:client.freight?{mode:'manual',amount:client.freight}:undefined});
-    return {client,master,q};
+    const rooms=[{name:client.room,floor:client.floor,groups,plan:()=>({scene,product})},
+      ...[...selected.values()].map(r=>({...r,floor:r.floor.value.trim()}))];
+    if(rooms.length>30)throw Error('Select up to 30 rooms for one quotation.');
+    const remotes=remoteLines.filter(([,input])=>input.valueAsNumber>0).map(([p,i])=>[p,i.valueAsNumber]);
+    return {client,rooms,remotes,...calculateOffer(prices,client,rooms,catalog,remotes)};
   }
   function render(){
     const box=$('.quote-totals');box.replaceChildren();submit.disabled=true;error.textContent='';
@@ -107,8 +168,8 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
       const row=(name,value)=>{
         const div=document.createElement('div'),b=document.createElement('b');div.append(name);b.textContent=typeof value==='string'?value:commercialMoney(value,q.currency);div.append(b);box.append(div);
       };
-      for(const item of q.items)row(item.product+' × '+item.quantity+(item.area&&groups.length>1?' · '+item.area:''),item.amount);
-      if(q.courtesy.amount)row('Wellness Courtesy',-q.courtesy.amount);
+      for(const item of q.items)row(item.product+' × '+item.quantity+(item.area&&(groups.length>1||selected.size)?' · '+item.area:''),item.amount);
+      if(q.courtesy.amount)row('Discount',-q.courtesy.amount);
       row(q.country?'Installation & handling':'Freight & installation',q.freight);
       if(q.country)row('Freight','As per actuals');
       row(q.taxLabel||'GST',q.taxMode==='actual'?'As per actuals':q.gst?q.tax:'Off');
@@ -155,25 +216,105 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     $('.rate-status').textContent='Sign in as admin to load pricing. In Cloud rooms, copy this device room to continue with the same layout.';
     $('.sign-in').hidden=false;$('.sign-in').onclick=()=>{dialog.close();signIn();};
   }
-  let version;
+  const share=$('.sharing'),notice=$('.sharing [role=status]'),picker=$('.existing select'),url=$('.existing input');
+  let history=[],storeKey;
+  function refreshLinks(){
+    const active=history[picker.selectedIndex];
+    $('.existing').hidden=$('.update').hidden=!active;
+    $('.publish').textContent=active?'Create new link':'Create link';
+    url.value=active?location.origin+'/quotation/'+active.id:'';
+  }
+  function showLinks(){
+    share.hidden=false;notice.textContent='';
+    storeKey='proposal-links:'+currentSync().id;
+    history=JSON.parse(linkStore.getItem(storeKey)||'[]');
+    picker.replaceChildren(...history.map((r,i)=>new Option('Link '+(history.length-i)+' · '+r.date+' · v'+r.version,r.id)));
+    refreshLinks();
+    if(history.length)notice.textContent='Saved links show their last published version. Check the client before updating.';
+  }
+  $('.recover-link button').onclick=async()=>{
+    const pasted=$('.recover-link input');
+    let u;
+    try{u=new URL(pasted.value);}catch{}
+    if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname)){
+      notice.textContent='Paste a Field Studio quotation link.';return;
+    }
+    preview.inert=true;
+    try{
+      const {name,id,date,version}=await links({action:'info',id:u.pathname.split('/').pop()});
+      const list=JSON.parse(linkStore.getItem(storeKey)||'[]').filter(r=>r.id!==id);
+      linkStore.setItem(storeKey,JSON.stringify([{id,date,version},...list]));
+      showLinks();pasted.value='';$('.recover-link').open=false;
+      notice.textContent='Selected link for '+name+'. Check the preview before updating.';
+    }catch(e){notice.textContent=e.message;}
+    finally{preview.inert=false;}
+  };
+  picker.onchange=()=>{refreshLinks();notice.textContent='';};
+  url.onclick=()=>url.select();
+  $('.copy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(url.value);notice.textContent='Link copied.';}
+    catch{url.focus();url.select();notice.textContent='Select Copy to share this link.';}
+  };
+  async function publish(action){
+    const idx=picker.selectedIndex,active=history[idx];
+    preview.inert=true;dialog.oncancel=e=>e.preventDefault();notice.textContent='Checking…';
+    try{
+      const data={action};
+      if(action!=='create'){
+        const info=await links({action:'info',id:active.id});
+        if(info.version!==active.version)throw Error('This link changed. Paste it under “Use a link from another device” to load the latest version.');
+        notice.textContent='';
+        const message=action==='disable'?'Disable the link for '+info.name+'?':
+          'Replace the quotation for '+info.name+' with the preview for '+offer.client.name+'? Everyone with this link will see the change.';
+        if(!confirm(message))return;
+        Object.assign(data,{id:active.id,version:active.version});
+      }
+      notice.textContent='Saving…';
+      if(action!=='disable'){
+        const {client,remotes,rooms,images,q}=offer;
+        const plans=[];
+        for(const image of images)plans.push(await jpeg(image.after));
+        const refs=[currentSync(),...checkAll()];version?.validate();
+        if(refs.some(r=>!r?.id||r.pending))throw Error('Sync the selected rooms first.');
+        Object.assign(data,{client,remotes,expected:q,rooms:rooms.map(({name,floor},i)=>({name,floor,sync:refs[i],image:plans[i]}))});
+        if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Plans are too large for one link. Select fewer rooms.');
+      }
+      const result=await links(data);
+      const saved=JSON.parse(linkStore.getItem(storeKey)||'[]').filter(r=>r.id!==result.id);
+      if(action!=='disable')saved.unshift({...result,date:offer.client.date});
+      try{linkStore.setItem(storeKey,JSON.stringify(saved));}
+      catch{throw Error(action==='disable'?'Link disabled.':'Link created. Save this URL now. '+location.origin+'/quotation/'+result.id);}
+      showLinks();
+      notice.textContent=action==='disable'?'Link disabled.':action==='update'?'Link updated.':'Link ready. Copy it to share.';
+    }catch(e){notice.textContent=e.message;}
+    finally{preview.inert=false;dialog.oncancel=null;}
+  }
+  for(const [selector,action] of [['.publish','create'],['.update','update'],['.disable','disable']])
+    $(selector).onclick=()=>publish(action);
+  let version,offer;
   form.onsubmit=async e=>{
     e.preventDefault();submit.disabled=true;error.textContent='';
     try{
-      const {client,q,master}=calculate();
+      const {client,q,master,rooms,remotes}=calculate();
       if(!client.name||!client.room)throw Error('Enter a client and room name.');
       form.inert=true;
       [version]=await Promise.all([exportVersion(),prepareQuotationLogo()]);
       validate();version?.validate();
       if(version?.label.startsWith('DRAFT'))throw Error('Reconnect and verify the cloud drawing before quoting.');
       if(!dialog.open)return;
-      const after=proposalPlan(scene,product,scenePath);
-      const portions=new Map();
-      for(const u of groups.flat()){
-        const key=u.code+' '+u.finish+' · '+u.w+' × '+u.h+' mm';
-        portions.set(key,(portions.get(key)||0)+1);
-      }
-      const name=client.room+' · '+[...portions].map(([text,n])=>(n>1?n+' × ':'')+text).join(', ');
-      const html=quotationDocument(client,q,master,[{name,after}]);
+      if(verifyRooms)await verifyRooms(checkAll());
+      checkAll();version?.validate();
+      if(!dialog.open)return;
+      const images=rooms.map(r=>{
+        const {scene,product}=r.plan();
+        return {name:planTitle([r.floor,r.name].filter(Boolean).join(' · '),r.groups),after:proposalPlan(scene,product,scenePath)};
+      });
+      client.date=new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});
+      const html=quotationDocument(client,q,master,images);
+      offer={client,remotes,rooms,images,q};
+      $('section p').textContent='';
+      if(links)showLinks();
+      else $('section p').textContent='For a client link, sign in as admin and open a cloud room.';
       print.disabled=true;preview.hidden=false;form.hidden=true;dialog.scrollTop=0;
       frame.onload=async()=>{
         const doc=frame.contentDocument;if(!doc?.querySelector('main'))return;
@@ -185,7 +326,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     finally{form.inert=false;submit.disabled=false;}
   };
   print.onclick=()=>{
-    try{validate();version?.validate();frame.contentWindow.print();}
+    try{checkAll();version?.validate();frame.contentWindow.print();}
     catch(err){$('section p').textContent=err.message;}
   };
 }

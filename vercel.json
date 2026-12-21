@@ -1,7 +1,8 @@
 {
   "framework": null,
   "buildCommand": "node build.mjs",
-  "installCommand": null,
+  "installCommand": "npm ci --ignore-scripts",
+  "rewrites": [{"source":"/quotation/:id","destination":"/quote.html"}],
   "headers": [
     {
       "source": "/(.*)",

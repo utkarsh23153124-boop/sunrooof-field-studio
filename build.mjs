@@ -13,7 +13,7 @@ const html=read('index.html').replace('<html lang="en">','<html lang="en" data-p
 if(!html.includes('data-geometry-only')||/"(price|prices|cost|rates)"\s*:/i.test(read('planner/data/catalog.json')))
   throw Error('Check planner assets before publishing.');
 const hash=createHash('sha256').update(html).update(worker);
-for(const file of [...shell,...planner,'planner/vendor/pdf-lib/LICENSE']){
+for(const file of [...shell,...planner,'quote.html','client-quote.js','planner/vendor/pdf-lib/LICENSE']){
   if(file==='index.html')continue;
   mkdirSync(dirname('dist/'+file),{recursive:true});
   copyFileSync(file,'dist/'+file);

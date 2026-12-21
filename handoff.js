@@ -93,12 +93,12 @@ export function reviewRoom(walls, objects, details) {
     // Clearance is controlled by the bottom level. Do not infer a body
     // thickness from a slab drop or request it again for every service run.
     const fields=verticalFields(f.kind);
-    const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:f.kind==='AC'&&field==='drop'?'height to bottom of AC':label.toLowerCase()}));
+    const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:field==='drop'?(f.kind==='Beam'?'beam drop from slab':'floor to bottom of '+featureName(f)):label.toLowerCase()}));
     const need=(field,label)=>missing.push({field,label});
     if(f.kind==='Beam'&&measuredBeamDrop(f,details.slab,objects)==null&&
       !objectProblems(walls,objects,f,details,null).length&&!missing.some(m=>m.field==='drop'))need('drop','positive beam drop');
     const needsLevel=f.heightReading?.from!=='beam'&&(f.heightReading||f.drop!=null)&&bottomHeight(f,details.slab,objects)==null;
-    if(needsLevel)need('drop','slab height from floor or measure object height from floor');
+    if(needsLevel)need('drop','floor to slab or floor to bottom of the object');
     if(f.heightReading?.from==='beam' && bottomHeight(f,details.slab,objects)==null)
       items.push({blocking:true,text:featureName(f)+' · check the reference beam and its height above the floor.',target:'height',index});
     if(f.tapeReading&&!tapeStillFits(f,walls,objects))
@@ -158,7 +158,7 @@ export function sharedOpenings(objects,wall){
 export function surveyChecks(walls,objects,details){
   const checks=reviewRoom(walls,objects,details);
   if(walls.length&&details.confirmed!==surveyRevision(walls,objects,details))
-    checks.push({target:'confirm',text:'Check the site inventory and confirm this revision before handoff.'});
+    checks.push({target:'confirm',text:'Check the room against the drawing before you finish.'});
   return checks;
 }
 
