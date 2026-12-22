@@ -1,3 +1,4 @@
+import {decodeDraft} from './survey-storage.js';
 // Room storage is scoped to the signed-in account. Guest rooms are never
 // uploaded on login. Each local write includes its outbox entry atomically.
 export const authKey='field-login-v1';
@@ -68,7 +69,28 @@ export function documentActions(doc){
     doc.actions[0].site===''&&doc.actions[0].slab===null&&!doc.post?[]:doc?.actions;
 }
 export const fields='id,title,revision,mutation,updated_at,designer';
+// Validate only the outgoing snapshot. A damaged local edit must never replace
+// the last good cloud copy, and unrelated rooms should keep syncing.
+function validateUpload({sync,actions,post}){
+  const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const box=r=>r&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>0&&r.h>0;
+  const validLayout=()=>{
+    if(!Array.isArray(post.placements)||!Array.isArray(post.regions))return false;
+    if(post.cleared===true)return post.mode==='marked'&&!post.placements.length&&!post.regions.length;
+    return post.format==='sunrooof-measured-post-v1'&&post.units==='mm'&&
+      ['auto','size','marked','approved'].includes(post.mode)&&post.regions.every(box)&&
+      post.placements.length>0&&post.placements.every(p=>box(p)&&typeof p.code==='string'&&p.code.length>0);
+  };
+  try{
+    if(!uuid.test(sync?.id)||!uuid.test(sync.mutation)||!Number.isSafeInteger(sync.revision)||sync.revision<0||
+      (actions.length&&post!=null&&!validLayout()))throw Error();
+    decodeDraft(JSON.stringify({actions,history:[]}));
+  }catch{
+    throw Object.assign(Error('This drawing could not be checked. Keep a backup and review the local copy before syncing.'),{code:'INVALID_DRAFT'});
+  }
+}
 export async function pushRoom(client,room,record){
+  validateUpload(record);
   const {id,revision,mutation}=record.sync;
   const document=cloudDocument(record);
   if(new Blob([JSON.stringify(document)]).size>2000000)throw Object.assign(Error('Drawing exceeds 2 MB. Download a backup.'),{code:'TOO_LARGE'});

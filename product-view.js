@@ -726,7 +726,7 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
   const ref=reading.end.kind==='mark'?'marked edge':reading.end.label;
   const label=el('label',name+' to '+ref);
   const row=el('div',null,'gap-entry'),input=el('input'),select=el('select');
-  input.type='text';input.autocomplete='off';input.id='productGap';label.htmlFor=input.id;
+  input.type='text';input.autocomplete='off';input.id='productGap';input.dataset.reference=reading.end.kind;label.htmlFor=input.id;
   select.setAttribute('aria-label','Gap unit');
   for(const unit in lengthUnits)select.add(new Option(unit==='ft-in'?'ft + in':unit,unit));
   let unit=select.value=ctx.measureUnit,prefill,exact;

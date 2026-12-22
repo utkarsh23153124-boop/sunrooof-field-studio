@@ -1,0 +1,1 @@
+Measure from the centre of the circle to the inside edge of the curve. If you only have the middle gap, choose that option.

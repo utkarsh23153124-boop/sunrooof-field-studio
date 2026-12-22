@@ -64,7 +64,7 @@ export function connect(ctx){
     if(ctx.busy())throw Error('Finish your current edit first.');
     if(account()!==uid)throw Error('Account changed. Reload Field Studio.');
   };
-  let timer,retry,running,again=false,leaving=false,problem='',active=false,epoch=0;
+  let timer,retry,running,accountChanged=false,again=false,leaving=false,problem='',active=false,epoch=0;
   const conflicts=new Set(),rejected=new Map();
   let verified='',newer=null,checking=false,request=0;
   const stamp=s=>s?[s.id,s.revision,s.mutation].join('/'):'';
@@ -83,6 +83,7 @@ export function connect(ctx){
     return ++epoch;
   };
   const paint=()=>{
+    if(accountChanged)return;
     if(!uid){badge.textContent='Sign in';return;}
     let n=0,damaged=[],failure=false,sync;
     try{
@@ -124,7 +125,7 @@ export function connect(ctx){
         }
         if(updated.sync.pending)again=true;
       }catch(e){
-        if(record&&['23514','TOO_LARGE','22001'].includes(e.code)){
+        if(record&&['23514','TOO_LARGE','22001','INVALID_DRAFT'].includes(e.code)){
           rejected.set(room.key,{mutation:record.sync.mutation,message:explain(e)});
         }else problem=explain(e);
         if(!navigator.onLine)break;
@@ -205,7 +206,9 @@ export function connect(ctx){
   }
   function reloadAccount(){
     if(leaving)return;
-    if(ctx.busy()){
+    if(ctx.busy()||ctx.editing()){
+      accountChanged=true;
+      badge.setAttribute('aria-label','Account changed. Reload after saving.');
       note('Account changed. Finish or export this edit and reload.',true);
       badge.textContent='Reload';badge.onclick=()=>location.reload();return;
     }
@@ -487,7 +490,10 @@ export function connect(ctx){
     catch(e){$('status').textContent=e.message;}
   };
   $('cloudClose').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{epoch++;});
+  dialog.addEventListener('close',()=>{
+    epoch++;
+    body.querySelectorAll('input[type=password]').forEach(input=>{input.value='';});
+  });
   window.addEventListener('online',()=>{if(dialog.open&&uid)dashboard().catch(e=>note(explain(e),true));else refresh();});
   window.addEventListener('offline',paint);
   document.addEventListener('visibilitychange',()=>{
@@ -552,8 +558,8 @@ export function connect(ctx){
       body:JSON.stringify(data),signal:AbortSignal.timeout(30000)});
     const body=await response.json().catch(()=>({}));
     guard();
-    if(!response.ok)throw Error(body.error||(response.status===404?'Link not found. Check the full link.':response.status===413?'Too many plans. Select fewer rooms.':
-      response.status===403?'Only the admin who created this link can change it.':'Could not save the link. Check your connection and try again.'));
+    if(!response.ok)throw Object.assign(Error(body.error||(response.status===404?'Link not found. Check the full link.':response.status===413?'Too many plans. Select fewer rooms.':
+      response.status===403?'Only the admin who created this link can change it.':'Could not save the link. Check your connection and try again.')),{status:response.status});
     return body;
   }
   return {schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals};

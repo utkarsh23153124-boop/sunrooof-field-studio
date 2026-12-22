@@ -1,0 +1,108 @@
+#guideSettings,.lesson button,.lesson-viewer button,button.field-listen,button.action-guide{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;
+  padding:0 8px;border:1px solid #c6dfd5;background:#eff8f4;color:#124f43;
+  font:600 14px/1.3 "Studio Sans",system-ui,sans-serif;border-radius:10px;min-height:38px
+}
+#guideSettings{flex:none;min-height:32px;border-radius:24px;padding-inline:10px;font-size:13px}
+#guideSettings svg,.lesson-buttons svg,.field-listen svg,.action-guide svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor}
+.lesson,.lesson-viewer{--guide-accent:#145647;color:#163b32;text-align:left}
+.lesson{
+  background:#eef7f3;border:1px solid #d1e7de;display:flex;align-items:center;
+  gap:8px;border-radius:14px;padding:4px 6px;margin:6px 0;flex:none;grid-column:1/-1;flex-wrap:wrap
+}
+.lesson .lesson-picture,.lesson .lesson-copy{border:0;padding:0;background:transparent}
+.lesson .lesson-picture{width:clamp(72px,20vw,105px);position:relative;flex:none}
+.lesson-picture::after{content:'⤢';font-size:12px;position:absolute;right:-2px;bottom:-1px}
+.lesson-picture svg,.lesson-big svg{display:block;width:100%}
+.lesson .lesson-copy{
+  display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+  flex:1;min-width:0;font-weight:500;font-size:13px;line-height:1.38;text-align:left;
+  border-radius:0;white-space:normal;min-height:auto;color:#24483d
+}
+.lesson-buttons{display:flex;align-items:center;gap:4px}
+.lesson-buttons .lesson-listen,.lesson-viewer .lesson-done{background:var(--guide-accent);color:white;min-width:39px;border:0}
+.lesson-error:not(:empty){font-size:12px;color:#943a15;flex-basis:100%}
+.lesson-error:empty,.lesson-buttons:empty{display:none}
+.lesson-viewer[open]{width:min(445px,96vw);max-height:92dvh;padding:18px;margin:auto;border-radius:22px;overflow:auto;background:#fff}
+.lesson-viewer .lesson-top,.lesson-choices{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.lesson-top h2{font-size:24px;margin:0}
+.lesson-viewer strong{font-size:13px;display:block;margin:14px 0 5px}
+.lesson-choices button{flex:1;min-height:44px;font-size:14px;white-space:normal}
+.lesson-choices button[aria-pressed=true]{background:#145647;color:white}
+.lesson-big{margin:14px 0 8px;padding:8px;background:#f0f6f3;border-radius:18px}
+.lesson-big svg{height:clamp(105px,22dvh,205px)}
+.lesson-viewer p{font-size:17px;line-height:1.52;margin:10px 0 16px}
+.lesson-viewer .lesson-buttons button{flex:1;min-height:46px}
+.guided-label{position:relative}
+.guided-label input:not([type=checkbox]){padding-right:43px}
+.guided-label button.field-listen,button.action-guide{min-height:36px;min-width:36px;width:36px;height:36px;padding:3px;flex:none}
+.guided-label button.field-listen{position:absolute;bottom:5px;right:4px;border:0}
+.guided-label:has(input:disabled) button.field-listen, .guided-label:has(input[hidden]) button.field-listen,
+[data-voice-mode=off] .field-listen,[data-voice-mode=off] .action-guide{display:none!important}
+[data-voice-mode=off] .guided-label input{padding-right:8px}
+#startHint button.action-guide{position:absolute;top:8px;right:8px;width:36px;min-height:36px;height:36px;padding:0}
+#handoffSheet .cad-actions .action-guide,.post-downloads .action-guide{width:38px;min-width:38px;min-height:40px;padding:0;flex:none}
+#handoffSheet .panelhead h2{flex:1}
+#tapSizes+.lesson{grid-row:4}
+#liveGaps:has(#tapSizes+.lesson) #quickTools{grid-row:5}
+#liveGaps:has(#tapSizes+.lesson) #guideLevel{grid-row:6}
+#inkDock .lesson{grid-column:1/-1}
+#inkEntry .field-listen,#tapSizes .field-listen{display:none}
+#inkEntry .guided-label input,#tapSizes .guided-label input{padding-right:6px}
+:lang(hi) :is(button,summary,select,h1,h2,h3,.room-picker,dialog label,.lesson-copy){font-family:"Studio Sans","Kohinoor Devanagari","Noto Sans Devanagari",system-ui,sans-serif}
+html[lang=hi] button{line-height:1.35}
+html[lang=hi] #sheet #title{font-size:22px;font-weight:600}
+@media(max-width:760px){
+  .topbar{gap:5px;padding-inline:max(7px,env(safe-area-inset-left)) max(7px,env(safe-area-inset-right))}
+  .topbar .brand svg{width:clamp(72px,22vw,100px)}
+  #guideSettings{font-size:12px;padding:0 7px;gap:3px}
+  #guideSettings svg{width:16px}
+  .topbar #cloud{font-size:12px;padding-inline:8px}
+  .device-status{overflow-wrap:anywhere}
+  #entryTools button{white-space:nowrap}
+  #liveGaps .lesson{margin:1px 0}
+  .lesson .lesson-copy{font-size:12.5px}
+  .lesson .lesson-picture{width:75px}
+  .lesson .lesson-buttons button{min-width:34px;min-height:38px;padding-inline:5px}
+  html[lang=hi] #handoff{padding-inline:7px}
+  html[lang=hi] .tools .tool{font-size:11px}
+}
+@media(max-height:550px), (max-width:345px){
+  .lesson .lesson-picture{width:57px}
+  .lesson .lesson-copy{-webkit-line-clamp:2}
+  .lesson{gap:4px;margin-block:3px;padding-block:2px}
+  .lesson-viewer .lesson-choices button{font-size:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .lesson-picture .tape,.lesson-big .tape{animation:guide-line 1.6s linear 3}
+}
+@keyframes guide-line{to{stroke-dashoffset:-36}}
+@media print{[data-guide]{display:none!important}}
+html:not([data-voice-mode=off]) #options .post-downloads:has(.action-guide){grid-template-columns:1fr 1fr auto 40px}
+#options .post-downloads button.action-guide{grid-column:4;grid-row:1;padding:0;align-self:stretch;height:auto}
+@media(max-height:670px){
+  .lesson-viewer[open]{padding:10px 14px;max-height:96dvh}
+  .lesson-viewer strong{margin:5px 0 3px}
+  .lesson-viewer .lesson-big{margin:6px 0;padding:3px}
+  .lesson-viewer .lesson-big svg{height:16dvh}
+  .lesson-viewer p{font-size:15px;line-height:1.4;margin:6px 0}
+}
+/* Keep the floated reference switch above the positioned label and its speaker. */
+#fields .beam-reference{position:relative;z-index:1}
+.lesson-viewer .lesson-buttons{gap:7px}
+.lesson-viewer .lesson-buttons .lesson-speed{
+  flex:0 1 145px;width:auto;min-width:0;height:46px;margin:0;padding:0 6px;
+  font:500 14px/1.2 "Studio Sans",system-ui,sans-serif;color:#145647;
+  border-radius:10px;border:1px solid #c6dfd5;background-color:#eff8f4
+}
+.lesson-viewer .lesson-buttons .lesson-stop{order:1;min-width:40px;flex:0 0 40px}
+@media(max-width:365px){
+  .lesson-viewer .lesson-buttons .lesson-speed{flex-basis:112px;padding:0 2px;font-size:12px}
+  .lesson-viewer .lesson-buttons .lesson-listen{font-size:13px;min-width:75px;padding-inline:3px}
+}
+.lesson-copy .guide-caption{display:none}
+@media (max-width:760px), (max-height:550px){
+  .lesson-copy .guide-caption{display:inline;font-size:14px;line-height:1.35;font-weight:600}
+  .lesson-copy .guide-detail{display:none}
+  .lesson .lesson-copy{-webkit-line-clamp:3}
+}

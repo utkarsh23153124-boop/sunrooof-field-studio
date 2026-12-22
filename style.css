@@ -280,7 +280,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 
 #zoomValue{align-self:center;font-size:.8rem;padding:0 .35rem;font-variant-numeric:tabular-nums}
 #board:focus-visible{outline:2px solid #16756d;outline-offset:-3px}
-#planGestures,.unit-hint{font-size:.8rem;color:#50655d}
+#planGestures{font-size:.8rem;color:#50655d}
 #planGestures{margin:.25rem .8rem}
 @media(pointer:coarse){#planGestures{display:none}}
 @media print{#measureUnit,#planGestures{display:none}}
@@ -329,7 +329,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #form .route-next button {font-size:.85rem;padding-inline:.6rem}
 @media screen and (min-width:761px) and (min-height:501px), screen and (min-width:951px){
   #form:has(#routeShape) #fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:4px 14px}
-  #form:has(#routeShape) :is(.clearance-preview,#routeAnchor,#formGuides,.unit-hint) {grid-column:1/-1}
+  #form:has(#routeShape) :is(.clearance-preview,#routeAnchor,#formGuides) {grid-column:1/-1}
   #form:has(#routeShape) #fields>label {margin:3px 0}
 }
 @media(max-width:500px){#form .route-next {width:100%;justify-content:space-between}}
@@ -490,7 +490,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #objectTools .tool.current {background:var(--mint);color:var(--pine);box-shadow:inset 3px 0 var(--pine)}
   #routeTool {width:100%;text-align:left;background:transparent;border:0;font-size:13px}
   #more {background:#f3f6f6;border-color:var(--line)}
-  .plan-head {padding:6px 10px;gap:8px;flex-wrap:wrap;min-height:47px}
+  .plan-head {padding:2px 10px;gap:8px;flex-wrap:wrap;min-height:41px}
   .plan-actions,.plan-view-controls {display:flex;align-items:center;gap:5px}
   .plan-actions button {border-color:transparent;background:transparent;border-radius:4px}
   .plan-actions svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -560,7 +560,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .plan {border-radius:0 7px 7px 0}
   #objectTools {grid-template-columns:1fr;gap:2px}
   #objectTools .tool {min-height:33px;border-radius:4px;font-size:13px}
-  #board {height:clamp(390px,calc(100dvh - 265px),950px)}
+  #board {height:clamp(390px,calc(100dvh - 225px),990px)}
   #guideValues .gap-cell {padding:7px 12px}
   #library {width:min(570px,calc(100% - 28px))}
 }
@@ -606,12 +606,12 @@ label.inline-check {display:flex;align-items:center;gap:8px}
    primary action so that measured objects retain their own drawing colours. */
 @media screen {
   :root {--ink:#191918;--muted:#615f5b;--ground:#f6f5f2;--paper:#fff;--line:#dfdeda;--pine:#242422;--mint:#fff4c9;--sun:#ffd342;--radius:14px;font-family:-apple-system,BlinkMacSystemFont,"Studio Sans",Arial,sans-serif}
-  .topbar {padding-inline:clamp(16px,3vw,50px);min-height:55px;color:var(--ink);background:#fdfcff;border-bottom:1px solid var(--line)}
+  .topbar {padding-inline:clamp(16px,3vw,50px);min-height:44px;color:var(--ink);background:#fdfcff;border-bottom:1px solid var(--line)}
   .brand svg {width:134px;height:auto;padding:0;background:none;border-radius:0}
   .product {font-family:"Studio Sans",sans-serif;color:#484744;border-color:#cecdc8;font-weight:400}
   #saved,#offlineStatus {color:#56574e;border-color:var(--line)}
   #saved.save-error {color:#9a311e}
-  .heading {padding-block:18px}
+  .heading {padding-block:10px}
   .section-label {color:#686660;font-size:10px;letter-spacing:.15em}
   .room-picker,dialog h2,#startHint h3 {font:300 clamp(26px,2.8vw,43px)/1.12 "Studio Display",Georgia,serif;letter-spacing:0}
   #siteSummary,#counts {color:var(--muted)}
@@ -903,14 +903,13 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #edgeTapeGuide svg {display:block;width:100%;max-width:356px;margin:0 auto 8px;background:white;border-radius:12px}
 #fields .wrap-measure {grid-column:1/-1;margin:4px 0;color:#185849;font-size:14px}
 .wrap-measure summary {padding:10px 0;cursor:pointer}
-.wrap-measure div {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.wrap-measure .hint {margin:0 0 10px}
+.wrap-measure output:not(:empty) {display:block;margin-top:6px;font-weight:600}
 #fields .wrap-measure label {margin:0}
-.wrap-measure button {min-height:44px;font-size:14px}
 .turn-mode .hint {margin:0 0 10px;line-height:1.4}
 .auto-elbow {margin-top:10px;padding:7px 12px;border-radius:9px;background:#eaf4f0;color:#185849;font-weight:600;font-size:14px}
 .auto-elbow+.chain-row {margin-top:0;border:0;padding-top:5px}
 #form:has(#autoTurns:checked) #chainBar button[data-turn]:not([data-turn="0"]) {background:#eaf4f0;color:#185849}
-#fields .draw-bends {display:block;width:100%;min-height:44px;color:#185849;background:#eaf4f0;border-color:#cbdcd2;border-radius:12px;margin-bottom:8px}
 @media screen {
   .drawing-route .workspace {grid-template-columns:minmax(0,1fr)}
   .drawing-route :is(.tools,.plan-head,.plan-foot,#status,#options,.registers) {display:none!important}
@@ -959,29 +958,30 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   body {padding-bottom:var(--safe-b)}
   button,summary {touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   button:enabled:active,summary:active {background-color:#e9e6dc}
-  .topbar {padding:env(safe-area-inset-top) var(--phone-gutter) 0;min-height:calc(43px + env(safe-area-inset-top))}
+  .topbar {padding:env(safe-area-inset-top) var(--phone-gutter) 0;min-height:calc(34px + env(safe-area-inset-top))}
   .topbar .brand svg {width:100px}
-  .device-status {line-height:1.35;font-size:11px}
-  .heading {grid-template-columns:minmax(0,1fr) auto;gap:3px;padding:6px var(--phone-gutter) 9px;background:#fffefa}
+  .device-status {line-height:1.2;font-size:11px}
+  .heading {grid-template-columns:minmax(0,1fr) auto;gap:1px;padding:2px var(--phone-gutter) 4px;background:#fffefa}
   .survey-name,.room-title,.room-picker {min-width:0}
-  .room-picker {font-size:clamp(20px,5.8vw,26px);min-height:44px;gap:7px;padding-right:3px}
+  .room-picker {font-size:clamp(18px,5.3vw,24px);min-height:36px;gap:6px;padding-right:3px}
   #roomNameDisplay {display:block;white-space:nowrap;text-overflow:ellipsis}
   #siteSummary {font-size:12px;line-height:16px;margin-top:-3px;overflow-wrap:anywhere}
   .room-title,.room-controls {gap:2px}
   .room-controls {align-self:start}
-  #newRoom {width:44px;background:transparent;border:0;font-size:22px}
-  .survey-menu summary {width:44px;height:44px;border-radius:50%;padding:0}
+  #newRoom {width:36px;min-width:36px;min-height:36px;background:transparent;border:0;font-size:22px}
+  .survey-menu summary {width:38px;height:36px;min-height:36px;border-radius:50%;padding:0}
   .survey-menu summary span,.survey-menu summary::after,.survey-word {display:none}
   .phone-settings {display:block;width:21px;height:21px}
   .survey-menu-panel {left:auto;right:-72px;width:min(280px,89vw);max-height:65dvh;overflow:auto}
-  #handoff {padding:0 12px;font-size:14px}
+  #handoff {min-height:36px;padding:0 9px;font-size:13px}
   #handoff #finishCount {margin-left:1px}
   .workspace {border-radius:0;box-shadow:none}
-  .plan-head {flex-wrap:nowrap;padding:2px var(--phone-gutter);min-height:49px}
+  .plan-head {flex-wrap:nowrap;padding:0 var(--phone-gutter);min-height:37px}
+  .plan-actions :is(#undo,#redo,#focusPlan,#dxf) {min-height:36px;padding-block:0}
   .plan-actions {flex-wrap:nowrap}
   .plan-view-controls {min-width:0;gap:7px}
-  .plan-view-controls .scope-pick select {width:65px;min-height:44px;font-size:16px;border:0;background-color:#f4f3f0;border-radius:11px}
-  .layer-menu summary {min-width:61px;min-height:44px;font-size:13px;justify-content:center}
+  .plan-view-controls .scope-pick select {width:65px;min-height:34px;font-size:16px;border:0;background-color:#f4f3f0;border-radius:8px}
+  .layer-menu summary {min-width:61px;min-height:36px;font-size:13px;justify-content:center}
   .layer-panel {left:-60px;width:min(300px,90vw);max-height:calc(100dvh - 182px - env(safe-area-inset-top));overflow:auto;overscroll-behavior:contain}
   .layer-panel label {min-height:44px}
   .layer-panel #canvasFinish {display:flex;gap:10px;width:100%;justify-content:start;align-items:center;font-size:14px;padding:6px 0;background:transparent;border:0}
@@ -992,9 +992,13 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #drawModes svg {display:none}
   #closeRoom {position:absolute;left:10px;bottom:7px;min-height:44px;border-radius:30px;padding:6px 12px;font-size:14px;background:#ffda52;border:0;color:#272416}
   .drawing-surface:has(#closeRoom:not([hidden])) .scale {display:none}
-  .drawing-surface:has(#startHint[hidden]) #board {height:clamp(222px,calc(100dvh - 342px - env(safe-area-inset-top) - var(--safe-b)),64dvh)}
-  .focus-mode .drawing-surface:has(#startHint[hidden]) #board {height:calc(100dvh - 210px - env(safe-area-inset-top) - var(--safe-b))}
-  .empty-plan #board {height:clamp(294px,calc(100dvh - 240px),620px)}
+  /* Reserve the actual header and tray, plus the zoom strip below the drawing. */
+  .drawing-surface:has(#startHint[hidden]) #board {
+    height:max(165px,calc(100dvh - var(--survey-top,165px) - var(--survey-tray,110px) - 55px - var(--safe-b)))
+  }
+  .workspace {--survey-top:calc(var(--survey-title,90px) + var(--survey-controls,75px))}
+  .focus-mode .workspace {--survey-top:calc(env(safe-area-inset-top) + var(--survey-controls,75px))}
+  .empty-plan #board {height:max(294px,calc(100dvh - var(--survey-top,165px) - var(--safe-b)))}
   body.empty-plan .canvas>.tools,.empty-plan .drawing-surface :is(.zoom,.scale),.empty-plan .plan-foot {display:none}
   .empty-plan #box:not([hidden])+#firstWall {margin-top:8px;background:#f3f2ec;color:#22241e}
   .empty-plan #startHint {inset:50% auto auto 50%;width:min(310px,84%);transform:translate(-50%,-50%);text-align:center;padding:18px;border-radius:19px}
@@ -1072,7 +1076,6 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #sheet #form > .bar .primary {flex:1;min-height:48px}
   #sheet #form > .bar #cancel {min-width:85px}
   #sheet #form #error:not(:empty) {padding:6px 0;max-height:72px;overflow:auto}
-  #sheet .unit-hint {font-size:12px}
   .reading-tools {flex-wrap:nowrap;overflow-x:auto}
   .reading-tools button {flex:none}
   #sheet #form #fields .inline-check {min-height:42px}
@@ -1120,6 +1123,15 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #library :is(.panelhead,#search) {flex:none}
   #measureUnit {padding-inline:4px}
 }
+/* Give the two groups a shared row when each can keep full-size buttons. */
+@media screen and (min-width:560px) and (max-width:760px),
+       screen and (min-width:761px) and (max-width:950px) and (max-height:500px) {
+  body:not(.planning,.drawing-route) .plan:has(#sketchBar:not([hidden])) {
+    display:grid;grid-template-columns:minmax(345px,45%) minmax(0,1fr)
+  }
+  .plan > :not(.plan-head,#sketchBar) {grid-column:1/-1}
+  .plan-head {border-right:1px solid var(--line)}
+}
 /* On a phone turned sideways, leave the drawing beside the controls. */
 @media screen and (min-width:560px) and (max-width:950px) and (max-height:500px) {
   .topbar {display:none}
@@ -1127,9 +1139,9 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .heading {padding-block:env(safe-area-inset-top) 0}
   .heading #siteSummary {margin:0;max-width:34vw;font-size:11px}
   .heading .room-title {justify-content:start}
-  .plan-head {padding-block:0;min-height:44px}
-  .canvas {display:grid;grid-template-columns:minmax(0,1fr) clamp(256px,40vw,360px);align-items:start;--work-height:calc(100dvh - 91px - env(safe-area-inset-top) - var(--safe-b));padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
-  .placing-object .canvas,.focus-mode .canvas {--work-height:calc(100dvh - 46px - var(--safe-b) - env(safe-area-inset-top))}
+  .plan-head {padding-block:0;min-height:37px}
+  .canvas {display:grid;grid-template-columns:minmax(0,1fr) clamp(256px,40vw,360px);align-items:start;--work-height:calc(100dvh - var(--survey-top,111px) - var(--safe-b));padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  .placing-object .canvas {--work-height:calc(100dvh - 46px - var(--safe-b) - env(safe-area-inset-top))}
   .drawing-route .canvas {--work-height:calc(var(--phone-height,100dvh) - var(--safe-b) - env(safe-area-inset-top))}
   .canvas>.drawing-surface {grid-area:1/1;align-self:start}
   body .canvas .drawing-surface #board {height:max(122px,calc(var(--work-height) - 55px))!important}
@@ -1200,7 +1212,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #liveGaps .position-state{margin-left:0}
 }
 @media print{#quickTools,#dragLens,.position-state{display:none!important}}
-#sketchBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 12px;border-bottom:1px solid #e5e3de;background:#fffefa}
+#sketchBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:2px 12px;border-bottom:1px solid #e5e3de;background:#fffefa}
 #sketchBar button,#sketchBar select{min-height:36px;font-size:13px;border:1px solid #dcdad4;border-radius:12px;background:white;padding:5px 11px;width:auto;white-space:nowrap}
 #sketchBar button{display:inline-flex;gap:6px;align-items:center;justify-content:center}
 #sketchBar button[aria-pressed=true]{background:#144f41;color:white;border-color:#144f41}
@@ -1209,14 +1221,13 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #sketchBar [hidden],#sketchBar[hidden],.sketching #startHint,.drawing-route #sketchBar{display:none!important}
 .sketching.empty-plan #board{touch-action:none}
 #pinFormList{display:grid;gap:10px}
-@media(max-width:760px){
-  #sketchBar{gap:4px 7px;padding:4px 10px}
-  #sketchBar button,#sketchBar select{min-height:42px;padding:4px 9px}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px){
+  #sketchBar{gap:3px 6px;padding:1px var(--phone-gutter)}
+  #sketchBar button,#sketchBar select{min-height:34px;padding:3px 9px;border-radius:9px}
   #sketchBar select{font-size:16px;min-width:0;max-width:108px}
   #sketchTip{font-size:12px;min-width:120px}
   #sketchBar #markSpot{margin-left:auto}
   #sketchTip:empty{display:none}
-  .sketching .drawing-surface:has(#startHint[hidden]) #board{height:clamp(210px,calc(100dvh - 412px - env(safe-area-inset-top) - var(--safe-b)),60dvh)}
 }
 @media print{#sketchBar{display:none!important}}
 
@@ -1407,7 +1418,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .planning .drawing-surface #board {height:clamp(390px,calc(100dvh - 215px),940px)!important}
 }
 @media screen and (max-width:900px) {
-  #planNow,#closePlan {padding:0 10px;font-size:13px}
+  #planNow,#closePlan {min-height:36px;padding:0 9px;font-size:13px}
   .planning main {display:block}
   .planning .workspace {position:static}
   .planning .drawing-surface #board {height:clamp(250px,43dvh,505px)!important}
@@ -1422,7 +1433,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .heading:has(#planNow:not([hidden])) #siteSummary {grid-column:1/-1;grid-row:2}
   .heading:has(#planNow:not([hidden])) .room-controls {grid-row:1;grid-column:2}
 }
-@media screen and (max-width:360px) {
+@media screen and (max-width:350px) {
   .heading:has(#planNow:not([hidden])) {grid-template-columns:1fr}
   .heading:has(#planNow:not([hidden])) .room-controls {grid-row:3;grid-column:1;justify-content:flex-end;gap:6px}
   .heading:has(#planNow:not([hidden])) .survey-menu {margin-right:auto}
@@ -1629,13 +1640,13 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 @media(max-width:650px){
   .topbar .product {display:none}
   .topbar .device-status {min-width:0;font-size:10px}
-  #cloud {padding:5px 10px;font-size:12px;min-height:40px}
+  #cloud {padding:3px 12px;font-size:12px;min-height:32px}
   #workspace {margin:auto auto 5px;max-height:91dvh}
 }
 @media(max-width:370px){.topbar .brand svg{width:84px}}
 
 #tapSizes #tapSwing {width:100%;min-width:0;min-height:44px;font-size:16px;padding:5px;border-radius:10px;border:1px solid #bccbc5;background:white;color:#194c43}
-#sketchBar #joinStraight {background:#e4f3eb;border-color:#accfc0;color:#115444;min-height:44px;font-weight:600}
+#sketchBar #joinStraight {background:#e4f3eb;border-color:#accfc0;color:#115444;font-weight:600}
 @media (max-width:760px) {#handoff #finishCount {min-width:24px}}
 #options .post-downloads .quote-open {grid-column:1/-1;background:#ffda50;color:#302601;min-height:44px;font-weight:650}
 #proposal {box-sizing:border-box;width:min(96vw,520px);max-height:92dvh;padding:0;border:0;border-radius:20px;background:white;color:#183932;overflow:auto;overscroll-behavior:contain}
@@ -1670,3 +1681,63 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 #proposal .sharing small:empty{display:none}
 #proposal .quote-totals div{overflow-wrap:anywhere}
 #proposal .quote-totals b{flex:none}
+
+/* Keep the common choices visible with the measurement they change. */
+.tool-sections,.quick-choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0}
+.tool-sections button,.quick-choices button,#edgeFlip {
+  min-width:0;min-height:44px;padding:6px 4px;font-size:14px;font-weight:550;
+  color:#164c43;background:#f0f5f2;border:1px solid #d5e4dc;border-radius:10px;white-space:normal
+}
+.quick-choices button[aria-pressed=true],.tool-sections button[aria-pressed=true] {background:#164c43;color:white;border-color:#164c43}
+#fields .pipe-tip {margin:6px 0 12px}
+#library[open] {display:flex;flex-direction:column;overflow:hidden}
+#library #catalog {overflow:auto;min-height:0;overscroll-behavior:contain;margin:0}
+#library .tool-sections {flex:none;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px}
+#library .tool-sections button {font-size:13px}
+#library .tool-sections button[data-section="Doors & windows"] {grid-column:span 2}
+#library #search {margin:0;flex:none}
+#library .palette .tool {min-width:0;min-height:45px;white-space:normal;line-height:1.2}
+.edge-review {padding:10px;background:#f5f8f6;border:1px solid #d5e4dc;border-radius:14px}
+#pipeMap {display:block;width:100%;height:clamp(116px,21dvh,192px)}
+#pipeMap:empty {display:none}
+.edge-review div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#edgeFlip {flex:none;padding:6px 12px;background:white}
+#edgeSize {color:#165349;font-size:14px;font-weight:650}
+#pipeDetails {margin:12px 0}
+#pipeDetails summary {padding:10px 0;font-size:14px;color:#164c43}
+.pipe-offset {padding:6px 0}
+@media screen and (max-width:559px) and (min-height:601px) {
+  .closed-plan .canvas>.tools:not([hidden]) {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:4px}
+  .closed-plan .canvas .tools #primaryTools {display:contents}
+  .closed-plan .canvas .tools #primaryTools :is(#boundaryTools button,#routeTool,[data-kind=AC],[data-kind=Grille]) {display:none}
+  .closed-plan .canvas .tools #objectTools .tool,.closed-plan .canvas .tools #more {
+    min-width:0;width:100%;font-size:clamp(11px,3vw,13px);min-height:46px;line-height:1.1;gap:1px;padding:2px 1px
+  }
+  .closed-plan .canvas .tools #objectTools .tool[data-kind=Pipe] {order:-3}
+  .closed-plan .canvas .tools #more {font-size:11px}
+}
+@media screen and (max-height:500px) {
+  #library[open] {display:block;overflow:auto}
+  #library .tool-sections {grid-template-columns:repeat(8,minmax(0,1fr))}
+}
+#fields:has(#pipeMap)>.pair {align-items:end}
+
+.form-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.form-heading #title {margin:0;min-width:0;overflow-wrap:anywhere}
+#entryTools {flex:none}
+#entryTools :is(button,select) {margin:0;padding:5px 9px;min-height:40px;font-size:14px;font-weight:600;background:#eef6f2;color:#175948;border:1px solid #d5e4dc;border-radius:11px}
+#entryTools select {font-size:16px;width:92px}
+#entryHint:empty {display:none}
+#entryHint {font-size:12px;color:#475b54;margin-top:4px}
+.room-height-fields strong,#fields strong:has(+.height-choices) {display:block;font-size:14px;font-weight:550}
+.quick-choices:has(> :last-child:nth-child(2)),.path-options:has(> :last-child:nth-child(4)) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.path-options:has(> :last-child:nth-child(5)) {grid-template-columns:repeat(6,minmax(0,1fr))}
+.path-options:has(> :last-child:nth-child(5)) button {grid-column:span 2}
+.path-options:has(> :last-child:nth-child(5)) button:nth-last-child(-n+2) {grid-column:span 3}
+#finishPlan {width:100%;min-height:46px;background:#175948;color:white;border:0;border-radius:12px;font-weight:650}
+#handoffSheet:has(#finishPlan:not([hidden])) #handoffDxf {background:#edf6f2;border-color:#d5e4dc;color:#175948}
+#handoffSheet #restore {grid-column:1/-1}
+@media(max-width:380px){
+  #entryTools select {width:80px}
+  #fields .quick-choices button {font-size:13px}
+}

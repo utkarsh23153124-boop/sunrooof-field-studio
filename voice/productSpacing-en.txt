@@ -1,0 +1,1 @@
+Enter the gap you want between the two nearest edges. For two frames, choose which one to move.

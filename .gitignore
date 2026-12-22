@@ -10,3 +10,10 @@ dist/
 supabase/.temp/
 *.private.json
 .env*
+
+# Only published guide audio and its matching text belong in Git.
+voice/*
+!voice/*-en.m4a
+!voice/*-hi.m4a
+!voice/*-en.txt
+!voice/*-hi.txt

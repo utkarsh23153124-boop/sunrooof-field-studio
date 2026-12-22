@@ -1,0 +1,1 @@
+Wrap the tape once around the outside. Read the number where the tape meets the starting point. Enter that number.

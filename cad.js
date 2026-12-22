@@ -92,7 +92,8 @@ function planLabel(n,id,info){
       rows.push(section+'  '+(r.turn?(r.autoBend||r.unknownBend?'~ BEND':'INSIDE R '+mm(r.radius)):
         (r.edgeSides?'EDGE ':r.cornerLength!=null?'TO CORNER / END ':'RUN ')+mm(info.tape)));
     }else if(f.outline){
-      if(f.freeRun)rows.push(size(...[1,3].map(i=>Math.hypot(f.outline[i].x-f.outline[0].x,f.outline[i].y-f.outline[0].y))));
+      if(info.edgePipe)rows.push('DIA '+mm(info.edgePipe.diameter)+'  CL '+mm(info.edgePipe.length));
+      else if(f.freeRun)rows.push(size(...[1,3].map(i=>Math.hypot(f.outline[i].x-f.outline[0].x,f.outline[i].y-f.outline[0].y))));
       else {
         if(f.outline.some(p=>p.rise))rows.push('CURVED OUTLINE');
         else {

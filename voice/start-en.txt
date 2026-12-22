@@ -1,0 +1,1 @@
+For a rectangle, enter the inside length and width. For other shapes, draw the walls. Tap each wall to enter its length.

@@ -103,19 +103,19 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
   <div class="sharing" hidden>
     <small>Anyone with the link can see these plans, prices and client details.</small>
     <div class="quote-pair"><button type="button" class="publish">Create link</button><button type="button" class="update" hidden>Update same link</button></div>
-    <div class="existing" hidden><select aria-label="Saved links"></select><input aria-label="Client link" readonly>
-    <div class="quote-pair"><button type="button" class="copy">Copy link</button><button type="button" class="disable">Disable link</button></div></div>
+    <div class="existing" hidden><select aria-label="Saved links"></select><div class="chosen-link" hidden><strong></strong><input aria-label="Client link" readonly>
+    <div class="quote-pair"><button type="button" class="copy">Copy link</button><button type="button" class="disable">Disable link</button></div></div></div>
     <details class="recover-link"><summary>Use a link from another device</summary>
       <input aria-label="Existing quotation link" type="url" placeholder="Paste quotation link">
       <button type="button">Check link</button></details>
     <small role="status"></small></div>
-  <iframe title="Client quotation preview"></iframe><p role="alert"></p></section>`;
+  <p role="alert"></p><iframe title="Client quotation preview"></iframe></section>`;
   const $=s=>dialog.querySelector(s);
   const form=$('form'),get=name=>form.elements.namedItem(name),error=$('form [role=alert]'),preview=$('section'),frame=$('iframe');
   const submit=$('[type=submit]'),print=$('section .primary');
   get('room').value=room;get('address').value=site||'';
   $('form button').onclick=()=>dialog.close();
-  $('section button').onclick=()=>{preview.hidden=true;form.hidden=false;frame.removeAttribute('srcdoc');};
+  $('section button').onclick=()=>{preview.hidden=true;form.hidden=false;frame.onload=null;frame.removeAttribute('srcdoc');};
   dialog.onclose=()=>{if(loadRates)prices=null;dialog.remove()};
   document.body.append(dialog);dialog.showModal();
   const remoteLines=[];
@@ -217,52 +217,84 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     $('.sign-in').hidden=false;$('.sign-in').onclick=()=>{dialog.close();signIn();};
   }
   const share=$('.sharing'),notice=$('.sharing [role=status]'),picker=$('.existing select'),url=$('.existing input');
-  let history=[],storeKey;
-  function refreshLinks(){
-    const active=history[picker.selectedIndex];
-    $('.existing').hidden=$('.update').hidden=!active;
-    $('.publish').textContent=active?'Create new link':'Create link';
-    url.value=active?location.origin+'/quotation/'+active.id:'';
+  let active=null,storeKey;
+  function savedLinks(){
+    try{
+      const records=JSON.parse(linkStore.getItem(storeKey)||'[]');
+      return records.filter(r=>/^[a-f0-9-]{36}$/.test(r?.id)&&Number.isSafeInteger(r.version)&&r.version>0);
+    }catch{return [];}
   }
-  function showLinks(){
+  function remember(id,record){
+    const list=savedLinks().filter(r=>r.id!==id);
+    if(record)list.unshift({id,date:record.date,version:record.version});
+    linkStore.setItem(storeKey,JSON.stringify(list));
+  }
+  function showLinks(info=null){
+    active=info;
     share.hidden=false;notice.textContent='';
     storeKey='proposal-links:'+currentSync().id;
-    history=JSON.parse(linkStore.getItem(storeKey)||'[]');
-    picker.replaceChildren(...history.map((r,i)=>new Option('Link '+(history.length-i)+' · '+r.date+' · v'+r.version,r.id)));
-    refreshLinks();
-    if(history.length)notice.textContent='Saved links show their last published version. Check the client before updating.';
+    const history=savedLinks();
+    picker.replaceChildren(new Option('Choose an existing link…',''),
+      ...history.map((r,i)=>new Option('Link '+(history.length-i)+' · '+r.date+' · v'+r.version,r.id)));
+    picker.value=active?.id||'';
+    $('.existing').hidden=!history.length&&!active;
+    $('.chosen-link').hidden=$('.update').hidden=!active;
+    $('.publish').textContent=active?'Create new link':'Create link';
+    $('.chosen-link strong').textContent=active?active.name+' · '+active.date+' · v'+active.version:'';
+    url.value=active?location.origin+'/quotation/'+active.id:'';
   }
-  $('.recover-link button').onclick=async()=>{
-    const pasted=$('.recover-link input');
+  function linkError(e,id){
+    if(id&&(e.status===404||e.status===410)){
+      try{remember(id,null);}catch{}
+    }
+    if(id)showLinks();
+    notice.textContent=e.message;
+  }
+  async function chooseLink(id){
+    showLinks();
+    if(!id)return;
+    preview.inert=true;
+    try{
+      const info=await links({action:'info',id});
+      if(info.name!==offer.client.name)throw Error('This link is for '+info.name+'. Check the client name or create a new link.');
+      remember(id,info);showLinks(info);
+      $('.recover-link input').value='';$('.recover-link').open=false;
+      notice.textContent='Selected link for '+info.name+'. Check the preview before updating.';
+    }catch(e){linkError(e,id);}
+    finally{preview.inert=false;}
+  }
+  $('.recover-link button').onclick=()=>{
     let u;
-    try{u=new URL(pasted.value);}catch{}
+    try{u=new URL($('.recover-link input').value);}catch{}
     if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname)){
       notice.textContent='Paste a Field Studio quotation link.';return;
     }
+    return chooseLink(u.pathname.split('/').pop());
+  };
+  picker.onchange=()=>chooseLink(picker.value);
+  url.onclick=()=>url.select();
+  async function verifyLink(){
+    const info=await links({action:'info',id:active.id});
+    if(info.version!==active.version||info.name!==offer.client.name)
+      throw Error('This link changed. Select it again to check the latest version.');
+    return info;
+  }
+  $('.copy').onclick=async()=>{
     preview.inert=true;
     try{
-      const {name,id,date,version}=await links({action:'info',id:u.pathname.split('/').pop()});
-      const list=JSON.parse(linkStore.getItem(storeKey)||'[]').filter(r=>r.id!==id);
-      linkStore.setItem(storeKey,JSON.stringify([{id,date,version},...list]));
-      showLinks();pasted.value='';$('.recover-link').open=false;
-      notice.textContent='Selected link for '+name+'. Check the preview before updating.';
-    }catch(e){notice.textContent=e.message;}
+      await verifyLink();
+      try{await navigator.clipboard.writeText(url.value);notice.textContent='Link copied.';}
+      catch{preview.inert=false;url.focus();url.select();notice.textContent='Select Copy to share this link.';}
+    }catch(e){linkError(e,active?.id);}
     finally{preview.inert=false;}
   };
-  picker.onchange=()=>{refreshLinks();notice.textContent='';};
-  url.onclick=()=>url.select();
-  $('.copy').onclick=async()=>{
-    try{await navigator.clipboard.writeText(url.value);notice.textContent='Link copied.';}
-    catch{url.focus();url.select();notice.textContent='Select Copy to share this link.';}
-  };
   async function publish(action){
-    const idx=picker.selectedIndex,active=history[idx];
+    if(action==='create'&&active&&!confirm('Create another link? The current link will stay active.'))return;
     preview.inert=true;dialog.oncancel=e=>e.preventDefault();notice.textContent='Checking…';
     try{
       const data={action};
       if(action!=='create'){
-        const info=await links({action:'info',id:active.id});
-        if(info.version!==active.version)throw Error('This link changed. Paste it under “Use a link from another device” to load the latest version.');
+        const info=await verifyLink();
         notice.textContent='';
         const message=action==='disable'?'Disable the link for '+info.name+'?':
           'Replace the quotation for '+info.name+' with the preview for '+offer.client.name+'? Everyone with this link will see the change.';
@@ -280,13 +312,15 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
         if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Plans are too large for one link. Select fewer rooms.');
       }
       const result=await links(data);
-      const saved=JSON.parse(linkStore.getItem(storeKey)||'[]').filter(r=>r.id!==result.id);
-      if(action!=='disable')saved.unshift({...result,date:offer.client.date});
-      try{linkStore.setItem(storeKey,JSON.stringify(saved));}
-      catch{throw Error(action==='disable'?'Link disabled.':'Link created. Save this URL now. '+location.origin+'/quotation/'+result.id);}
-      showLinks();
+      const next=action==='disable'?null:{...result,date:offer.client.date,name:offer.client.name};
+      try{remember(result.id,next);}
+      catch{
+        showLinks(next);
+        notice.textContent=next?'Save this link now. Device storage is full.':'Link disabled.';return;
+      }
+      showLinks(next);
       notice.textContent=action==='disable'?'Link disabled.':action==='update'?'Link updated.':'Link ready. Copy it to share.';
-    }catch(e){notice.textContent=e.message;}
+    }catch(e){linkError(e,action==='create'?null:active?.id);}
     finally{preview.inert=false;dialog.oncancel=null;}
   }
   for(const [selector,action] of [['.publish','create'],['.update','update'],['.disable','disable']])
@@ -325,8 +359,22 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
     }catch(err){error.textContent=err.message;}
     finally{form.inert=false;submit.disabled=false;}
   };
-  print.onclick=()=>{
-    try{checkAll();version?.validate();frame.contentWindow.print();}
-    catch(err){$('section p').textContent=err.message;}
+  print.onclick=async()=>{
+    print.disabled=true;
+    const doc=frame.contentDocument;
+    try{
+      checkAll();version?.validate();
+      if(version){
+        preview.inert=true;
+        const latest=await exportVersion();
+        if(!latest||latest.label.startsWith('DRAFT'))throw Error('Reconnect to check the rooms before printing.');
+        await verifyRooms(checkAll());
+        checkAll();version.validate();latest.validate();
+      }
+      if(!dialog.open||preview.hidden||doc!==frame.contentDocument)return;
+      $('section p').textContent='';
+      frame.contentWindow.print();
+    }catch(err){$('section p').textContent=err.message;dialog.scrollTop=0;}
+    finally{preview.inert=false;print.disabled=false;}
   };
 }

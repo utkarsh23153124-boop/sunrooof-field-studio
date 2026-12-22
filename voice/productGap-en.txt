@@ -1,0 +1,1 @@
+Choose the gap you want from the frame to the wall or marked edge. Enter that distance.

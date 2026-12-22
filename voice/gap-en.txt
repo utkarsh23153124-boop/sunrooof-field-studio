@@ -1,0 +1,1 @@
+Measure straight from the wall to the nearest edge. If it touches the wall, enter zero.

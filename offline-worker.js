@@ -1,9 +1,10 @@
 // Bump the revision whenever the standalone shell changes.
 const prefix='field-studio-shell:'+self.registration.scope+':';
-const cacheName=prefix+(self.fieldPlanner?.revision||'2026-12-21.field104');
-const assets=['index.html','style.css','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js','survey-storage.js','model.js','cad.js','placement.js','placement-worker.js','product-view.js','post-pdf.js','marked-areas.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
+const cacheName=prefix+(self.fieldPlanner?.revision||'2026-12-22.field110');
+const assets=['index.html','guidance.css','guidance.js','measurement-lessons.js','field-language.js','style.css','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js','survey-storage.js','model.js','cad.js','placement.js','placement-worker.js','product-view.js','post-pdf.js','marked-areas.js','curves.js','guides.js','handoff.js','dxf-template.js','manifest.webmanifest','field-180.png','field-192.png','field-512.png','brand/wordmark.png','brand/Original-Light.woff2','brand/DM-Sans-Regular.woff2']
   .map(path=>new URL(path,self.registration.scope).href);
 const index=assets[0];
+const clips=new Set((self.fieldPlanner?.clips||[]).map(path=>new URL(path,self.registration.scope).href));
 // The public survey package has no planner. The private local server supplies
 // the allowlist, including imports used by the separate placement worker.
 for(const path of self.fieldPlanner?.assets||[]){
@@ -14,6 +15,11 @@ self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(cacheName);
     await cache.addAll(assets.map(url=>new Request(url,{cache:'reload'})));
+    // A missing optional recording must never break offline surveys.
+    const recordings=[...clips];
+    for(let i=0;i<recordings.length;i+=6){
+      await Promise.allSettled(recordings.slice(i,i+6).map(url=>cache.add(new Request(url,{cache:'reload'}))));
+    }
     await self.skipWaiting();
   })());
 });
@@ -30,9 +36,23 @@ self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
   const path=url.origin+url.pathname;
   const entry=event.request.mode==='navigate'&&(path===self.registration.scope||path===index);
-  if(!entry&&!assets.includes(event.request.url))return;
+  if(!entry&&!clips.has(event.request.url)&&!assets.includes(event.request.url))return;
   event.respondWith((async()=>{
     const key=entry?index:event.request.url;
+    // Mobile audio players request byte ranges even for a short offline clip.
+    if(clips.has(key)){
+      const recording=await caches.open(cacheName).then(c=>c.match(key)).catch(()=>null);
+      if(!recording)return fetch(event.request);
+      const range=/^bytes=(\d+)-(\d*)$/.exec(event.request.headers.get('Range')||'');
+      if(!range)return recording;
+      const data=await recording.arrayBuffer(),size=data.byteLength;
+      const from=Number(range[1]),to=range[2]?Math.min(size-1,Number(range[2])):size-1;
+      if(from>to)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});
+      return new Response(data.slice(from,to+1),{status:206,headers:{
+        'Content-Type':'audio/mp4','Accept-Ranges':'bytes','Content-Length':String(to-from+1),
+        'Content-Range':'bytes '+from+'-'+to+'/'+size
+      }});
+    }
     // Local files change while the app is installed. Prefer the running
     // server, and keep the installed shell available when it is offline.
     if(self.navigator.onLine!==false&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)){

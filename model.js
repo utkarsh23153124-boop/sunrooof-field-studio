@@ -102,6 +102,43 @@ export function levels(f,slab,objects=[]) {
   if(f.kind==='Duct')labels.push(ductLevel(resolvedDuct(f,slab,objects),slab));
   return labels.join(' · ');
 }
+// A and B are on the same visible side. Offset perpendicular to AB by
+// the outside diameter, then intersect the far side with each tapped face.
+export function pipeByEdge(walls,host,a,b,diameter,side,faces=[]){
+  const length=distance(a,b);
+  if(!(length>=1&&Number.isFinite(length)&&positive(diameter)&&[1,-1].includes(side)))
+    throw Error('Choose two different ends and enter the outside diameter.');
+  const nx=-(b.y-a.y)/length,ny=(b.x-a.x)/length;
+  function opposite(p,w){
+    const shift=diameter*side;
+    if(!w)return {x:p.x+nx*shift,y:p.y+ny*shift};
+    const dx=w.end.x-w.start.x,dy=w.end.y-w.start.y,divisor=nx*dx+ny*dy;
+    if(w.rise||Math.abs(divisor)<1e-7||distance(closestFacePoint(w,p),p)>1e-5)
+      throw Error('Choose a straight wall across the pipe.');
+    const q={x:p.x+dx*shift/divisor,y:p.y+dy*shift/divisor};
+    if(distance(closestFacePoint(w,q),q)>1e-5)throw Error('Pipe goes past the corner. Flip the side or adjust the gap.');
+    return q;
+  }
+  const d=opposite(a,faces[0]),c=opposite(b,faces[1]);
+  if((c.x-d.x)*(b.x-a.x)+(c.y-d.y)*(b.y-a.y)<=0)throw Error('The pipe is too wide at this corner.');
+  const points=[a,b,c,d];
+  if(boundaryFit(walls,{points}).outside>1e-5)throw Error('Pipe is outside the room. Flip the side or move an end.');
+  const t=host.angle*Math.PI/180,cos=Math.cos(t),sin=Math.sin(t);
+  const outline=points.map(p=>{
+    const x=p.x-host.start.x,y=p.y-host.start.y;
+    return {x:x*cos+y*sin,y:y*cos-x*sin};
+  });
+  return {edgePipe:true,wall:host.index,outline,...outlineBounds(outline),gap:0,side:1};
+}
+export function edgePipeSize(f){
+  const [a,b,c,d]=f.outline,edge=distance(a,b);
+  const offset=p=>((p.y-a.y)*(b.x-a.x)-(p.x-a.x)*(b.y-a.y))/edge;
+  const across=offset(d);
+  if(!Number.isFinite(across)||Math.abs(across)<1e-7||Math.abs(offset(c)-across)>1e-5)
+    throw Error('Check the two sides of the pipe.');
+  return {diameter:Math.abs(across),side:Math.sign(across),length:(edge+distance(c,d))/2,edge};
+}
+
 export function sizeText(f) {
   if(f.mitres?.some(Boolean)){
     const mm=n=>Number(n.toFixed(2))+' mm';
@@ -121,6 +158,10 @@ export function sizeText(f) {
     return label+' × '+Number(r.width.toFixed(3))+(r.endWidth?' to '+r.endWidth:'')+' mm'+(r.unknownBend?' · bend approximate':'');
   }
   if(f.kind==='WallFace')return Number(f.span.toFixed(1))+' mm face';
+  if(f.edgePipe){
+    const {diameter,length}=edgePipeSize(f);
+    return 'Ø '+Number(diameter.toFixed(2))+' mm · run '+Number(length.toFixed(2))+' mm';
+  }
   if(f.freeRun)return Number(Math.hypot(f.outline[1].x-f.outline[0].x,f.outline[1].y-f.outline[0].y).toFixed(1))+' × '+Number(Math.hypot(f.outline[3].x-f.outline[0].x,f.outline[3].y-f.outline[0].y).toFixed(1))+' mm';
   if(f.outline)return f.outline.length+' outline corners';
   if(f.kind==='Sprinkler'&&f.sprinklers?.length)return 'Sprinkler centre';
@@ -261,6 +302,17 @@ export function formatLength(mm,unit='mm',digits=3){
   }
   return trim(mm/units[unit])+' '+unit;
 }
+// Format directly from geometry before adding annotations. Compact labels and
+// arc notes cannot reliably be converted by parsing their abbreviated text.
+export function wallDisplayLabel(w,unit='mm',compact=false){
+  const length=value=>formatLength(value,unit,unit==='mm'?2:3);
+  const calculated=compact?' calc.':' calculated';
+  let label='W'+(w.index+1)+(w.approximate?' ≈ ':' · ')+length(w.length);
+  if(w.derived||w.alignFirst)label+=calculated;
+  if(w.rise)label+=' chord, rise '+length(w.rise)+', R '+length(radiusFromRise(w.length,w.rise))+
+    (w.curveMethod==='radius'?' measured':calculated);
+  return label;
+}
 export function clearanceMm(text,unit='mm'){
   const value=parseLength(text,unit);
   if(value<0)throw Error('Enter a distance of zero or more.');
@@ -364,6 +416,11 @@ export function addFeature(walls, existing, f) {
   if(f.kind==='WallFace'){
     if(!wall||!Array.isArray(f.ends)||f.ends.length!==2||!f.ends.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y))||!(distance(...f.ends)>0)||Math.abs(f.span-distance(...f.ends))>1e-6||!Number.isFinite(f.span))throw Error('Enter two distinct wall-face endpoints.');
     return f;
+  }
+  if(f.edgePipe){
+    if(!pipeKinds.has(f.kind)||f.outline?.length!==4||f.outline.some(p=>p.rise)||f.freeRun||f.route)
+      throw Error('Check the diagonal pipe.');
+    edgePipeSize(f);
   }
   if(f.freeRun && f.outline?.length!==4)throw Error('A two-end run needs four footprint corners.');
   if(f.outline){
@@ -631,7 +688,7 @@ export function exportDxf(scene,plot) {
     const gaps=obstacleClearances(scene.walls,objects,f).gaps;
     const level=resolveLevels(f,scene.slab,objects);
     const drop=f.kind==='Beam'?measuredBeamDrop(f,scene.slab,objects):level.drop;
-    return {gaps,drop,slab:scene.slab,opening:gapTypes.has(f.kind),heightConflict:level.heightConflict,
+    return {gaps,drop,edgePipe:f.edgePipe?edgePipeSize(f):null,slab:scene.slab,opening:gapTypes.has(f.kind),heightConflict:level.heightConflict,
       label:catalogue[f.kind]?.label||f.kind,pipe:pipeKinds.has(f.kind),round:roundKinds.has(f.kind),
       tape:f.route&&!f.route.turn?routeTapeLength(f.route):null};
   },plot);
@@ -1685,12 +1742,24 @@ export function outletIssue(walls,objects,slab,host,o){
 // A plan symbol locates the measured centre. Its drawn size is never a head
 // diameter or an assumed fire clearance. Offset is pipe edge to head centre.
 export const headNames={pendent:'Pendent',upright:'Upright',sidewall:'Sidewall',recessed:'Recessed',concealed:'Concealed'};
+// A diagonal pipe cut flush to a wall has sloping end faces. Sprinkler
+// stations follow the centreline between the midpoints of those cuts.
+export function sprinklerFrame(walls,f){
+  if(!f.edgePipe)return straightFrame(walls,f);
+  if(f.outline?.length!==4)return null;
+  const [a,b,c,d]=f.outline;
+  const {diameter,side}=edgePipeSize(f),scale=side*diameter/(2*distance(a,b));
+  const nx=(a.y-b.y)*scale,ny=(b.x-a.x)*scale;
+  const edge=(p,q,sign)=>({x:(p.x+q.x)/2+sign*nx,y:(p.y+q.y)/2+sign*ny});
+  const outline=[edge(a,d,-1),edge(b,c,-1),edge(b,c,1),edge(a,d,1)];
+  return straightFrame(walls,{...f,outline});
+}
 export function sprinklerMark(walls,f,h){
   const pipe=['FirePipe','Beam'].includes(f.kind),w=walls[f.wall];
   if(!w)return null;
   let p,base=null,frame=null,station=null;
   if(pipe){
-    frame=straightFrame(walls,f);
+    frame=sprinklerFrame(walls,f);
     if(!frame)return null;
     station=h.fromEnd?frame.L-h.station:h.station;
     const y=h.branch===1?frame.W+h.offset:h.branch===-1?-h.offset:frame.W/2;
@@ -1711,7 +1780,7 @@ export function validateSprinklers(walls,f){
   if(!Array.isArray(f.sprinklers)||!f.sprinklers.length||f.sprinklers.length>500||
     (!pipe&&(f.kind!=='Sprinkler'||f.sprinklers.length!==1||!f.pointOnly)))
     throw Error('Check sprinkler attachment.');
-  const frame=pipe&&straightFrame(walls,f);
+  const frame=pipe&&sprinklerFrame(walls,f);
   if(pipe&&!frame)throw Error('Attach heads to a straight, constant-width fire pipe section.');
   const seen=[];
   for(const h of f.sprinklers){

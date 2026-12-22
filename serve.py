@@ -8,7 +8,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = Path(__file__).resolve().parent
-SHELL = {'cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
+CLIPS = {'voice/'+f.name for f in (APP / 'voice').glob('*.m4a')}
+SHELL = {'guidance.css','guidance.js','measurement-lessons.js','field-language.js','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
          'manifest.webmanifest', 'field-180.png', 'field-192.png', 'field-512.png',
          'brand/wordmark.png', 'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
          'offline-worker.js', 'survey-storage.js', 'dxf-template.js'}
@@ -20,12 +21,13 @@ def planner_worker(worker, planner):
     """Only the private loopback server adds a planner to the offline shell."""
     # Refresh the complete snapshot on engine, catalogue or field edits.
     revision = sha256()
-    for name in sorted(SHELL | {'index.html'}):
+    for name in sorted(SHELL | CLIPS | {'index.html'}):
         revision.update((APP / name).read_bytes())
-    for name in sorted(PLANNER):
+    modules = sorted(PLANNER) if planner else []
+    for name in modules:
         revision.update((planner / name).read_bytes())
-    config = {'revision': revision.hexdigest(),
-              'assets': ['/planner/' + name for name in sorted(PLANNER)]}
+    config = {'clips': sorted(CLIPS), 'revision': revision.hexdigest(),
+              'assets': ['/planner/' + name for name in modules]}
     return ('self.fieldPlanner = ' + json.dumps(config) + ';\n').encode() + worker
 
 
@@ -36,7 +38,7 @@ class Workspace(SimpleHTTPRequestHandler):
         # the origin cannot serve an old shell or module for these paths.
         if name.startswith('field/'):
             name = name[len('field/'):]
-            if name not in ('', 'index.html') and name not in SHELL:
+            if name not in ('', 'index.html') and name not in SHELL and name not in CLIPS:
                 self.send_error(404)
                 return None
         if name == 'private-pricing.json' and self.server.prices:
@@ -55,6 +57,8 @@ class Workspace(SimpleHTTPRequestHandler):
             shell = (APP / 'index.html').read_bytes()
             if self.server.planner:
                 shell = shell.replace(b'<html lang="en">', b'<html lang="en" data-planner-root="/planner/">')
+            if CLIPS:
+                shell = shell.replace(b'<html lang="en"', b'<html lang="en" data-guide-audio')
             if self.server.prices:
                 shell = shell.replace(b'<html lang="en"', b'<html lang="en" data-local-pricing')
             self.send_response(200)
@@ -63,7 +67,7 @@ class Workspace(SimpleHTTPRequestHandler):
             self.send_header('Content-Length', str(len(shell)))
             self.end_headers()
             return BytesIO(shell)
-        if name in SHELL:
+        if name in SHELL or name in CLIPS:
             file = APP / name
         elif name.startswith('planner/') and name[8:] in PLANNER and self.server.planner:
             file = self.server.planner / name[8:]
@@ -72,7 +76,7 @@ class Workspace(SimpleHTTPRequestHandler):
             return None
         try:
             data = file.read_bytes()
-            if name == 'offline-worker.js' and self.server.planner:
+            if name == 'offline-worker.js' and (self.server.planner or CLIPS):
                 data = planner_worker(data, self.server.planner)
         except OSError:
             self.send_error(404)

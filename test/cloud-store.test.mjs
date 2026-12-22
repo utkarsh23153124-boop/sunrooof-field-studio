@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acknowledge,editRecord,pushRoom} from '../cloud-store.js';
-const draft={actions:[{type:'survey',site:'Pilot',slab:3000}],history:[[]],post:{placements:[{x:1500}]}};
+const draft={actions:[{type:'survey',site:'Pilot',slab:3000}],history:[[]],post:{format:'sunrooof-measured-post-v1',units:'mm',mode:'auto',regions:[],placements:[{code:'CL4A',x:1500,y:600,w:1318,h:1868}]}};
 const make=(data=draft,base=null)=>JSON.parse(editRecord(data,base,'test'));
 test('guest records stay local, authenticated records include durable pending state',()=>{
   const guest=JSON.parse(editRecord(draft,null,''));
@@ -88,4 +88,20 @@ test('undo to empty can be saved and recovered on both old and new clients',asyn
   const userEntered={actions:doc.actions};
   assert.deepEqual(documentActions(cloudDocument(userEntered)),userEntered.actions);
   assert.deepEqual(documentActions(cloudDocument(draft)),draft.actions);
+});
+
+test('damaged but parseable pending rooms never reach the database',async()=>{
+  for(const a of [{...make(),actions:[{type:'wall',length:-10,angle:0,rise:0}]},
+    {...make(),actions:[{type:'invalid'}]}, {...make(),post:{placements:[]}},
+    {...make(),sync:{...make().sync,revision:-1}}, {...make(),sync:{...make().sync,id:'broken'}}]){
+    const api=stub();
+    await assert.rejects(pushRoom(api,{name:'Room'},a),{code:'INVALID_DRAFT'});
+    assert.equal(api.sent,undefined);
+  }
+});
+test('clearing a marked design syncs without restoring the old layout',async()=>{
+  const a=make({...draft,post:{mode:'marked',cleared:true,regions:[],placements:[]}});
+  const api=stub({data:{revision:1,mutation:a.sync.mutation}});
+  await pushRoom(api,{name:'Room'},a);
+  assert.deepEqual(api.sent.document.post,a.post);
 });

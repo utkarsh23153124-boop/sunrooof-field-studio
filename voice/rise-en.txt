@@ -1,0 +1,1 @@
+Stretch a string between the two ends of the curve. Measure from the middle of the string to the curve.

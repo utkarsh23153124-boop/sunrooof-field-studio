@@ -1,0 +1,1 @@
+Measure the gap between the two nearest edges.
