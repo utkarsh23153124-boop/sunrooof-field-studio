@@ -163,14 +163,27 @@ function syncPhoneViewport(){
   root.style.setProperty('--phone-height',raised?height+'px':'100dvh');
   root.style.setProperty('--phone-inset',raised?hidden+'px':'0px');
   root.classList.toggle('keyboard-open',raised);
+  root.classList.toggle('short-keyboard',raised&&height<285&&narrowWorkspace.matches);
   if(!raised||!narrowWorkspace.matches)return;
   const input=document.activeElement;
   if(!input?.matches('input,textarea'))return;
+  if(keepShortFieldVisible(input))return;
   const area=input.closest('#fields,#inkDock,dialog');
   if(!area)return;
   const rect=input.getBoundingClientRect(),bounds=area.getBoundingClientRect();
   if(rect.bottom>Math.min(bounds.bottom,viewport.offsetTop+height)||rect.top<Math.max(bounds.top,viewport.offsetTop))
     input.scrollIntoView({block:'nearest',behavior:'instant'});
+}
+// In landscape the keyboard can leave less than 200px. The entire sheet
+// scrolls in that case, with its action buttons pinned above the keyboard.
+function keepShortFieldVisible(input){
+  if(!input?.matches('.short-keyboard #sheet[open] #fields :is(input,textarea,select)'))return false;
+  const form=$('form'),rect=input.getBoundingClientRect();
+  const top=form.getBoundingClientRect().top+4;
+  const bottom=form.querySelector('.bar').getBoundingClientRect().top-5;
+  if(rect.bottom>bottom)form.scrollTop+=rect.bottom-bottom;
+  else if(rect.top<top)form.scrollTop+=rect.top-top;
+  return true;
 }
 window.visualViewport?.addEventListener('resize',syncPhoneViewport);
 window.visualViewport?.addEventListener('scroll',syncPhoneViewport);
@@ -1077,6 +1090,10 @@ function quickChoices(select,title){
         select.value=option.value;
         select.dispatchEvent(new Event('input',{bubbles:true}));
         select.dispatchEvent(new Event('change',{bubbles:true}));
+      }else if(select.matches('.height-from,#newShape')){
+        // Re-selecting the current reference should bring its measurement
+        // guide back, even if the last field was the pipe diameter.
+        select.dispatchEvent(new Event('input',{bubbles:true}));
       }
       if(select.id==='heightRef')$('slab').focus();
     });
@@ -1729,6 +1746,7 @@ function phoneEntries(){
 }
 $('fields').addEventListener('focusin',e=>{
   if(!narrowWorkspace.matches)return;
+  requestAnimationFrame(()=>keepShortFieldVisible(document.activeElement));
   const entries=phoneEntries(),index=entries.indexOf(e.target);
   if(index>=0&&e.target.matches('input'))e.target.enterKeyHint=index<entries.length-1?'next':'done';
 });

@@ -1118,6 +1118,15 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .keyboard-open #sheet[open]::before {display:none}
   .keyboard-open #sheet #title {font:600 18px/1.25 'Studio Sans',sans-serif}
   .keyboard-open #sheet #form {max-height:calc(var(--phone-height) - 28px - var(--safe-b) - env(safe-area-inset-top))}
+  .short-keyboard #sheet[open] {padding-block:4px}
+  .short-keyboard #sheet #form {
+    display:block;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:6px 62px;
+    max-height:calc(var(--phone-height) - 20px - env(safe-area-inset-top))
+  }
+  .short-keyboard #sheet #form #fields {overflow:visible;margin-inline:0}
+  .short-keyboard #sheet #form > .bar {
+    position:sticky;bottom:0;z-index:4;padding:5px 0 0;border-top:1px solid var(--line)
+  }
   #library[open] {display:flex;flex-direction:column}
   #library #catalog {min-height:0;overflow-y:auto;overscroll-behavior:contain}
   #library :is(.panelhead,#search) {flex:none}
