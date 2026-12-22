@@ -43,6 +43,7 @@ function unwrap(result){
 export function connect(ctx){
   const {uid,store,firstKey,roomsKey}=ctx;
   const callback=location.hash.includes('access_token=')||location.hash.includes('error_description=');
+  const emailReturn=callback&&location.hash.includes('access_token=');
   const client=window.supabase.createClient(url,publishable,{
     auth:{storageKey:authKey,detectSessionInUrl:callback,flowType:'implicit'},
     global:{fetch:(input,init={})=>{
@@ -209,33 +210,80 @@ export function connect(ctx){
       badge.textContent='Reload';badge.onclick=()=>location.reload();return;
     }
     leaving=true;
-    try{sessionStorage.setItem('field-open-cloud','1');}catch{}
+    try{sessionStorage.setItem('field-open-cloud',emailReturn?'email':'1');}catch{}
     location.reload();
   }
   function login(){
-    show('Sign in to Field Studio');
+    const token=show('Sign in to Field Studio');
     const form=el('form'),email=field('Work email','email','username'),password=field('Password','password','current-password');
     const submit=el('button','Sign in','primary');
     const address=()=>email.lastChild.value.trim().toLowerCase();
-    const link=button('Email me a sign-in link',async()=>{
+    const link=el('button','Email me a sign-in link'),reset=el('button','Forgot password?');
+    link.type=reset.type='button';
+    const again=hint('');
+    const pauseKey='field-email-wait';
+    let until=0,busy=false,timer;
+    try{until=Math.min(Date.now()+60000,Number(localStorage.getItem(pauseKey))||0);}catch{}
+    const refresh=()=>{
+      clearTimeout(timer);
+      if(token!==epoch)return;
+      const seconds=Math.ceil((until-Date.now())/1000);
+      submit.disabled=busy;email.lastChild.readOnly=busy;
+      link.disabled=reset.disabled=busy||seconds>0;
+      again.hidden=seconds<=0;
+      if(seconds>0){
+        again.textContent='You can request another email in '+seconds+' s.';
+        timer=setTimeout(refresh,1000);
+      }
+    };
+    const pause=()=>{
+      until=Date.now()+60000;
+      try{localStorage.setItem(pauseKey,String(until));}catch{}
+    };
+    const send=async recovery=>{
+      if(busy||!email.lastChild.reportValidity())return;
+      if(!navigator.onLine){note('Connect to the internet to request an email.',true);return;}
+      const to=address();
+      const site='https://sunrooof-field-studio.vercel.app/';
+      busy=true;refresh();note('Requesting email…');
+      try{
+        const res=recovery?await client.auth.resetPasswordForEmail(to,{redirectTo:site}):
+          await client.auth.signInWithOtp({email:to,options:{emailRedirectTo:site}});
+        unwrap(res);
+        pause();
+        if(token!==epoch)return;
+        const subject=recovery?'Reset Password':'Magic Link or Confirm your email address';
+        note('Request accepted for '+to+'. Look for Supabase Auth in Inbox or Spam ('+subject+'). Open the newest link in this browser. Use it only once.');
+      }catch(e){
+        if(token!==epoch)return;
+        if(e.status===429){
+          pause();note('Too many email requests. Check your latest email or sign in with your password. If the limit continues, try again later.',true);
+        }else note(e.code==='email_address_not_authorized'?'Email delivery is restricted. Ask your admin to check mail settings.':
+          'Could not request an email. Check your work email and internet connection.',true);
+      }finally{busy=false;refresh();}
+    };
+    link.onclick=()=>send(false);
+    reset.onclick=()=>{
       if(!email.lastChild.reportValidity())return;
-      note('Requesting a secure link…');
-      const res=await client.auth.signInWithOtp({email:address(),options:{emailRedirectTo:'https://sunrooof-field-studio.vercel.app/'}});
-      if(res.error&&res.error.status===429)throw res.error;
-      if(res.error)throw Error('Cannot send a link. Check the approved address, connection and email delivery settings.');
-      note('If approved, check your inbox. Open the Supabase link on this device, then set a Field Studio password.');
-    });
+      if(confirm('Send a password reset link to '+address()+'?'))send(true);
+    };
     form.onsubmit=async e=>{
-      e.preventDefault();submit.disabled=true;
+      e.preventDefault();
+      if(busy)return;
+      busy=true;refresh();
       try{
         unwrap(await client.auth.signInWithPassword({email:address(),password:password.lastChild.value}));
         reloadAccount();
-      }catch(e){note(explain(e),true);}
-      finally{submit.disabled=false;}
+      }catch(e){
+        if(token===epoch)note(e.code==='invalid_credentials'||e.code==='email_not_confirmed'||/invalid login credentials/i.test(e.message)?
+          'Check your work email and Field Studio password. First time? Use the email link below. To set a new password, tap Forgot password.':
+          !navigator.onLine?'Connect to the internet to sign in.':explain(e),true);
+      }finally{busy=false;refresh();}
     };
     form.append(email,password,submit);
-    body.append(hint('First time here? Enter your approved email and use the link below. Your Supabase dashboard password is separate.'),form,link,
-      hint('You can also keep drawing offline. Existing rooms stay on this device until you choose to copy them.'));
+    body.append(hint('Use your Field Studio password. First time? Enter only your work email and tap Email me a sign-in link.'),form,link,reset,again,
+      hint('Your drawings stay on this device until you choose to copy them to Cloud rooms.'));
+    refresh();
   }
   function passwordForm(){
     const panel=el('details'),wrap=field('New password','password','new-password');
@@ -358,7 +406,7 @@ export function connect(ctx){
     }catch{panel.append(hint('Check your device room backups.'));}
     return panel.childElementCount>1?panel:null;
   }
-  async function dashboard(){
+  async function dashboard(setup=false){
     if(!uid)return login();
     const token=show('Cloud rooms');
     const email=JSON.parse(localStorage.getItem(authKey))?.user?.email;
@@ -368,7 +416,13 @@ export function connect(ctx){
     const device=deviceRooms();
     if(device)body.append(device);
     const list=el('section');
-    body.append(list,passwordForm(),button('Sign out on this device',signOut),hint('Signing out removes synced copies from this device. Guest rooms stay here.'));
+    const passwordPanel=passwordForm();
+    if(setup===true){
+      passwordPanel.open=true;
+      heading.after(passwordPanel);
+      note('Signed in. Set a Field Studio password here to sign in without email next time.');
+    }
+    body.append(list,...(setup===true?[]:[passwordPanel]),button('Sign out on this device',signOut),hint('Signing out removes synced copies from this device. Guest rooms stay here.'));
     list.append(hint(navigator.onLine?'Checking for updates…':'Offline. Reopen saved rooms from the room menu.'));
     if(!navigator.onLine)return;
     try{
@@ -463,10 +517,10 @@ export function connect(ctx){
     if(error){problem=explain(error);paint();}
     const open=sessionStorage.getItem('field-open-cloud');
     sessionStorage.removeItem('field-open-cloud');
-    if(callback&&!data?.session){login();note('Link expired or invalid. Request another link.',true);return;}
+    if(callback&&!data?.session){login();note('This link has expired or was already used. Enter your work email and request a new link.',true);return;}
     if(!uid)return;
     active=true;
-    if(open||callback)dashboard().catch(e=>note(explain(e),true));
+    if(open||callback)dashboard(open==='email'||emailReturn).catch(e=>note(explain(e),true));
     else refresh();
   }).catch(e=>{problem=explain(e);paint();});
   async function quotationFile(){
