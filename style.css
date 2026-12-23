@@ -1124,6 +1124,9 @@ label.inline-check {display:flex;align-items:center;gap:8px}
     max-height:calc(var(--phone-height) - 20px - env(safe-area-inset-top))
   }
   .short-keyboard #sheet #form #fields {overflow:visible;margin-inline:0}
+  .short-keyboard #sheet #fields label:focus-within {font-size:14px;line-height:1.2;row-gap:2px}
+  .short-keyboard #sheet #fields label:focus-within input {margin-top:2px;scroll-margin-top:22px}
+  .short-keyboard #sheet #form > .bar button {min-height:44px;padding-block:4px}
   .short-keyboard #sheet #form > .bar {
     position:sticky;bottom:0;z-index:4;padding:5px 0 0;border-top:1px solid var(--line)
   }

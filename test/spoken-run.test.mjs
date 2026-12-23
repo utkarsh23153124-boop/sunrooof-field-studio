@@ -53,3 +53,28 @@ test('incomplete or conflicting dictation never chooses a size or wall by guessi
   assert.throws(()=>resolveRun(sample,[...walls.slice(0,2),walls[1],...walls.slice(2)],viewPose(),3200));
   assert.throws(()=>fitRunFaces(walls,resolveRun({...sample,gap:6100},walls,viewPose(),3200)));
 });
+
+test('keep leading sizes and wall distances separate through placement for all five tools',()=>{
+  for(const [name,width,kind] of [['Beam',300,'Beam'],['AC duct',250,'Duct'],['Pipe',100,'Pipe'],
+      ['AC pipe',120,'ACPipe'],['Fire pipe',80,'FirePipe']]){
+    const dim=kind.endsWith('Pipe')?'diameter':'width';
+    for(const text of [
+      name+' '+width+' mm '+dim+', 500 mm from the right wall, drop 350 mm',
+      name+' '+width+' mm '+dim+' 500 mm from W2 drop 350 mm',
+      name+' 500 mm from right wall '+width+' mm '+dim+' drop 350 mm',
+      name+' right wall gap 500 mm '+dim+' '+width+' mm drop 350 mm',
+      name+' '+width+' मिमी '+(dim==='width'?'चौड़ाई':'व्यास')+' दाईं दीवार से 500 मिमी ड्रॉप 350 मिमी',
+      'Right wall se 500 mm par '+width+' mm '+dim+' ki '+name+' lagao drop 350 mm'
+    ]){
+      const run=resolveRun(parseRun(text),walls,viewPose(),3200);
+      const f=addFeature(walls,[],fitRunFaces(walls,run));
+      assert.deepEqual([f.kind,f.wall,f.gap,f.width,f.drop],[kind,1,500,width,350],text);
+    }
+  }
+});
+test('ambiguous or conflicting measurements cannot silently move a run',()=>{
+  assert.throws(()=>parseRun('Beam right wall 300 width 500 drop 250'),/Give each/);
+  assert.throws(()=>parseRun('Pipe 100 diameter 500 drop 350 left wall'));
+  assert.throws(()=>parseRun('Beam 300 width 500 from right wall 450 gap 250 drop'));
+  assert.deepEqual(parseRun('beam 30 cm width 0.5 m from right wall drop 250 mm'),sample);
+});

@@ -199,7 +199,7 @@ function syncPhoneViewport(){
   root.style.setProperty('--phone-height',raised?height+'px':'100dvh');
   root.style.setProperty('--phone-inset',raised?hidden+'px':'0px');
   root.classList.toggle('keyboard-open',raised);
-  root.classList.toggle('short-keyboard',raised&&height<285&&narrowWorkspace.matches);
+  root.classList.toggle('short-keyboard',raised&&height<320&&narrowWorkspace.matches);
   if(!raised||!narrowWorkspace.matches)return;
   const input=document.activeElement;
   if(!input?.matches('input,textarea'))return;
@@ -215,10 +215,15 @@ function syncPhoneViewport(){
 function keepShortFieldVisible(input){
   if(!input?.matches('.short-keyboard #sheet[open] #fields :is(input,textarea,select)'))return false;
   const form=$('form'),rect=input.getBoundingClientRect();
-  const top=form.getBoundingClientRect().top+4;
-  const bottom=form.querySelector('.bar').getBoundingClientRect().top-5;
+  const top=form.getBoundingClientRect().top+2;
+  const bottom=form.querySelector(':scope > .bar').getBoundingClientRect().top-2;
+  // Browser focus scrolling reveals just the input. Keep its measurement
+  // name and unit in view too, without scrolling under the pinned actions.
+  const label=input.labels?.[0]||input.closest('label');
+  const start=Math.min(rect.top,label?.getBoundingClientRect().top??rect.top);
+  const visibleTop=Math.max(start,rect.bottom-(bottom-top));
   if(rect.bottom>bottom)form.scrollTop+=rect.bottom-bottom;
-  else if(rect.top<top)form.scrollTop+=rect.top-top;
+  else if(visibleTop<top)form.scrollTop+=visibleTop-top;
   return true;
 }
 window.visualViewport?.addEventListener('resize',syncPhoneViewport);
@@ -409,7 +414,7 @@ function wallDimension(n,w,sign,scale,font,boxes,editable){
   const text=svg('text',{'data-wall':w.index,'font-size':font,'font-weight':600,
     'text-anchor':'middle',fill:'#35454a',stroke:'#fffefa','paint-order':'stroke','stroke-width':3/scale,
     y:font*.34,x:0},wallDisplayLabel(w,measureUnit,true));
-  const width=labelWidth(text);
+  const width=labelWidth(text)+(narrowWorkspace.matches&&!printView?6/scale:0);
   if(length<width*scale+14){text.remove();return false;}
   const a=w.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),offset=20/scale;
   const x=n.p.x+sign*s*offset,y=n.p.y-sign*c*offset;
@@ -612,6 +617,66 @@ function ductLabelShift(frame,boxes,left,right,top,bottom,pad){
   const shifts=row.flatMap(b=>[b.left-right-pad,b.right-left+pad]).sort((a,b)=>Math.abs(a)-Math.abs(b));
   return shifts.find(x=>fits(x)&&!row.some(b=>left+x<b.right+pad-1e-6&&right+x>b.left-pad+1e-6))??0;
 }
+// Place phone callouts in drawing coordinates so both the leader and its
+// tap target follow zoom, rotation and mirroring. Never change survey geometry.
+function phoneCallouts(paths,walls,boxes,scale,bounds,editable){
+  const px=1/scale,blocked=[];
+  for(const path of paths){
+    if(!visibleLayer(path.layer))continue;
+    const points=path.points.concat(path.extrema||[]);
+    const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+    const pad=(path.layer==='Wall'?7:2)*px;
+    blocked.push({left:Math.min(...xs)-pad,right:Math.max(...xs)+pad,
+      top:Math.min(...ys)-pad,bottom:Math.max(...ys)+pad});
+  }
+  // The product overlay is drawn later. Keep callouts out of its space.
+  if(document.body.classList.contains('planning')&&walls.length){
+    const corners=walls.flatMap(w=>[w.start,w.end,...arcExtrema(w)]);
+    const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
+    blocked.push({left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)});
+  }
+  return (anchor,rows,target,normal)=>{
+    const font=(outdoor.checked?13:11.5)*px,line=font*1.18;
+    const labels=rows.map((row,i)=>svg('text',{x:0,y:(i-(rows.length-1)/2)*line+font*.33,
+      'font-size':font,'font-weight':550,'text-anchor':'middle',fill:'#213f42'},row));
+    const w=Math.max(...labels.map(labelWidth))*.54+3*px,h=rows.length*line/2+2*px;
+    const wall=target['data-wall']!=null;
+    const dirs=normal?[normal]:[{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+    const overlaps=b=>x-w<b.right&&x+w>b.left&&y-h<b.bottom&&y+h>b.top;
+    let x,y;
+    // Search in short lanes parallel to the wall before trying a longer leader.
+    for(const reach of [12,32,52,72])for(const shift of [0,-18,18,-40,40,-70,70,-96,96])for(const d of dirs){
+      x=anchor.x+d.x*(w+reach*px)-d.y*shift*px;
+      y=anchor.y+d.y*(h+reach*px)+d.x*shift*px;
+      if(x+w<bounds.xmin||x-w>bounds.xmax||y+h<bounds.ymin||y-h>bounds.ymax)continue;
+      x=Math.max(bounds.xmin+w,Math.min(x,bounds.xmax-w));
+      y=Math.max(bounds.ymin+h,Math.min(y,bounds.ymax-h));
+      if(x+w>bounds.xmax||y+h>bounds.ymax||boxes.some(overlaps)||blocked.some(overlaps))continue;
+      const endX=Math.max(x-w,Math.min(anchor.x,x+w)),endY=Math.max(y-h,Math.min(anchor.y,y+h));
+      // Route around the preceding dimension at a stepped corner.
+      const crosses=(a,b)=>boxes.some(box=>Math.min(a.x,b.x)<box.right&&Math.max(a.x,b.x)>box.left&&
+        Math.min(a.y,b.y)<box.bottom&&Math.max(a.y,b.y)>box.top);
+      const end={x:endX,y:endY};
+      let leader='M'+anchor.x+' '+anchor.y;
+      if(crosses(anchor,end)){
+        const exit={x:anchor.x+d.x*7*px,y:anchor.y+d.y*7*px};
+        const elbow=Math.abs(d.x)>Math.abs(d.y)?{x:exit.x,y:endY}:{x:endX,y:exit.y};
+        if(crosses(anchor,exit)||crosses(exit,elbow)||crosses(elbow,end))continue;
+        leader+='L'+exit.x+' '+exit.y+'L'+elbow.x+' '+elbow.y;
+      }
+      svg('path',{d:leader+'L'+endX+' '+endY,fill:'none',stroke:'#547473','stroke-width':px,'pointer-events':'none'});
+      const attrs=editable&&wall?{'data-edit-wall':target['data-wall'],class:'wall-measure',role:'button',
+        tabindex:0,'aria-label':'Edit wall measurement '+rows[0]}:{};
+      const group=svg('g',{...target,...attrs,'data-callout':wall?'wall':normal?'opening':'pipe',
+        transform:'translate('+x+' '+y+') '+labelTransform(0,pose)});
+      group.append(svg('rect',{x:-w,y:-h,width:w*2,height:h*2,fill:'#fffefa',rx:3*px}),...labels);
+      boxes.push({left:x-w-2*px,right:x+w+2*px,top:y-h-2*px,bottom:y+h+2*px});
+      return true;
+    }
+    labels.forEach(el=>el.remove());
+    return false;
+  };
+}
 function draw(){
   clearTimeout(settleView);
   const {walls,paths,notes}=displayedScene();
@@ -733,8 +798,13 @@ function draw(){
       if(frame&&beamCaption(f,frame,scale,compactNotes?11/scale:labelSize,labelBoxes,{'data-object':f===lastValid?'draft':features().indexOf(f)}))captioned.add(f);
     }
   }
-  // Reserve each wall dimension before placing its opening callouts.
-  for(const n of [...notes.filter(n=>n.wallIndex!=null),...notes.filter(n=>n.wallIndex==null)]){
+  // Reserve long dimensions before trying to place the smaller callouts.
+  const useCallouts=narrowWorkspace.matches&&!printView&&!selected&&!placement&&!pickingRun&&
+    !$('allLabels').checked&&zoom<1.65;
+  const callout=useCallouts&&phoneCallouts(paths,walls,labelBoxes,scale,{xmin,xmax,ymin,ymax},editableLabels);
+  const wallNotes=notes.filter(n=>n.wallIndex!=null);
+  if(callout)wallNotes.sort((a,b)=>walls[b.wallIndex].length-walls[a.wallIndex].length);
+  for(const n of [...wallNotes,...notes.filter(n=>n.wallIndex==null)]){
     if(captioned.has(n.feature))continue;
     if(n.headIndex!=null||n.outletIndex!=null||headEdit&&!printView)continue;
     if(!visibleLayer(n.feature?.kind||'Wall')&&n.feature!==selected)continue;
@@ -748,7 +818,19 @@ function draw(){
     if(selected || placement || pickingRun || (!printView && !$('showSizes').checked && n.feature))continue;
     if(n.wallIndex!=null&&closedPlan&&!walls[n.wallIndex].rise&&
        wallDimension(n,walls[n.wallIndex],winding,scale,labelSize,labelBoxes,editableLabels))continue;
+    if(callout&&closedPlan&&n.wallIndex!=null&&!walls[n.wallIndex].rise){
+      const w=walls[n.wallIndex],angle=w.angle*Math.PI/180;
+      callout(n.p,[wallDisplayLabel(w,measureUnit,true)],target,
+        {x:winding*Math.sin(angle),y:-winding*Math.cos(angle)});
+      continue;
+    }
     if(compactNotes&&n.feature&&!['Column','SunkenSlab','WallCutout'].includes(n.feature.kind))continue;
+    if(callout&&closedPlan&&['Window','Door'].includes(n.feature?.kind)&&!walls[n.feature.wall].rise){
+      const f=n.feature,angle=walls[f.wall].angle*Math.PI/180;
+      callout(n.p,[featureName(f),(f.approximate?'≈ ':'')+measure(f.span)],target,
+        {x:winding*Math.sin(angle),y:-winding*Math.cos(angle)});
+      continue;
+    }
     const compact=narrowWorkspace.matches&&!printView&&zoom===1;
     const ss=n.feature?.kind==='SunkenSlab';
     const label=ss?'SS'+(features().filter(o=>o.kind==='SunkenSlab').indexOf(n.feature)+1||'')+' · '+sizeText(n.feature):n.feature?featureName(n.feature)+' · '+sizeText(n.feature):
@@ -765,6 +847,19 @@ function draw(){
         f.underside!=null?'Underside '+f.underside+' mm above floor':
         f.kind==='AC'&&f.heightReading?.from==='floor'?f.heightReading.mm+' mm above floor':'';
       if(line)labels.push(svg('text',{...target,x:n.p.x,y:n.p.y+labelSize*.86,'font-size':labelSize*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},line));
+    }
+    if(callout&&pipeKinds.has(n.feature?.kind)&&!n.feature.route&&!n.feature.outline){
+      const f=n.feature;
+      // Keep diameter and the measured level together, clear of the pipe outline.
+      const rows=[(f.approximate?'≈ ':'')+featureName(f),...sizeText({...f,approximate:false}).split(' · ')];
+      if(labels[1])rows.push(labels[1].textContent.replace(' below slab',''));
+      if(!callout(n.p,rows,target)){
+        // In a narrow margin retain the diameter and level. The full run
+        // length is also available on selection or when zoomed in.
+        callout(n.p,rows.filter(row=>!row.endsWith(' run')),target);
+      }
+      labels.forEach(el=>el.remove());
+      continue;
     }
     const bounds=labels.map(label=>{
       // Small optical font sizes can be wider than the cached 100px estimate.
@@ -3996,6 +4091,14 @@ board.onpointerdown=e=>{
 function anchorPinch(){
   pinch={...touchSpan(),zoom,pan:{...pan},scale:planScale(),rect:board.getBoundingClientRect()};
 }
+// A short movement on a fitted plan may span hundreds of millimetres.
+function touchDragDistance(start){
+  // Only tighten the threshold for moving an existing selected shape.
+  // Keep the normal tap tolerance on labels, handles and sketch tools.
+  const target=start.target.closest('[data-object]')?.dataset.object;
+  const selected=placement&&(target==='draft'||(placement.original&&features()[Number(target)]===placement.original));
+  return selected&&!placement.resizing&&!start.target.closest('[data-gap],[data-run-end]')?4:6;
+}
 function finishTouch(e,cancel){
   if(!touches.delete(e.pointerId))return false;
   const tap=firstTouch;firstTouch=null;
@@ -4004,7 +4107,12 @@ function finishTouch(e,cancel){
     else if(touches.size===2)anchorPinch();
     return true;
   }
-  if(tap&&!cancel)beginPress(tap);
+  if(tap&&!cancel){
+    const threshold=touchDragDistance(tap);
+    beginPress(tap);
+    // Some touch screens only deliver the final position on release.
+    if(move?.id===e.pointerId&&Math.hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)>=threshold)handleMove(e);
+  }
   return false;
 }
 function spanGesture(e,r){
@@ -4155,7 +4263,13 @@ function beginPress(e){
     if(mouse)board.setPointerCapture(e.pointerId);
     return;
   }
-  if(e.target.dataset.gap){$('guideValues').querySelector('[data-side='+e.target.dataset.gap+']')?.click();return;}
+  if(e.target.dataset.gap){
+    const side=e.target.dataset.gap;
+    const reading=()=>$('guideValues').querySelector('[data-side='+side+']')?.click();
+    if(mouse)reading();
+    else drag={id:e.pointerId,x:e.clientX,y:e.clientY,tapOnly:true,reading};
+    return;
+  }
   // Opening the mobile controls changes the canvas height and position.
   // Use the pointer-down transform for the entire drag, including its first frame.
   const dragTransform=planWorld.getScreenCTM().inverse();
@@ -4284,7 +4398,7 @@ function handleMove(e){
       return;
     }
     if(firstTouch){
-      if(Math.hypot(e.clientX-firstTouch.clientX,e.clientY-firstTouch.clientY)<6)return;
+      if(Math.hypot(e.clientX-firstTouch.clientX,e.clientY-firstTouch.clientY)<touchDragDistance(firstTouch))return;
       const press=firstTouch;firstTouch=null;beginPress(press);
     }
   }
@@ -4403,13 +4517,16 @@ document.addEventListener('pointerdown',()=>{releasedOnPlan=null;},true);
 document.addEventListener('click',e=>{
   const release=releasedOnPlan;
   if(!release||!e.isTrusted||!e.detail||board.contains(e.target))return;
-  if(performance.now()-release.time<550&&Math.hypot(e.clientX-release.x,e.clientY-release.y)<12){
+  // On a busy phone the compatibility click can arrive after a long redraw.
+  // A genuine new tap has already cleared the release on pointerdown.
+  if(e.target.closest('#guideValues')||(e.pointerType==='touch'&&e.pointerId===release.id)||
+      Math.hypot(e.clientX-release.x,e.clientY-release.y)<12){
     e.preventDefault();e.stopImmediatePropagation();
   }
   releasedOnPlan=null;
 },true);
 board.onpointerup=e=>{
-  if(e.pointerType==='touch')releasedOnPlan={time:performance.now(),x:e.clientX,y:e.clientY};
+  if(e.pointerType==='touch')releasedOnPlan={id:e.pointerId,x:e.clientX,y:e.clientY};
   if(queuedMove?.pointerId===e.pointerId)flushMove();
   if(finishTouch(e,false))return;
   if(postPlan&&panStart?.id===e.pointerId&&panStart.gap&&withinLabelTap(panStart,e)){

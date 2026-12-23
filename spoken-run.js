@@ -12,7 +12,7 @@ const aliases=[
   [/दीवार|वाल|deewar|diwar/g,'wall'],[/बीम/g,'beam'],[/पाइप/g,'pipe'],[/फायर|फ़ायर/g,'fire'],
   [/एसी|ए सी/g,'ac'],[/डक्ट/g,'duct'],[/चौड़ाई|चौड़ाई|चौड़[ाी]|विड्थ|चौडाई|विथ|chodai|chaudai/g,'width'],
   [/व्यास|डायमीटर|डायामीटर/g,'diameter'],[/ड्रॉप|ड्राप/g,'drop'],[/दूरी|गैप|doori|distance/g,'gap'],
-  [/लगाओ|लगाना|लगाएं|रखो|पर|की|का|से|और|को|है|वाली|एक/g,' ']
+  [/लगाओ|लगाना|लगाएं|रखो|पर|की|का|और|को|है|वाली|एक/g,' ']
 ];
 const types={'beam':'Beam','duct':'Duct','ac duct':'Duct','pipe':'Pipe','fire pipe':'FirePipe','ac pipe':'ACPipe'};
 const directions=['right','bottom','left','top'];
@@ -20,44 +20,53 @@ export function parseRun(text,unit='mm'){
   const fail=()=>{throw Error('Check the wall, gap, width and drop. Use numbers and units.');};
   if(typeof text!=='string'||text.length>300)fail();
   let s=text.normalize('NFC').toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406))
-    .replace(/[।.]\s*$/,'').replace(/,(?!\d)/g,' ');
+    .replace(/[।.]\s*$/,'');
+  if(/[+@#~!-]|\d,\d/.test(s))fail();
+  s=s.replace(/,/g,' # ');
   for(const [pattern,value] of aliases)s=s.replace(pattern,' '+value+' ');
-  s=s.replace(/\b(?:add|place|please|a|the|at|from|of|away|and|with|is|side|se|lagao|par|pe|ki|ka|wali|ek|laga|do)\b/g,' ')
+  s=s.replace(/\b(?:add|place|please|a|the|at|of|away|and|with|is|side|lagao|par|pe|ki|ka|wali|ek|laga|do)\b/g,' ')
     .replace(/\s+/g,' ').trim();
-  if(/[0-9],[0-9]|[+@#-]/.test(s))fail();
   const matches=[...s.matchAll(/\b(?:(?:ac|fire) )?(?:pipe|duct)\b|\bbeam\b/g)];
   if(matches.length!==1||!types[matches[0][0]])fail();
   const kind=types[matches[0][0]];
   s=s.replace(matches[0][0],' # ');
   const ref=s.match(/\b(?:w\s*|wall\s+)([1-9]\d?)\b|\b(left|right|top|bottom)\b(?:\s+wall\b)?/);
   if(!ref)fail();
-  s=s.replace(ref[0],' # ').replace(/\s+/g,' ').trim();
+  s=s.replace(ref[0],' ! ').replace(/\s+/g,' ').trim();
   const values=[];
   s=s.replace(/\d+(?:\.\d+)?\s*(?:mm|cm|ft|in|m)?\b/g,v=>{
     values.push(parseLength(v,unit));return ' @ ';
   }).replace(/\s+/g,' ').trim();
-  // “300 mm wide” belongs to width even before an unlabelled wall gap.
-  // Keep object and wall boundaries until suffixes like “100 diameter pipe”
-  // have been paired. Otherwise the following gap could be read as the size.
-  s=s.replace(/@ wide\b/g,'width @').replace(/@ (width|diameter) #/g,'$1 @ #')
-    .replace(/#/g,' ').replace(/\s+/g,' ').trim();
-  const readings={};
-  const tokens=s.split(' ');
-  const label=t=>['width','diameter','drop','gap'].includes(t);
-  // Accept “gap 500 width 300 drop 250” or “500, 300 wide, drop 250”.
-  for(let i=0;i<tokens.length;){
-    let key;
-    if(label(tokens[i])){
-      key=tokens[i++];if(tokens[i++]!=='@')fail();
-    }else if(tokens[i++]==='@'){
-      if(label(tokens[i])&&tokens[i+1]!=='@')key=tokens[i++];
-      else key='gap';
-    }else fail();
-    if(key==='diameter'){if(!kind.endsWith('Pipe'))fail();key='width';}
-    if(key in readings)fail();
-    readings[key]=values.shift();
+  if(values.length!==3)fail();
+  // Keep “500 from W2” bound to the wall, even when the size comes
+  // first. A comma, wall or object separates neighbouring readings.
+  const tokens=s.replace(/@ from !/g,'~ !').replace(/\bfrom !/g,'!')
+    .replace(/! (?:se|से) @/g,'! ~').replace(/(?:\bse\b|से) /g,'')
+    .replace(/@ wide\b/g,'width @').split(' ');
+  const solutions=[];
+  function pair(i,n,fields){
+    while(tokens[i]==='#'||tokens[i]==='!')i++;
+    if(i===tokens.length){
+      if(n===3)solutions.push(fields);
+      return;
+    }
+    const take=(label,number,count)=>{
+      if(label==='diameter'&&kind.endsWith('Pipe'))label='width';
+      if(!['width','gap','drop'].includes(label)||label in fields)return;
+      if(number!=='@'&&!(number==='~'&&label==='gap'))return;
+      pair(i+count,n+1,{...fields,[label]:values[n]});
+    };
+    // Both “width 300” and “300 width” are natural. Only the wall
+    // distance may omit its label. Reject competing interpretations.
+    take(tokens[i],tokens[i+1],2);
+    take(tokens[i+1],tokens[i],2);
+    take('gap',tokens[i],1);
   }
-  if(!(readings.gap>=0&&readings.width>0&&readings.drop>0)||values.length)fail();
+  pair(0,0,{});
+  if(solutions.length>1)throw Error('Give each number a name, like gap 500 mm, width 300 mm, drop 250 mm.');
+  if(!solutions.length)fail();
+  const [readings]=solutions;
+  if(!(readings.gap>=0&&readings.width>0&&readings.drop>0))fail();
   return {kind,wall:ref[1]?Number(ref[1])-1:ref[2],...readings};
 }
 
@@ -133,7 +142,7 @@ export function installDictation($,unit,prepare){
     let preview;
     try{preview=prepare(field.value);}
     catch(err){
-      status.textContent=hi?(err.message.includes('wall number')?'दीवार का नंबर बोलें, जैसे W2।':'दीवार, दूरी, चौड़ाई और ड्रॉप जाँचें। नाप अंकों में दें।'):err.message;
+      status.textContent=hi?(err.message.startsWith('Give each')?'हर नाप का नाम पहले बोलें। जैसे दूरी 500 मिमी, चौड़ाई 300 मिमी, ड्रॉप 250 मिमी।':err.message.includes('wall number')?'दीवार का नंबर बोलें, जैसे W2।':'दीवार, दूरी, चौड़ाई और ड्रॉप जाँचें। नाप अंकों में दें।'):err.message;
       return;
     }
     dialog.close();preview();
