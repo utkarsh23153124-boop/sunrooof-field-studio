@@ -24,6 +24,7 @@ export function workspace(uid){
 export function editRecord(data,base,uid){
   const record={actions:data.actions,history:data.history||[]};
   if(data.post)record.post=data.post;
+  if(data.timeline)record.timeline=data.timeline;
   if(uid)record.sync={id:base?.id||crypto.randomUUID(),revision:base?.revision||0,
     mutation:crypto.randomUUID(),pending:true};
   return JSON.stringify(record);
@@ -77,9 +78,12 @@ function validateUpload({sync,actions,post}){
   const validLayout=()=>{
     if(!Array.isArray(post.placements)||!Array.isArray(post.regions))return false;
     if(post.cleared===true)return post.mode==='marked'&&!post.placements.length&&!post.regions.length;
+    const pending=post.pendingFit===true&&post.review===true&&Number.isFinite(post.minimum)&&post.minimum>0&&
+      post.minimum<=50000&&typeof post.underBeams==='boolean'&&(post.mode==='marked')===!!post.regions.length;
+    if(post.pendingFit&&!pending)return false;
     return post.format==='sunrooof-measured-post-v1'&&post.units==='mm'&&
       ['auto','size','marked','approved'].includes(post.mode)&&post.regions.every(box)&&
-      post.placements.length>0&&post.placements.every(p=>box(p)&&typeof p.code==='string'&&p.code.length>0);
+      (post.placements.length>0||pending&&!post.adjusted)&&post.placements.every(p=>box(p)&&typeof p.code==='string'&&p.code.length>0);
   };
   try{
     if(!uuid.test(sync?.id)||!uuid.test(sync.mutation)||!Number.isSafeInteger(sync.revision)||sync.revision<0||

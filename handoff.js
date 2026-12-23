@@ -95,8 +95,12 @@ export function reviewRoom(walls, objects, details) {
     const fields=verticalFields(f.kind);
     const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:field==='drop'?(f.kind==='Beam'?'beam drop from slab':'floor to bottom of '+featureName(f)):label.toLowerCase()}));
     const need=(field,label)=>missing.push({field,label});
+    if(f.kind==='SunkenSlab'&&!missing.length&&(!Number.isFinite(details.slab)||f.localSlab!=null||f.upperLevel!=null||
+      f.heightReading?.from==='beam'||measuredBeamDrop(f,details.slab,objects)==null))need('drop','main slab height and positive sunken slab drop');
     if(f.kind==='Beam'&&measuredBeamDrop(f,details.slab,objects)==null&&
       !objectProblems(walls,objects,f,details,null).length&&!missing.some(m=>m.field==='drop'))need('drop','positive beam drop');
+    if(f.heightReading?.from==='sunken'&&!objects.some(o=>o.kind==='SunkenSlab'&&!o.approximate&&o.uid===f.heightReading.slabId))
+      items.push({target:'height',index,blocking:true,text:'Check the sunken slab used for '+featureName(f)+'.'});
     const needsLevel=f.heightReading?.from!=='beam'&&(f.heightReading||f.drop!=null)&&bottomHeight(f,details.slab,objects)==null;
     if(needsLevel)need('drop','floor to slab or floor to bottom of the object');
     if(f.heightReading?.from==='beam' && bottomHeight(f,details.slab,objects)==null)
@@ -116,7 +120,7 @@ export function reviewRoom(walls, objects, details) {
       items.push({text:featureName(f)+' · '+problem+(recorded?' Intentional extension · '+recorded:''),
         target:'object',index,field,blocking:!recorded,canRecord:crosses,recorded:!!recorded});
     }
-    if(missing.length) items.push({...(f.kind==='Beam'&&missing.some(m=>m.field==='drop')?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
+    if(missing.length) items.push({...(['Beam','SunkenSlab'].includes(f.kind)&&missing.some(m=>m.field==='drop')?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
   }
   return items;
 }
@@ -126,12 +130,12 @@ export function roomFile(roomName, actions) {
   // independent check readings. Only use the older format for compatible rooms.
   const enhanced=actions.some(a=>a.outline || a.curveMethod || a.checks?.length ||
     a.offsetX!=null || a.underside!=null || a.localSlab!=null);
-  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
+  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.kind==='SunkenSlab'||a.heightReading?.from==='sunken')?11:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
 }
 
 export function openRoomFile(text) {
   const file=JSON.parse(text);
-  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10].includes(file.version)||file.units!=='mm')
+  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10,11].includes(file.version)||file.units!=='mm')
     throw Error('Choose a Field Studio room file in millimetres.');
   if(typeof file.roomName!=='string'||!file.roomName.trim()||file.roomName.length>64||/[\u0000-\u001f]/.test(file.roomName))
     throw Error('The room file has an invalid name.');

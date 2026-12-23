@@ -1,5 +1,6 @@
 import {screenScale,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {parseLength,formatLength,units as lengthUnits} from './model.js';
+import {EditHistory} from './edit-history.js';
 export {markEditor} from './marked-areas.js';
 // The private planner supplies the same panel and glazing geometry as the
 // pre-layout. Keep coordinates in millimetres right up to the SVG transform.
@@ -193,7 +194,7 @@ export function gapInspector(ctx){
   const editable=state.mode!=='approved';
   function edit(side,refs=shown.refs){
     const {units,index}=shown;
-    const working={...frame,underBeams:ctx.underBeams,underDucts:true};
+    const working={...frame,previewSlabs:true,underBeams:ctx.underBeams,underDucts:true};
     editProductGap(ctx,working,units,index,refs,side,(next,active)=>{
       state.redo({[state.mode==='size'?'manual':'adjusted']:next,active,editing:null,family:next[0].family});
     });
@@ -355,14 +356,30 @@ export function manualEditor(ctx){
   value.placeholder='Distance';value.inputMode='decimal';
   form.append(side,value,el('button','Set'));
   controls.append(message,actions,precise);panel.append(controls);
-  const working={...frame,underBeams,underDucts:true};
+  const working={...frame,previewSlabs:true,underBeams,underDucts:true};
   const validate=()=>geometry.checkExact(working,list,params,slab,design(list[0].family).installationDrop,minimum);
   const save=()=>{
     if(check.issues.length)return;
     state.redo({[state.adjusted?'adjusted':'manual']:list,active:index,editing:null,family:list[0].family});
   };
   const undo=()=>state.redo({editing:null,active:Math.max(0,Math.min(index,base.length-1))});
+  const pending=new EditHistory();
+  const syncDraft=()=>{
+    state.draftPast=pending.past.length;
+    state.draftFuture=pending.future.length;
+    state.historyButtons();
+  };
+  const remember=()=>{
+    pending.push(structuredClone({list,index,editing}));
+    syncDraft();
+  };
+  state.travelDraft=forward=>{
+    const target=pending.travel(forward,structuredClone({list,index,editing}));
+    if(!target)return false;
+    list=target.list;index=target.index;edit();syncDraft();return true;
+  };
   const rotate=()=>{
+    remember();
     const u=list[index];
     list[index]=geometry.exactProduct(catalog,engine,{...u,rotated:!u.rotated},centre(u));
     edit();
@@ -390,6 +407,7 @@ export function manualEditor(ctx){
     refresh();
   }
   function move(x,y){
+    if(!press)remember();
     list[index]={...list[index],x,y};edit();
   }
   form.onsubmit=e=>{
@@ -437,6 +455,7 @@ export function manualEditor(ctx){
     const u=list[index],inside=hit(u,p);
     press={id,p,inside,release,prior:editing?u:null,dx:inside?p.x-u.x:u.w/2,dy:inside?p.y-u.y:u.h/2};
     state.productPress=press;
+    press.before=structuredClone({list,index,editing});
     if(!inside)at(p);
     return true;
   };
@@ -448,6 +467,9 @@ export function manualEditor(ctx){
     }
     if(!finish)return;
     press.release();
+    if(editing&&commit.disabled&&JSON.stringify(press.before.list)!==JSON.stringify(list)){
+      pending.push(press.before);syncDraft();
+    }
     state.productPress=press=null;
     if(editing&&!commit.disabled)save();
   };
@@ -510,7 +532,7 @@ function openAlignment(ctx,shown){
   const {state,geometry,frame,board,panel,measure,showProduct,minimum,slab,params,catalog,underBeams,parse,paintAreas}=ctx;
   if(state.alignment||!shown)return;
   const original=shown.units,active=shown.index;
-  const working={...frame,underBeams,underDucts:true};
+  const working={...frame,previewSlabs:true,underBeams,underDucts:true};
   const drop=catalog.designs.find(d=>d.code===original[0].family).installationDrop;
   let units=original,index=active,refs,selected=-1,check,drag;
   const boxNow=()=>geometry.alignmentBox(units,index);

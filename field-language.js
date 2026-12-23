@@ -1,5 +1,11 @@
 // UI copy only. Keep unit symbols, field values, drawing IDs and stored survey data unchanged.
 const phrases=`
+Sunken slab|नीची स्लैब
+Main slab|मुख्य स्लैब
+Drop from main slab|मुख्य स्लैब से नीचे तक का नाप
+Floor to bottom of sunken slab|फ़र्श से नीची स्लैब तक
+Draw a custom shape|खुद आकार बनाएँ
+Enter floor to main slab first. Then add the sunken slab.|पहले फ़र्श से मुख्य स्लैब तक का नाप डालें। फिर नीची स्लैब जोड़ें।
 Field Studio|फ़ील्ड स्टूडियो
 Offline ready|ऑफ़लाइन तैयार
 Local workspace|इस डिवाइस पर
@@ -48,7 +54,7 @@ Units|इकाई
 Layers|परतें
 Visible on plan|ड्रॉइंग में दिखाएँ
 Walls and openings|दीवारें और खुली जगह
-Beams and columns|बीम और कॉलम
+Beams, columns and slabs|बीम, कॉलम और स्लैब
 AC and grilles|एसी और जाली
 Pipes|पाइप
 Other objects|बाकी चीज़ें

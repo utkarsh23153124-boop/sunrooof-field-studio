@@ -304,7 +304,9 @@ export function installGuidance(){
   document.addEventListener('close',e=>{if(e.target!==viewer&&e.target.contains(panel))clear();},true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   window.addEventListener('pagehide',stop);
-  document.addEventListener('pointerdown',e=>{
+  // Keep the guide in place through touch release. Removing it on pointerdown
+  // can move a different button (e.g. To wall) under the finger before click.
+  document.addEventListener('click',e=>{
     if(!viewer.open&&field&&!field.closest('dialog')&&!panel.contains(e.target)&&!e.target.closest('.field-listen')&&!e.target.matches(measureFields))clear();
   },true);
   const observer=new MutationObserver(records=>{

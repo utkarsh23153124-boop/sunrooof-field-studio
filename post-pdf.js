@@ -1,5 +1,5 @@
 import {withSymbols} from './openings.js';
-import {exportDxf} from './model.js';
+import {drawingOrder,exportDxf} from './model.js';
 
 // A3 landscape, in typographic points. The plan is drawn at a uniform scale
 // from the same measured coordinates as the DXF, independent of screen zoom.
@@ -7,8 +7,8 @@ const W=1190.55,H=841.89,M=36;
 const mm=n=>Number(n.toFixed(3)).toString();
 const normal=s=>String(s).replace(/₹/g,'INR ').replace(/→/g,' to ').replace(/≈/g,'~')
   .replace(/′/g,"'").replace(/″/g,'"').replace(/\s+/g,' ').trim();
-const fills={Beam:0xd4efdc,Column:0x222b2b,Duct:0xd8edef,FirePipe:0xfde3e0,Grille:0xaacecf,ACPipe:0xe1f1f2};
-const pens={Wall:0x172c2c,WallGraphic:0x546663,Column:0x232f2c,Beam:0x307054,Sunrooof:0x94642e,
+const fills={SunkenSlab:0xede5fc,Beam:0xd4efdc,Column:0x222b2b,Duct:0xd8edef,FirePipe:0xfde3e0,Grille:0xaacecf,ACPipe:0xe1f1f2};
+const pens={SunkenSlab:0x7953a2,Wall:0x172c2c,WallGraphic:0x546663,Column:0x232f2c,Beam:0x307054,Sunrooof:0x94642e,
   Duct:0x167385,ACPipe:0x167385,Grille:0x167385,FirePipe:0xc92f38,Sprinkler:0xc92f38,
   Leaders:0x697e79,Dimensions:0x36635b,Keys:0x224742,Symbols:0xbe2734};
 
@@ -62,7 +62,7 @@ export async function layoutPdf(lib,scene,scenePath){
   const pos=p=>({x:x0+p.x*scale,y:y0-p.y*scale});
   const path=(d,pen,weight,fill)=>page.drawSvgPath(d,{x:x0,y:y0,scale,
     borderWidth:weight/scale,borderColor:color(pen),...(fill!=null?{color:color(fill)}:{})});
-  for(const shape of scene.paths){
+  for(const shape of drawingOrder(scene.paths)){
     if(shape.headPoint||shape.feature?.pointOnly)continue;
     const {layer,center,radius}=shape,pen=pens[layer]??0x465954;
     const fill=shape.closed?fills[layer]:null;

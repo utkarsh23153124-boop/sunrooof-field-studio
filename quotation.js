@@ -4,6 +4,7 @@ import {configure,quotationMaster,quotationCountries,countryDefaults} from './qu
 import {commercialMoney,commercialQuote,roomLine} from './quotation/commercial.js';
 import {quotationDocument,prepareQuotationLogo} from './quotation/quotation-document.js';
 import {withSymbols} from './openings.js';
+import {drawingOrder} from './model.js';
 import {arcExtrema} from './curves.js';
 
 let prices;
@@ -23,7 +24,7 @@ export function quoteLines(groups,catalog,room,floor){
 }
 // Build a clean plan from world coordinates, independent of pan, zoom and selection overlays.
 function proposalPlan(scene,product,scenePath){
-  const shapes=withSymbols(scene).paths;
+  const shapes=drawingOrder(withSymbols(scene).paths);
   const pts=scene.walls.flatMap(w=>[w.start,w.end,...arcExtrema(w)]).concat(shapes.flatMap(s=>s.points));
   const edges=k=>{const v=pts.map(p=>p[k]);return [Math.min(...v),Math.max(...v)]};
   const [l,r]=edges('x'),[t,b]=edges('y'),pad=Math.max(r-l,b-t)*.045;
@@ -35,9 +36,9 @@ function proposalPlan(scene,product,scenePath){
     if(s.center){
       el.setAttribute('cx',s.center.x);el.setAttribute('cy',s.center.y);el.setAttribute('r',s.radius||pad*.05);
     }else el.setAttribute('d',scenePath(s));
-    const fill={Column:'#262929',Beam:'#cdebd4',FirePipe:'#f9c9c5',Duct:'#dcebed'}[s.layer];
+    const fill={SunkenSlab:'#ede5fc',Column:'#262929',Beam:'#cdebd4',FirePipe:'#f9c9c5',Duct:'#dcebed'}[s.layer];
     el.setAttribute('fill',s.closed?fill||'#eff3f3':'none');
-    el.setAttribute('stroke',s.layer==='FirePipe'?'#bf3030':s.layer==='Wall'?'#203836':'#65837c');
+    el.setAttribute('stroke',s.layer==='SunkenSlab'?'#7953a2':s.layer==='FirePipe'?'#bf3030':s.layer==='Wall'?'#203836':'#65837c');
     el.setAttribute('stroke-width',s.layer==='Wall'?pad*.09:pad*.036);
     if(s.bulge&&s.layer==='Door'&&!s.feature.swing)el.setAttribute('stroke-dasharray',pad*.12);
     svg.append(el);

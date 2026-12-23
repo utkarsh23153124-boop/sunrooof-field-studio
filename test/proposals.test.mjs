@@ -49,7 +49,7 @@ test('invalid room references rejected before fetching customer plans',async()=>
   for(const rooms of [[],[{}],[ref,ref],Array(31).fill(ref)]){
     await assert.rejects(snapshot({rooms,remotes:[]},{}),{httpCode:400});
   }
-  for(const post of [undefined,{cleared:true},{review:true}]){
+  for(const post of [undefined,{cleared:true},{review:true},{pendingFit:true}]){
     assert.throws(()=>savedLayout({post},{}),/layout/);
   }
 });

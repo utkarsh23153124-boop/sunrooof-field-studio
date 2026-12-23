@@ -14,15 +14,15 @@ const tag=(k,v)=>{
 };
 const xyz=(p,k=10)=>tag(k,p.x)+tag(k+10,-p.y)+tag(k+20,0);
 const palette={
-  Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],Beam:[94,30,0x217549],Column:[7,40],
+  Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],SunkenSlab:[191,30,0x7953a2],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
   Dimensions:[5,15,0x315baf],Keys:[6,20,0xae286f],Leaders:[8,13,0x89979b],
   Ruling:[9,13,0xb0bdbd],Headings:[96,25,0x117063],FieldNotes:[7,18],
   Symbols:[1,25,0xc22c38],Review:[34,18,0xb25924],Shading:[7,0]
 };
-const codes={Beam:'B',Column:'C',FirePipe:'FP',ACPipe:'AP',Duct:'D',Grille:'G',Door:'DR',Window:'WN',Opening:'OP',Sprinkler:'S',Pipe:'P',PlumbingPipe:'PL',AC:'AC',WallFace:'F',Stair:'ST',Partition:'PT'};
-const fill={Beam:0xd2ecd9,Column:0x303a3b,FirePipe:0xf9cdca,Duct:0xd9eef1,Grille:0xaddbdf};
+const codes={SunkenSlab:'SS',Beam:'B',Column:'C',FirePipe:'FP',ACPipe:'AP',Duct:'D',Grille:'G',Door:'DR',Window:'WN',Opening:'OP',Sprinkler:'S',Pipe:'P',PlumbingPipe:'PL',AC:'AC',WallFace:'F',Stair:'ST',Partition:'PT'};
+const fill={SunkenSlab:0xede5fc,Beam:0xd2ecd9,Column:0x303a3b,FirePipe:0xf9cdca,Duct:0xd9eef1,Grille:0xaddbdf};
 function span(points){
   const limits={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
   for(const {x,y} of points){
@@ -82,7 +82,8 @@ function planLabel(n,id,info){
     rows.push(key+'  WALL FACE  '+mm(f.span));
   }else{
     const beam=f.kind==='Beam';
-    const level=info.heightConflict?'CHECK HEIGHT':info.drop>=0&&Number.isFinite(info.drop)?'DROP '+mm(info.drop):
+    const level=info.heightConflict?'CHECK HEIGHT':f.heightReading?.from==='sunken'?
+      'DROP '+mm(f.heightReading.mm)+' FROM SUNKEN SLAB':info.drop>=0&&Number.isFinite(info.drop)?'DROP '+mm(info.drop):
       beam?'CHECK DROP':f.heightReading?.from==='floor'?'BOTTOM '+mm(f.heightReading.mm)+' ABOVE FLOOR':
       f.underside!=null?'BOTTOM '+mm(f.underside)+' ABOVE FLOOR':'';
     rows.push((beam?'BEAM '+key:key+'  '+name)+(level?'  '+level:''));

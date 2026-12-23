@@ -8,7 +8,7 @@ const site={type:'survey',site:'Test',slab:3200}, steps=rectangleWalls(6000,4000
 const base={type:'feature',wall:0,width:350,span:400,gap:0,run:100,side:1,positionSource:'measured offsets'};
 const saved=(f,details=site)=>openRoomFile(roomFile('Test',[details,...steps,f])).actions.at(-1);
 test('placement-only checklist keeps overhead levels and ignores optional elevation dimensions',()=>{
-  assert.equal(Object.keys(catalogue).length,32);
+  assert.equal(Object.keys(catalogue).length,33);
   for(const kind of Object.keys(catalogue)){
     const f={...base,kind};
     if(kind==='WallFace')f.ends=[{x:100,y:0},{x:500,y:0}];

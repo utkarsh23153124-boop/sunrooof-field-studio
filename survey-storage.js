@@ -66,7 +66,7 @@ export function decodeDraft(raw) {
     : saved.history;
   if (!Array.isArray(history)) throw Error('Invalid undo history.');
   // Keep a usable current drawing even if an old undo snapshot is damaged.
-  const usable = history.slice(-12).filter(snapshot => {
+  const usable = history.slice(-100).filter(snapshot => {
     try { validateActions(snapshot); return true; } catch { return false; }
   });
   return {actions, history: usable};

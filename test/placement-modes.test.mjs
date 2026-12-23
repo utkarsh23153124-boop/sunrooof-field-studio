@@ -81,3 +81,18 @@ test('door and window distances use their opening edges without reserving additi
   assert.deepEqual(issues(f,[u]),[]);
   assert.deepEqual(productGaps(f,[u],0).objects.map(o=>o.mm),[652,3851.5]);
 });
+
+test('blocked searches reopen the revised limits without restoring a prior fit',()=>{
+  const f=frame(),region={x:450,y:600,w:100,h:3250};
+  const blocked={format:'sunrooof-measured-post-v1',units:'mm',mode:'marked',regions:[region],
+    minimum:3600,pendingFit:true,review:true,underBeams:false,referenceWall:f.reference,
+    catalogRevision:'A',placements:[]};
+  const result=readPostSelection(blocked,f,catalog,false);
+  assert.deepEqual(result.regions,[region]);assert.equal(result.minimum,3600);
+  assert.equal(result.restore,undefined);
+  for(const change of [{review:false},{pendingFit:false},{regions:[]},{adjusted:true},{minimum:-1}]){
+    assert.throws(()=>readPostSelection({...blocked,...change},f,catalog,false));
+  }
+  const manual=readPostSelection({...blocked,regions:[],mode:'size',placements:[u]},f,catalog,false);
+  assert.deepEqual(manual.manual,[u]);assert.equal(manual.restore,undefined);
+});

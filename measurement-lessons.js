@@ -147,6 +147,7 @@ export function lessonFor({id='',label='',object='',ref='',shape='',surface='',n
   if(/opening height|clear height/.test(s))return 'openHeight';
   if(/floor to slab|floor to ceiling/.test(s))return 'slab';
   if(/floor to top/.test(s))return 'top';
+  if(ref?.startsWith('sunken:'))return 'drop';
   if(ref==='beam'||/bottom of beam to/.test(s))return pipe?'underBeam':'below';
   if(ref==='floor'||/floor to |above floor|underside above/.test(s))return pipe?'pipeFloor':duct?'ductFloor':beam||/bottom of beam/.test(s)?'beamFloor':'floor';
   if(ref==='slab'||/slab to |below slab|beam drop/.test(s)||/_drop$/.test(id))return pipe?'pipeDrop':duct?'ductDrop':beam||/beam drop/.test(s)?'beam':'drop';

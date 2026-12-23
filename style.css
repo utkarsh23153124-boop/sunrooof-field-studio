@@ -1304,6 +1304,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
 #fields .beam-reference+label input {clear:both;display:block}
 #items .register-gaps {grid-column:1/-1;padding-top:4px;font-variant-numeric:tabular-nums;color:#355a50}
 .tool[data-kind=Column] b svg {fill:#101518;color:#101518}
+.tool[data-kind=SunkenSlab] b svg {fill:#ede5fc;color:#7953a2}
 .tool[data-kind=Beam] b svg {fill:#c1ebc9;color:#327a52}
 .tool:is([data-kind=FirePipe],[data-kind=Sprinkler]) b svg{color:#c52133}
 #guideValues .gap-cell.outside{background:#fff2ec;color:#952b21;border-color:#f0c5b9}
@@ -1750,3 +1751,12 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
   #entryTools select {width:80px}
   #fields .quick-choices button {font-size:13px}
 }
+
+.design-history {display:flex;justify-content:flex-end;gap:6px;margin-block:5px}
+#options .design-history button {padding:5px 13px;font-size:14px;min-height:38px;color:#165446;background:#edf5f1}
+#options .design-history button:disabled {opacity:.5}
+#inkDock #inkUndo,#inkDock #inkRedo {min-width:38px;min-height:40px;font-size:21px;flex:0 0 auto;padding:3px 8px}
+@media print {.design-history{display:none}}
+
+#outletDock .outlet-row:first-child {flex-wrap:wrap}
+#headDock :is(#headUndo,#headRedo),#outletDock :is(#outletUndo,#outletRedo) {font-size:20px;padding-inline:6px;min-width:36px}

@@ -18,7 +18,7 @@ export const origin = {x:0, y:0};
 export const gapTypes = new Set(['Door', 'Window', 'Opening']);
 // Source types remain stable across saved surveys, the planner and CAD layers.
 const groups = {
-  Structure: {WallFace:'Separate wall face',Column:'Column', Beam:'Beam', Girder:'Girder', Lintel:'Lintel', Partition:'Partition', Wardrobe:'Wardrobe', Lift:'Lift shaft', Stair:'Stair opening'},
+  Structure: {WallFace:'Separate wall face',Column:'Column', Beam:'Beam', SunkenSlab:'Sunken slab', Girder:'Girder', Lintel:'Lintel', Partition:'Partition', Wardrobe:'Wardrobe', Lift:'Lift shaft', Stair:'Stair opening'},
   Openings: {Door:'Door', Window:'Window', Opening:'Open passage', SlidingTrack:'Sliding track'},
   Services: {Duct:'AC duct', AC:'AC unit', Grille:'AC grille', Pipe:'Pipe', ACPipe:'AC pipe', PlumbingPipe:'Plumbing pipe', FirePipe:'Fire pipe', WaterPipe:'Water pipe', Conduit:'Conduit', CableTray:'Cable tray', Sprinkler:'Sprinkler', Detector:'Smoke detector', Fan:'Fan point'},
   Ceiling: {Ceiling:'False ceiling / patta', Cove:'Light cove', Trapdoor:'Access hatch', Channel:'Roof channel', Pool:'Pool zone', Other:'Other obstacle'}
@@ -50,6 +50,7 @@ export function syncRoomLevel(f,details){
   return f;
 }
 export function verticalFields(kind) {
+  if(kind==='SunkenSlab')return [['drop','Sunken slab drop']];
   if(kind==='WallFace')return [];
   if (gapTypes.has(kind)) return kind==='Window' ? [['height','Clear height'],['sill','Sill above floor']] : [['height','Clear height']];
   if (['Column','Partition','Wardrobe'].includes(kind)) return [['height','Height above floor']];
@@ -364,7 +365,7 @@ export function checkStraightBoundary(walls) {
   }
 }
 
-export const outlineKinds=['Duct','Beam','Girder','Column','Ceiling','Cove','Pool','Other','Grille','Channel','FirePipe','WaterPipe','Pipe','ACPipe','PlumbingPipe','Conduit','SlidingTrack','CableTray','Partition'];
+export const outlineKinds=['Duct','Beam','SunkenSlab','Girder','Column','Ceiling','Cove','Pool','Other','Grille','Channel','FirePipe','WaterPipe','Pipe','ACPipe','PlumbingPipe','Conduit','SlidingTrack','CableTray','Partition'];
 export function outlineBounds(points){
   if(!Array.isArray(points)||points.length<3||points.length>500||points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))
     throw Error('Enter both measured offsets for at least three corners.');
@@ -412,7 +413,7 @@ export function addFeature(walls, existing, f) {
     if(f[key]!=null&&(!Number.isFinite(f[key])||f[key]<0))throw Error('Invalid height or depth.');
   }
   const reading=f.heightReading;
-  if(reading && (!['floor','slab','beam'].includes(reading.from)||!Number.isFinite(reading.mm)||reading.mm<0||(reading.from==='beam'&&typeof reading.beam!=='string')))throw Error('Check the height reading and its reference.');
+  if(reading && (!['floor','slab','beam','sunken'].includes(reading.from)||(reading.from==='sunken'&&(f.kind==='SunkenSlab'||typeof reading.slabId!=='string'||!reading.slabId))||!Number.isFinite(reading.mm)||reading.mm<0||(reading.from==='beam'&&typeof reading.beam!=='string')))throw Error('Check the height reading and its reference.');
   if(f.kind==='WallFace'){
     if(!wall||!Array.isArray(f.ends)||f.ends.length!==2||!f.ends.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y))||!(distance(...f.ends)>0)||Math.abs(f.span-distance(...f.ends))>1e-6||!Number.isFinite(f.span))throw Error('Enter two distinct wall-face endpoints.');
     return f;
@@ -680,9 +681,15 @@ export function rectangularInput(steps,features) {
   });
   return {x,y,room:{L:Math.max(...xs)-x,W:Math.max(...ys)-y},obstacles};
 }
+// Keep backgrounds behind the measured outlines even if the slab was added last.
+// Do not reorder the actual object list or renumber labels in the export.
+export function drawingOrder(paths){
+  if(!paths.some(p=>p.layer==='SunkenSlab'))return paths;
+  return [...paths.filter(p=>p.layer==='SunkenSlab'),...paths.filter(p=>p.layer!=='SunkenSlab')];
+}
 export function exportDxf(scene,plot) {
   const objects=[...new Set(scene.notes.map(n=>n.feature).filter(Boolean))];
-  return writeCad(scene, n=>{
+  return writeCad({...scene,paths:drawingOrder(scene.paths)}, n=>{
     const f=n.feature;
     if(!f||n.outletIndex!=null||n.headIndex!=null)return {};
     const gaps=obstacleClearances(scene.walls,objects,f).gaps;
@@ -694,7 +701,7 @@ export function exportDxf(scene,plot) {
   },plot);
 }
 
-export const runKinds = new Set([...routeKinds,'Beam','Girder','Grille','SlidingTrack','Partition']);
+export const runKinds = new Set([...routeKinds,'Beam','SunkenSlab','Girder','Grille','SlidingTrack','Partition']);
 
 // Cut perpendicular to the run, at the two limits of its overlap with a column.
 export function columnSplit(walls, run, column) {
@@ -815,6 +822,7 @@ export function previewBeamId(f,id){
 }
 export function commitBeamIds(objects){
   const used=new Set(objects.filter(f=>f.heightReading?.from==='beam').map(f=>f.heightReading.beam));
+  for(const f of objects)if(f.heightReading?.from==='sunken')used.add(f.heightReading.slabId);
   for(const f of objects)if(!f.uid&&previewIds.has(f)&&used.has(beamId(f)))f.uid=beamId(f);
 }
 export function bottomHeight(f,slab,objects=[],seen=new Set()){
@@ -824,6 +832,11 @@ export function bottomHeight(f,slab,objects=[],seen=new Set()){
   if(!reading)return f.underside??(Number.isFinite(local)&&Number.isFinite(f.drop)?local-f.drop:null);
   if(reading.from==='floor')return reading.mm;
   if(reading.from==='slab')return Number.isFinite(local)?local-reading.mm:null;
+  if(reading.from==='sunken'){
+    const ref=objects.find(o=>o.kind==='SunkenSlab'&&beamId(o)===reading.slabId);
+    const bottom=ref&&bottomHeight(ref,slab,objects,seen);
+    return bottom==null?null:bottom-reading.mm;
+  }
   const beam=reading.beam&&objects.find(o=>beamId(o)===reading.beam && ['Beam','Girder'].includes(o.kind));
   if(!beam)return null;
   const beamFloor=bottomHeight(beam,slab,objects,seen);
@@ -833,7 +846,7 @@ export function readingLabel(f,slab,objects){
   const r=f.heightReading;
   if(!r)return '';
   const beam=r.from==='beam'&&objects.find(o=>beamId(o)===r.beam);
-  const ref=r.from==='floor'?'above floor':r.from==='slab'?'below slab':'below '+(beam?featureName(beam)+' (W'+(beam.wall+1)+')':'referenced beam');
+  const ref=r.from==='sunken'?'below sunken slab':r.from==='floor'?'above floor':r.from==='slab'?'below slab':'below '+(beam?featureName(beam)+' (W'+(beam.wall+1)+')':'referenced beam');
   const bottom=bottomHeight(f,slab,objects);
   return r.mm+' mm '+ref+(bottom==null?' · measure '+(r.from==='beam'?'beam underside':'slab height')+' from floor':r.from==='floor'?'':' · bottom '+Number(bottom.toFixed(2))+' mm above floor');
 }
@@ -1553,7 +1566,7 @@ export function inheritServiceHeight(f,contacts){
   const matching=contacts.filter(o=>o?.kind===f.kind);
   const readings=matching.map(o=>o.heightReading??(o.drop!=null?{from:'slab',mm:o.drop}:null)).filter(Boolean);
   const r=readings[0];
-  if(!r||r.from==='beam'||readings.some(h=>h.from!==r.from||h.mm!==r.mm))return f;
+  if(!r||r.from==='beam'||r.from==='sunken'||readings.some(h=>h.from!==r.from||h.mm!==r.mm))return f;
   if(r.from==='slab'&&matching.some(o=>(o.localSlab??null)!==(f.localSlab??null)))return f;
   return {...f,heightReading:{...r},drop:r.from==='slab'?r.mm:null,
     ...(matching.some(o=>o.approximate)?{approximate:true}:{})};
@@ -1833,6 +1846,9 @@ export function measuredBeamDrop(f,slab,objects=[]){
   return !value.heightConflict&&Number.isFinite(mm)&&mm>0&&(!Number.isFinite(base)||mm<base)?mm:null;
 }
 export function requireBeamDrop(f,slab,objects=[]){
+  if(f.kind==='SunkenSlab'&&(!Number.isFinite(slab)||f.localSlab!=null||f.upperLevel!=null||
+    f.heightReading?.from==='beam'||measuredBeamDrop(f,slab,objects)==null))
+    throw Error('Measure the main slab height and enter a positive drop smaller than that height.');
   if(f.kind==='Beam'&&measuredBeamDrop(f,slab,objects)==null)
     throw Error('Enter a positive beam drop below the slab. Check the room height and any floor reading.');
 }

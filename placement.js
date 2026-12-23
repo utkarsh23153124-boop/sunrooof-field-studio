@@ -85,6 +85,13 @@ export function measuredFrame(steps,objects,details,reference){
         shape.topLimit=bottom-beamClearance;
       if(f.kind==='Duct'&&bottom>ductClearance)shape.topLimit=bottom-ductClearance;
     }
+    if(f.kind==='SunkenSlab'){
+      // A lowered part of the structure is a height reference, not a beam.
+      // Keep an unverified footprint reserved in every search.
+      const drop=measuredBeamDrop(f,details.slab,objects);
+      if(!f.approximate&&drop!=null&&details.slab>drop&&f.localSlab==null&&f.upperLevel==null&&
+         (!f.heightReading||['slab','floor'].includes(f.heightReading.from)))shape.slabBottom=bottom;
+    }
     if(f.kind==='Duct')shape.gap=ductSideGap;
     if(f.kind==='Ceiling'&&f.ceilingRole!=='exclude'){
       const full=!center&&outline.length===edges.length&&edges.every(e=>outline.some(o=>
@@ -136,7 +143,16 @@ function intersects(u,shape,gap=0){
   if(containsPoint(shape.edges,expanded[0].start)||containsPoint(expanded,shape.edges[0].start))return true;
   return expanded.some(a=>shape.edges.some(b=>edgeGap(a,b)<eps));
 }
+// A continuous layout has one finished plane. Test the actual outlines,
+// including partial overlaps and cut-outs, before choosing its reference.
+export function layoutSlab(frame,units,base=frame.slab){
+  for(const o of frame.obstacles){
+    if(Number.isFinite(o.slabBottom)&&units.some(u=>intersects(u,o)))base=Math.min(base,o.slabBottom);
+  }
+  return base;
+}
 function canCross(frame,o){
+  if(o.kind==='SunkenSlab')return frame.previewSlabs&&Number.isFinite(o.slabBottom);
   return Number.isFinite(o.topLimit)&&
     ((o.kind==='Beam'&&frame.underBeams)||(o.kind==='Duct'&&frame.underDucts));
 }
@@ -146,7 +162,7 @@ function sideGap(o,params){
 // Compute the level for the chosen footprints only. A low beam on the opposite
 // wall must not lower an unrelated design. All portions share one top plane.
 export function layoutLevel(frame,units){
-  const crossed=frame.obstacles.filter(o=>canCross(frame,o)&&units.some(u=>intersects(u,o)));
+  const crossed=frame.obstacles.filter(o=>Number.isFinite(o.topLimit)&&canCross(frame,o)&&units.some(u=>intersects(u,o)));
   return {top:crossed.length?Math.min(...crossed.map(o=>o.topLimit)):null,
     crossings:crossed.map(o=>({kind:o.kind,name:o.name,limit:o.topLimit,
       clearance:o.kind==='Beam'?beamClearance:ductClearance}))};
@@ -193,6 +209,8 @@ export function placementIssues(frame,units,params){
 }
 export function zoneChecks(frame,units){
   const notes=[...(frame.reviews||[])];
+  const local=layoutSlab(frame,units);
+  if(local<frame.slab)notes.push('Sunken slab · '+Number(local.toFixed(2))+' mm above floor. Confirm mounting and clearance before quoting.');
   if(Number.isFinite(frame.top))notes.push('Height review required · confirm finished clearance and mounting depth. Pricing is paused.');
   for(const zone of frame.zones){
     if(!units.some(u=>intersects(u,zone)))continue;
@@ -379,6 +397,8 @@ export function previewLayouts(frame,catalog,rules,engine,{source,offset,underBe
     modes.push({...frame,underBeams:true});
     if(withDucts)modes.push({...frame,underDucts:true,underBeams:true});
   }
+  if(!source&&frame.obstacles.some(o=>Number.isFinite(o.slabBottom)))
+    modes.push(...modes.map(m=>({...m,previewSlabs:true})));
   const options=[],seen=new Set(),rejected=new Set(),counts=new Map();
   let conflicts=[];
   for(const mode of modes){
@@ -397,13 +417,14 @@ export function previewLayouts(frame,catalog,rules,engine,{source,offset,underBe
       }
       if(!source){
         const drop=catalog.designs.find(d=>d.code===candidate.designCode)?.installationDrop;
-        const check=heightCheck(frame.slab,level.top,[drop],minimum);
-        if(check.finished!=null&&check.reason){
+        const check=layoutHeight(mode,units,level.top,[drop],minimum);
+        if(check.blocked||check.finished!=null&&check.reason){
           rejected.add(check.reason);continue;
         }
         const conflict=zoneChecks({...mode,top:level.top},units).find(s=>s.startsWith('Proposed top is above'));
         if(conflict){rejected.add(conflict);continue;}
-        const key=candidate.designCode+'-'+[...new Set(level.crossings.map(c=>c.kind))].sort().join();
+        const beneath=layoutSlab(mode,units)<mode.slab;
+        const key=candidate.designCode+'-'+[...new Set(level.crossings.map(c=>c.kind))].sort().join()+(beneath?'-sunken':'');
         if(counts.get(key)>=3)continue;
         counts.set(key,(counts.get(key)||0)+1);
       }
@@ -440,12 +461,15 @@ export function heightCheck(slab,top,drops,minimum=defaultMinimum){
 // prices, heights or clearance results as approval.
 export function readPostSelection(file,frame,catalog,hasLink){
   const {mode,regions,placements,underBeams,minimum=defaultMinimum,billing='',referenceWall}=file;
+  // A search with no fit stores the user's constraints, never a priceable layout.
+  const pending=file.pendingFit===true&&file.review===true;
+  if(file.pendingFit&&!pending)throw Error('Invalid layout review state.');
   if(file.format!=='sunrooof-measured-post-v1'||file.units!=='mm'||
     !['auto','size','marked','approved'].includes(mode)||(mode==='approved'&&!hasLink)||
     !Number.isFinite(minimum)||minimum<=0||minimum>50000||
     !['','separate','together'].includes(billing)||typeof underBeams!=='boolean'||
     !Array.isArray(regions)||regions.length>200||!!regions.length!==(mode==='marked')||
-    !Array.isArray(placements)||!placements.length||placements.length>2000)
+    !Array.isArray(placements)||(!placements.length&&(!pending||file.adjusted))||placements.length>2000)
     throw Error('Invalid post draft settings.');
   const boxes=[];
   for(const r of regions){
@@ -467,7 +491,7 @@ export function readPostSelection(file,frame,catalog,hasLink){
   if(file.adjusted&&(!['auto','marked'].includes(mode)||file.adjusted!==true))throw Error('Invalid adjustment mode.');
   if((mode==='size'||file.adjusted)&&placements.some(u=>u.family!==placements[0].family||u.finish!==placements[0].finish))
     throw Error('Check the design and finish in this custom layout.');
-  return {mode,regions:boxes,colours,minimum,billing,underBeams,family:placements[0].family,restore:placements,
+  return {mode,regions:boxes,colours,minimum,billing,underBeams,family:placements[0]?.family,restore:pending?undefined:placements,
     manual:mode==='size'?placements:[],adjusted:file.adjusted?placements:null,
     stale:referenceWall!==frame.reference||file.catalogRevision!==catalog.geometryRevision};
 }
@@ -504,10 +528,20 @@ export function exactProduct(catalog,engine,{family,code,finish,rotated=false},c
   return {family,code,finish,rotated,w,h,x:centre.x-w/2,y:centre.y-h/2,
     cols:size.cols,rows:size.rows,consoles:size.consoles};
 }
+export function layoutHeight(frame,units,top,drops,minimum,slab=frame.slab){
+  const local=layoutSlab(frame,units,slab);
+  if(local<slab){
+    const check=heightCheck(local,null,drops,minimum);
+    if(check.reason)return {...check,blocked:true,reason:check.reason+' Sunken slab at '+Number(local.toFixed(2))+' mm.'};
+    if(top==null)return {...check,pending:true};
+    if(top>local+eps)return {blocked:true,reason:'Proposed top is above the sunken slab.'};
+  }
+  return heightCheck(local,top,drops,minimum);
+}
 export function checkExact(frame,units,params,slab,drop,minimum){
   const issues=placementIssues(frame,units,params);
   const level=layoutLevel(frame,units);
-  const height=heightCheck(slab,level.top,[drop],minimum);
+  const height=layoutHeight(frame,units,level.top,[drop],minimum,slab);
   if(height.reason)issues.push(height.reason);
   issues.push(...zoneChecks({...frame,top:level.top},units).filter(s=>s.startsWith('Proposed top is above')));
   return {...level,issues};
@@ -534,7 +568,7 @@ export function productGaps(frame,units,index){
       mm=distance(a,b)<eps?Math.hypot(Math.max(unit.x-a.x,0,a.x-unit.x-unit.w),Math.max(unit.y-a.y,0,a.y-unit.y-unit.h)):
         nearest([{start:a,end:b,length:distance(a,b)}]);
     }else mm=nearest(o.edges);
-    const vertical=canCross(frame,o)&&intersects(unit,o)&&Number.isFinite(frame.top)
+    const vertical=Number.isFinite(o.topLimit)&&canCross(frame,o)&&intersects(unit,o)&&Number.isFinite(frame.top)
       ?o.topLimit+(o.kind==='Beam'?beamClearance:ductClearance)-frame.top:null;
     return {name:frame.obstacleLabels?.[i]??o.name,mm,vertical};
   });

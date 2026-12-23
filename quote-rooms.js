@@ -6,7 +6,7 @@ import * as plan from './placement.js';
 // Rebuild only the selected layout, never all of a room's alternatives.
 export function savedLayout(record,{catalog,rules,engine,validateHandoff,checks=surveyChecks}){
   const post=record?.post;
-  if(!post||post.cleared||post.review)throw Error('Open SUNROOOF and save a layout first.');
+  if(!post||post.cleared||post.review||post.pendingFit)throw Error('Open SUNROOOF and save a layout first.');
   const {actions}=decodeDraft(JSON.stringify({actions:record.actions,history:[]}));
   const details=roomDetails(actions),steps=actions.filter(a=>a.type==='wall'),objects=actions.filter(a=>a.type==='feature');
   if(checks(wallsFor(steps),objects,details).length)throw Error('Finish the survey checks first.');
@@ -28,7 +28,7 @@ export function savedLayout(record,{catalog,rules,engine,validateHandoff,checks=
     units=match.units;
   }
   const issue=plan.placementIssues(frame,units,engine.params(rules))[0]||plan.zoneChecks(frame,units)[0]||
-    plan.heightCheck(details.slab,null,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),s.minimum).reason;
+    plan.layoutHeight(frame,units,null,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),s.minimum).reason;
   if(issue)throw Error(issue);
   if(s.mode==='marked'&&s.billing==='separate')for(const u of units){
     const n=s.regions.findIndex(r=>plan.insideMark(u,r))+1;

@@ -7,8 +7,9 @@ import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPi
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
 import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
-import {wallDisplayLabel,sprinklerFrame,pipeByEdge,edgePipeSize,roomOutline,syncRoomLevel,optionalLevel,planOnlyKinds,fullHeightKinds,flushKinds,routeKinds,equalGaps,slabAreas,resizeArea,nearestFace,faceLookup,wallEquivalent,routeStop,nearbyEnds,routeChain,snapPlacement,beamId,previewBeamId,commitBeamIds,roomHeight,measuredHeight,heightReferences,acDrop,tapeStillFits,savedBeamAxis,beamSpan,wallDirection,formatLength,parseLength,units,routePoint,routeLength,rebuildRoutes,shiftFootprint,closestFacePoint,resolvedDuct,bottomHeight,readingLabel,gapMovement,setWallGap,columnSplit,runKinds,obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
+import {drawingOrder,wallDisplayLabel,sprinklerFrame,pipeByEdge,edgePipeSize,roomOutline,syncRoomLevel,optionalLevel,planOnlyKinds,fullHeightKinds,flushKinds,routeKinds,equalGaps,slabAreas,resizeArea,nearestFace,faceLookup,wallEquivalent,routeStop,nearbyEnds,routeChain,snapPlacement,beamId,previewBeamId,commitBeamIds,roomHeight,measuredHeight,heightReferences,acDrop,tapeStillFits,savedBeamAxis,beamSpan,wallDirection,formatLength,parseLength,units,routePoint,routeLength,rebuildRoutes,shiftFootprint,closestFacePoint,resolvedDuct,bottomHeight,readingLabel,gapMovement,setWallGap,columnSplit,runKinds,obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
 import {surveyGuide,surveyRevision,sharedOpenings,surveyChecks,frontPaths,appendFronts,boundaryKey,crossingKey,objectWarnings,roomDetails, roomFile, openRoomFile} from './handoff.js';
+import {EditHistory,packHistory,restoreHistory} from './edit-history.js';
 import {validateElevation,decodeDraft, readRooms} from './survey-storage.js';
 import {sketchWall,followSketchAlignment,sketchFootprint,resizeSketch,adjacentSpan,routeHeightGroups} from './model.js';
 // A private installation can mount the planner at a same-origin URL.
@@ -244,12 +245,28 @@ const desktopPointer=matchMedia('(any-pointer:fine)');
 let preferredMode='auto',selectedWall=null,spacePan=false;
 let sketching=false,sketchKind=null,sketchPress=null;
 let wallPreview=null,lastWallClick=null,ink=null;
-const redoHistory=[];
-function checkpoint(snapshot){history.push(snapshot);redoHistory.length=0;}
+const surveyHistory=new EditHistory(),designHistory=new EditHistory(),objectHistory=new EditHistory();
+let pendingCheckpoint,objectSnapshot;
+function checkpoint(snapshot){pendingCheckpoint={actions:snapshot,post:roomReadable?JSON.parse(savedRaw)?.post??null:null};}
+function loadHistory(raw,draft){
+  pendingCheckpoint=null;
+  restoreHistory(JSON.parse(raw)?.timeline,draft.history,surveyHistory,designHistory);
+}
+function saveWithHistory(post){
+  const timeline=packHistory(surveyHistory,designHistory);
+  let raw=draftRecord({actions,post,timeline},savedRaw);
+  try{roomStore.setItem(key,raw);}
+  catch(error){
+    if(!timeline||error.name!=='QuotaExceededError')throw error;
+    raw=draftRecord({actions,post},savedRaw);
+    roomStore.setItem(key,raw);
+  }
+  savedRaw=raw;
+}
 let outletEdit=null,outletPress=null,headEdit=null,headPress=null;
 function changedPlacement(){return placement&&(!placement.original||placement.dirty||placement.moved||'measuredHeight' in placement);}
 function drawingMode(closed){return preferredMode==='auto'||preferredMode==='wall'&&closed?(closed?'select':'wall'):preferredMode;}
-let zoom=1, pan={x:0,y:0}, panStart, history=[];
+let zoom=1, pan={x:0,y:0}, panStart;
 let savedRaw=null, roomReadable=false, unsaved=false;
 try {
   if(suffix&&roomStore.getItem(firstKey)===null&&roomStore.getItem(roomsKey)===null){
@@ -262,7 +279,7 @@ try {
   const index=readRooms(roomStore.getItem(roomsKey), firstKey);
   rooms=index.rooms;key=index.current;
   savedRaw=roomStore.getItem(key);
-  ({actions,history}=decodeDraft(savedRaw));
+  const draft=decodeDraft(savedRaw);actions=draft.actions;loadHistory(savedRaw,draft);
   roomReadable=true;
 } catch {
   saveProblem='Saved survey could not be read. Keep the original data and use a new room.';
@@ -289,7 +306,7 @@ let sizes=null, tool=null, placement=null, move=null, lastValid=null;
 let tape=null,resizeDrag=null;
 const hiddenLayers=new Set();
 const activeObject=()=>placement?lastValid:inspected;
-const layerFor=k=>k==='Wall'||k==='WallFace'||gapTypes.has(k)?'Walls':['Beam','Girder','Column'].includes(k)?'Beams':['Duct','AC','Grille','ACPipe'].includes(k)?'AC':pipeKinds.has(k)?'Pipes':'Other';
+const layerFor=k=>k==='Wall'||k==='WallFace'||gapTypes.has(k)?'Walls':['Beam','Girder','Column','SunkenSlab'].includes(k)?'Beams':['Duct','AC','Grille','ACPipe'].includes(k)?'AC':pipeKinds.has(k)?'Pipes':'Other';
 const visibleLayer=k=>printView || !hiddenLayers.has(layerFor(k));
 function showLayers(){
   for(const box of $('layerFilter').querySelectorAll('input'))box.checked=!hiddenLayers.has(box.value);
@@ -363,7 +380,7 @@ function wallDimension(n,w,sign,scale,font,boxes,editable){
 }
 function beamCaption(f,frame,scale,font,boxes,target){
   const drop=measuredBeamDrop(f,roomDetails(actions).slab,features());
-  const title=(f.approximate?'≈ ':'')+'Beam drop '+(drop==null?'pending':measure(drop));
+  const title=(f.approximate?'≈ ':'')+'Beam drop '+(drop==null?'pending':f.heightReading?.from==='sunken'?measure(f.heightReading.mm)+' from sunken slab':measure(drop));
   const el=svg('text',{...target,class:'beam-caption',x:0,y:font*.34,'font-size':font,
     'text-anchor':'middle','font-weight':650,fill:'#135337',stroke:'#e2f7de','stroke-width':2/scale,'paint-order':'stroke'},
     title+'  ·  Width '+measure(frame.W));
@@ -585,7 +602,13 @@ function draw(){
   // on a neighbouring pipe must win over another object's invisible padding.
   const touchTargets=narrowWorkspace.matches&&!printView&&!ink&&!tool&&!pickingRun&&!placement
     ?svg('g',{'aria-hidden':'true',fill:'none',stroke:'transparent','stroke-width':22,'pointer-events':'stroke'}):null;
-  for (const p of [...paths,...openingSymbols(walls,notes,5.5/scale)]){
+  if(paths.some(p=>p.layer==='SunkenSlab')){
+    const pitch=10/scale;
+    const hatch=svg('pattern',{id:'sunkenHatch',patternUnits:'userSpaceOnUse',width:pitch,height:pitch});
+    hatch.append(svg('rect',{width:pitch,height:pitch,fill:'#ede5fc'}),
+      svg('path',{d:'M0 '+pitch+'L'+pitch+' 0',stroke:'#b6a1db','stroke-width':1/scale}));
+  }
+  for (const p of [...drawingOrder(paths),...openingSymbols(walls,notes,5.5/scale)]){
     if(p.headIndex!=null)continue;
     if(!visibleLayer(p.layer)&&p.feature!==selected&&!tape&& !beamPicking)continue;
     const path=scenePath(p);
@@ -595,6 +618,7 @@ function draw(){
     if(p.symbol)Object.assign(style,{stroke:p.layer==='Door'?'#35685b':'#176c80','stroke-width':p.bulge?1.15:1.65,...(p.bulge?{'stroke-dasharray':p.feature.swing&&p.feature.swing!=='auto'?'none':'4 3'}:{})});
     if(p.layer==='Wall')Object.assign(style,{stroke:'#252f30','stroke-width':closedPlan?1.7:10,...(!closedPlan?{'stroke-opacity':0}:{})});
     if(p.layer==='Column')Object.assign(style,{stroke:'#111315',fill:'#111315','fill-opacity':1});
+    if(p.layer==='SunkenSlab')Object.assign(style,{stroke:'#7953a2',fill:'url(#sunkenHatch)','fill-opacity':.85,'stroke-width':1.6});
     if(p.layer==='Beam')Object.assign(style,{stroke:'#439166',fill:'#bdebc7','fill-opacity':.92,'stroke-width':1.5});
     if(p.layer==='FirePipe')Object.assign(style,{stroke:'#c52133',fill:'#ef4854','fill-opacity':.95,'stroke-width':2});
     if(p.outletIndex!=null){
@@ -659,7 +683,7 @@ function draw(){
     if(selected || placement || pickingRun || (!printView && !$('showSizes').checked && n.feature))continue;
     if(n.wallIndex!=null&&closedPlan&&!walls[n.wallIndex].rise&&
        wallDimension(n,walls[n.wallIndex],winding,scale,labelSize,labelBoxes,editableLabels))continue;
-    if(compactNotes&&n.feature&&!['Beam','Column','FirePipe'].includes(n.feature.kind))continue;
+    if(compactNotes&&n.feature&&!['Beam','Column','SunkenSlab','FirePipe'].includes(n.feature.kind))continue;
     if(compactNotes&&n.feature?.kind==='FirePipe'){
       const f=n.feature;
       if(f.outline||f.route?.parent||f.span<f.width||f.span*scale<70)continue;
@@ -668,7 +692,8 @@ function draw(){
        callout(n,n.feature,scale,labelSize,labelBoxes,target,walls))continue;
     if(compactNotes&&n.feature?.kind==='FirePipe')continue;
     const compact=narrowWorkspace.matches&&!printView&&zoom===1;
-    const label=n.feature?featureName(n.feature)+' · '+sizeText(n.feature):
+    const ss=n.feature?.kind==='SunkenSlab';
+    const label=ss?'SS'+(features().filter(o=>o.kind==='SunkenSlab').indexOf(n.feature)+1||'')+' · '+sizeText(n.feature):n.feature?featureName(n.feature)+' · '+sizeText(n.feature):
       n.wallIndex!=null?wallDisplayLabel(walls[n.wallIndex],measureUnit,compact):n.text;
     const compactLabel=compact?label.replace(' · Clear width ',' · Clear '):label;
     const primaryLabel=svg('text',{...target,x:n.p.x,y:n.p.y-labelSize*.25,'font-size':labelSize,'text-anchor':'middle',fill:'#243e46',stroke:'white','stroke-width':fs*.16,'paint-order':'stroke'},compactLabel);
@@ -676,9 +701,9 @@ function draw(){
     const labels=[primaryLabel];
     if(n.feature){
       const f=n.feature;
-      const drop=f.kind==='Beam'?measuredBeamDrop(f,roomDetails(actions).slab,features()):f.kind==='AC'&&f.heightReading&&f.heightReading.from!=='slab'
+      const drop=ss||f.kind==='Beam'?measuredBeamDrop(f,roomDetails(actions).slab,features()):f.kind==='AC'&&f.heightReading&&f.heightReading.from!=='slab'
         ?acDrop(f,roomDetails(actions).slab,features()):f.drop;
-      const line=f.kind==='Beam'?'Beam drop '+(drop==null?'pending':measure(drop)):drop!=null?'↓ '+Number(drop.toFixed(3))+' mm below slab':
+      const line=f.heightReading?.from==='sunken'?measure(f.heightReading.mm)+' below sunken slab':ss?'Drop '+(drop==null?'pending':measure(drop)):f.kind==='Beam'?'Beam drop '+(drop==null?'pending':measure(drop)):drop!=null?'↓ '+Number(drop.toFixed(3))+' mm below slab':
         f.underside!=null?'Underside '+f.underside+' mm above floor':
         f.kind==='AC'&&f.heightReading?.from==='floor'?f.heightReading.mm+' mm above floor':'';
       if(line)labels.push(svg('text',{...target,x:n.p.x,y:n.p.y+labelSize*.86,'font-size':labelSize*.78,'text-anchor':'middle',fill:'#344f59',stroke:'white','stroke-width':fs*.14,'paint-order':'stroke'},line));
@@ -967,8 +992,8 @@ function draw(){
   drawScale(scale);
   $('registerUnit').textContent='Measurements in '+unitName();
   $('primaryTools').querySelector('[data-kind=Wall]').disabled=walls.length>0 && gap<1e-6;
-  $('undo').disabled=!history.length||busy;
-  $('redo').disabled=!redoHistory.length||busy;
+  $('undo').disabled=placement?!hasObjectStep('past'):busy||!surveyHistory.past.length;
+  $('redo').disabled=placement?!hasObjectStep('future'):busy||!surveyHistory.future.length;
   $('minus').disabled=zoom<=0.25||!walls.length;
   $('zoomValue').textContent=Math.round(zoom*100)+'%';
   $('plus').disabled=zoom>=12 || !walls.length;
@@ -1022,20 +1047,28 @@ function currentCopy(){
   if(receiptOnly(savedRaw,raw))savedRaw=raw;
   return savedRaw===raw;
 }
-function persist(){
+function persist(restoredPost){
   registerSnapshot=null;savedGaps=null;
   const details=roomDetails(actions);
   for(const f of features())if(f.roomLevel)syncRoomLevel(f,details);
   commitBeamIds(features());
-  history=history.slice(-12);
+  if(pendingCheckpoint){
+    const before=pendingCheckpoint;pendingCheckpoint=null;
+    if(JSON.stringify(before.actions)===JSON.stringify(actions)){
+      // Retrying a failed write saves the existing edit without adding another Undo step.
+      if(!unsaved){draw();return;}
+    }else{
+      surveyHistory.push(before);
+      designHistory.clear();
+    }
+  }
   unsaved=true;
   try {
     if (!roomReadable) throw Error('Original survey could not be read.');
     if (!currentCopy()) throw Error('Another tab changed this survey.');
     const prior=actions.length&&JSON.parse(savedRaw)?.post;
-    const raw=draftRecord({actions,history,post:prior?{...prior,review:true}:null},savedRaw);
-    roomStore.setItem(key,raw);
-    savedRaw=raw; unsaved=false; saveProblem='';cloud?.schedule();
+    saveWithHistory(restoredPost!==undefined?restoredPost:prior?{...prior,review:true}:null);
+    unsaved=false; saveProblem='';cloud?.schedule();
   } catch(err) {
     saveProblem=(err.name==='QuotaExceededError'?'Device storage full.':err.message)+' Keep this tab open and save a JSON backup.';
     cloud?.paint();
@@ -1343,7 +1376,7 @@ function switchRoom(next,fromCloud=false){
   roomStore.setItem(roomsKey,JSON.stringify({current:next,rooms:index.rooms}));
   rooms=index.rooms; savedRaw=raw; roomReadable=true;
   resetPlacement();
-  redoHistory.length=0;selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;history=draft.history;key=next;pose=storedView();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
+  loadHistory(raw,draft);selectedWall=null;preferredMode='auto';clearWallPreview();actions=draft.actions;key=next;pose=storedView();saveProblem='';zoom=1;pan={x:0,y:0};preview=null;
   lastPlan=null;closePlan();renderRooms();draw();scheduleSurveyCheck();
   if(!fromCloud)cloud?.refresh();
 }
@@ -1366,8 +1399,9 @@ $('newRoom').onclick=()=>{
 renderRooms();
 const estimateField='<label class="inline-check"><input type="checkbox" id="approximate"> Size or position is an estimate</label>';
 const toolIcons={Wall:'M3 17L17 3',Column:'M4 4h12v12H4z',Beam:'M2 8h16v4H2z',Duct:'M2 15V6h15v4H6v5z',Door:'M2 17V3a14 14 0 0 1 14 14',Pipe:'M3 15L15 3m-9 14L18 5',Window:'M2 7h16v6H2zM10 7v6',Grille:'M2 5h16v10H2zM5 8h10M5 12h10'};
-const quickTools=['Wall','Beam','Column','Door','Window','Duct','AC','ACPipe','Pipe','Grille','FirePipe','Sprinkler'];
+const quickTools=['Wall','Beam','Column','SunkenSlab','Door','Window','Duct','AC','ACPipe','Pipe','Grille','FirePipe','Sprinkler'];
 const libraryIcons={
+  SunkenSlab:'M2 4h7v4h9v5H6V9H2zM10 3h6m-3 0v3',
   WallFace:'M4 5v10m4-10v10',Girder:'M2 6h16v8H2zM2 8h16m-16 4h16',Lintel:'M2 6h16v3H2zM4 9v7m12-7v7',
   Partition:'M4 3v14m4-14v4m0 2v3m0 2v3',Wardrobe:'M3 3h14v14H3zM10 3v14M7 9v2m6-2v2',
   Lift:'M3 2h14v16H3zM7 12V6m-2 2 2-2 2 2m4 0v6m-2-2 2 2 2-2',Stair:'M2 16h4v-4h4V8h4V4h4',
@@ -1399,10 +1433,15 @@ function makeTool(kind){
       $('status').textContent='Draw one straight reference wall to position the '+catalogue[kind].label.toLowerCase()+'.';
       return;
     }
+    if(kind==='SunkenSlab'&&!roomDetails(actions).slab){
+      $('roomDetails').click();
+      $('fields').prepend(words('p','Enter floor to main slab first. Then add the sunken slab.'));
+      return;
+    }
     if(kind==='Sprinkler'){
       hiddenLayers.delete(layerFor(kind));showLayers();headForm(null);return;
     }
-    if(sketching&&kind!=='Beam'&&!routeKinds.has(kind)){
+    if(sketching&&kind!=='Beam'&&kind!=='SunkenSlab'&&!routeKinds.has(kind)){
       sketchKind=kind;draw();return;
     }
     prepareObject(kind);
@@ -1410,7 +1449,7 @@ function makeTool(kind){
   return button;
 }
 const toolSections=[
-  ['Structure',['Beam','Column','Girder','Partition','Lintel','Wardrobe','Lift','Stair','WallFace']],
+  ['Structure',['Beam','Column','SunkenSlab','Girder','Partition','Lintel','Wardrobe','Lift','Stair','WallFace']],
   ['Doors & windows',['Door','Window','Opening','SlidingTrack']],
   ['AC',['Duct','ACPipe','AC','Grille']],
   ['Pipes',['Pipe','WaterPipe','PlumbingPipe','Conduit','CableTray']],
@@ -1535,12 +1574,12 @@ $('repeatObject').onclick=()=>{
   $('repeatSource').onchange=update;update();
 };
 function heightDependants(object){
-  return object.uid?features().filter(f=>f.heightReading?.from==='beam'&&f.heightReading.beam===object.uid):[];
+  return object.uid?features().filter(f=>f.heightReading?.from==='beam'&&f.heightReading.beam===object.uid||f.heightReading?.slabId===object.uid):[];
 }
 function removeSiteObject(original){
   const linked=heightDependants(original);
   if(linked.length){
-    $('error').textContent='Change the height reference on '+linked.map(featureName).join(', ')+' before removing this beam.';
+    $('error').textContent='Change the height reference on '+linked.map(featureName).join(', ')+' before removing this reference.';
     return;
   }
   if(original.uid&&features().some(f=>f.route?.parent===original.uid)){
@@ -1767,8 +1806,31 @@ $('form').onsubmit=e=>{
   try{const prepared=activeForm()===false;if(prepared){sheet.close();draw();board.scrollIntoView({block:'nearest'});return;}if(previousRoom===key){checkpoint(before);inspected=features().find(f=>!existing.has(f))??null;}sheet.close();persist();}catch(err){$('error').textContent=err.name==='QuotaExceededError'?'Device storage full. Back up your rooms and free space, then retry.':err.message;}
 };
 $('cancel').onclick=()=>sheet.close();
-$('undo').onclick=()=>{if(!history.length)return;resetPlacement();selectedWall=null;redoHistory.push(structuredClone(actions));actions=history.pop();persist();};
-$('redo').onclick=()=>{if(!redoHistory.length)return;resetPlacement();selectedWall=null;history.push(structuredClone(actions));actions=redoHistory.pop();persist();};
+function travelSurvey(forward){
+  if(placement){
+    if(changedPlacement()||(forward?objectHistory.future:objectHistory.past).length)return travelObject(forward);
+    // A tap to inspect an existing item must not swallow a room Undo.
+    resetPlacement();
+  }
+  if(ink||pickAnchor||pickingRun||headEdit||outletEdit||tool||postPlan||drag)return;
+  const stack=forward?surveyHistory.future:surveyHistory.past;
+  const target=stack.at(-1);
+  if(!target)return;
+  if(target.view){
+    const {view}=surveyHistory.travel(forward,{view:pose});
+    pose=viewPose(view.rotation,!!view.flipX,!!view.flipY);
+    saveView();draw();return;
+  }
+  let restored;
+  try{restored=decodeDraft(JSON.stringify({actions:target.actions,history:[]})).actions;}
+  catch{stack.pop();draw();$('status').textContent='Skipped a damaged history step.';return;}
+  surveyHistory.travel(forward,{actions:structuredClone(actions),post:JSON.parse(savedRaw)?.post??null});
+  resetPlacement();designHistory.clear();lastPlan=null;
+  actions=restored;
+  persist(target.post);
+}
+$('undo').onclick=()=>travelSurvey(false);
+$('redo').onclick=()=>travelSurvey(true);
 $('boundaryTools').prepend(makeTool('Wall'));
 $('objectTools').append(...quickTools.filter(k=>k!=='Wall').map(makeTool));
 $('more').onclick=()=>{section='';$('search').value='';renderLibrary();$('library').showModal();$('library').scrollTop=0;};
@@ -1796,12 +1858,15 @@ $('minus').onclick=()=>zoomAt(zoom/1.5);
 $('fit').onclick=fitPlan;
 function orientView(action){
   if(printView||touches.size||move||resizeDrag||drag||panStart)return;
+  if(!placement&&!postPlan&&!tool&&!pickAnchor&&!headEdit&&!outletEdit&&!ink&&!pickingRun)surveyHistory.push({view:pose});
   pose=changeView(pose,action);
+  saveView();draw();
+}
+function saveView(){
   try{
     roomStore.setItem(key+':view-angle',String(pose.rotation));
     roomStore.setItem(key+':view-flip',(pose.flipX?'x':'')+(pose.flipY?'y':''));
   }catch{/* View only. */}
-  draw();
 }
 function rotateView(reverse=false){
   if(!$('rotateView').disabled)orientView(reverse?'reverse':'rotate');
@@ -1869,7 +1934,56 @@ document.addEventListener('keydown',event=>{
 // Keep a pending object separate from the saved room. Never replay it over
 // a different revision or overwrite another tab's room.
 const recoveryKey=()=>key+'-pending-object';
+// Take one snapshot per completed gesture. Preserve the exact mm values
+// separately so a unit switch cannot round an earlier measurement.
+let restoringObject=false,typingField=null;
+document.addEventListener('focusout',()=>{typingField=null;});
+function placementSnapshot(){
+  const {original,w,...state}=placement;
+  const values=[...$('placeFields').querySelectorAll('input,select')].map(el=>{
+    const mm=el.matches('input[data-length]')&&el.value?inputMm(el):null;
+    return [el.id,el.type==='checkbox'?el.checked:el.value,Number.isFinite(mm)?mm:null];
+  });
+  return structuredClone({wall:w.index,state,values});
+}
+function hasObjectStep(side){
+  return objectHistory[side].length||(!changedPlacement()&&surveyHistory[side].length);
+}
+function trackObject(){
+  if(!placement||restoringObject||move||resizeDrag)return;
+  const current=placementSnapshot();
+  if(objectSnapshot&&JSON.stringify(current)!==JSON.stringify(objectSnapshot)){
+    const active=document.activeElement;
+    const input=active?.matches('#placeFields input:not([type=checkbox]),#tapSizes input')?active:null;
+    if(!input||typingField!==input)objectHistory.push(objectSnapshot);
+    typingField=input;
+  }
+  objectSnapshot=current;
+  $('undo').disabled=!hasObjectStep('past');
+  $('redo').disabled=!hasObjectStep('future');
+}
+function travelObject(forward){
+  if(move||resizeDrag||!objectSnapshot)return;
+  const entry=objectHistory.travel(forward,objectSnapshot);
+  if(!entry)return;
+  restoringObject=true;typingField=null;
+  try{
+    placement={...structuredClone(entry.state),original:placement.original,w:wallsFor(steps())[entry.wall]};
+    for(const [id,value,mm] of entry.values){
+      const el=$(id);if(!el)continue;
+      if(el.type==='checkbox'){
+        el.checked=value;
+        if(el.id==='p_heightFull')el.closest('label').nextElementSibling.hidden=$('p_height').disabled=value;
+      }else if(mm!==null)put(el,mm);
+      else el.value=value;
+    }
+    refreshPlacement();
+    objectSnapshot=placementSnapshot();
+    if(!changedPlacement())try{roomStore.removeItem(recoveryKey());}catch{}
+  }finally{restoringObject=false;}
+}
 function rememberObject(){
+  trackObject();
   if(!changedPlacement()||unsaved)return;
   const inputs=Object.fromEntries([...$('placeFields').querySelectorAll('input,select')].map(el=>[el.id,el.type==='checkbox'?el.checked:el.value]));
   const {w,original,...state}=placement;
@@ -1890,7 +2004,7 @@ function recoverObject(){
     if(!w||!Object.hasOwn(catalogue,copy.state.kind)||!Object.hasOwn(units,copy.unit))return;
     features().forEach((f,i)=>{
       const id=copy.beamIds?.[i];
-      if(['Beam','Girder'].includes(f.kind)&&typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))previewBeamId(f,id);
+      if(['Beam','Girder','SunkenSlab'].includes(f.kind)&&typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))previewBeamId(f,id);
     });
     sizes=copy.sizes;measureUnit=copy.unit;$('measureUnit').value=measureUnit;
     startPlacement(copy.state.kind,copy.state.anchor,original);
@@ -1922,7 +2036,7 @@ function confirmChange(resume){
 }
 document.addEventListener('click',e=>{
   if(!changedPlacement())return;
-  const btn=e.target.closest('#primaryTools button,#more,#newRoom,#repeatObject,#wallRows button,#items button,#checkRows button,#undo,#redo,#editShape,#nextSection,#anotherBeam,#splitColumn');
+  const btn=e.target.closest('#primaryTools button,#more,#newRoom,#repeatObject,#wallRows button,#items button,#checkRows button,#editShape,#nextSection,#anotherBeam,#splitColumn');
   if(!btn)return;
   e.stopImmediatePropagation();e.preventDefault();
   // Register rows are rebuilt on every canvas refresh.
@@ -2036,6 +2150,7 @@ function resetPlacement(){
   if(placement)try{roomStore.removeItem(recoveryKey());}catch{}
 
   selectedWall=null;clearWallPreview();inspected=null;hovering=null;hoverIssue='';alignment=[];
+  objectSnapshot=null;objectHistory.clear();
   sizes=null;tool=null;placement=null;lastValid=null;move=null;pickingRun=null;if(!pickAnchor)$('cancelPick').hidden=true;
   $('place').hidden=true;
 }
@@ -2448,7 +2563,8 @@ function prepareObject(kind){
       from.options[0].textContent='Beam drop from slab';
       from.options[1].textContent='Floor to beam bottom';
       from.querySelector('[value=beam]').remove();
-      from.parentElement.hidden=true;
+      const hasSlabs=!!from.querySelector('[value^="sunken:"]');
+      from.parentElement.hidden=!hasSlabs;
       const toggle=choiceButton('Use floor',()=>{
         from.value=from.value==='slab'?'floor':'slab';
         from.dispatchEvent(new Event('input',{bubbles:true}));
@@ -2461,12 +2577,12 @@ function prepareObject(kind){
         toggle.textContent=direct?'Use floor':'Use slab';
         mm.placeholder=direct?'Slab to bottom of beam':'Floor to bottom of beam';
       };
-      from.addEventListener('input',updateBeam);updateBeam();mm.parentElement.before(toggle);
+      if(!hasSlabs){from.addEventListener('input',updateBeam);updateBeam();mm.parentElement.before(toggle);}
     }
     if(kind!=='Beam'){
       const from=el.querySelector('.height-from');
       // A beam reference requires a real beam in this room.
-      from.querySelector('[value=beam]').hidden=el.querySelector('.height-beam').options.length<=1;
+      from.querySelector('[value=beam]').hidden=kind==='SunkenSlab'||el.querySelector('.height-beam').options.length<=1;
       const group=quickChoices(from,'Measure from');
       group.before(words('strong','Measure from'));
       group.classList.add('height-choices');
@@ -2521,6 +2637,17 @@ function prepareObject(kind){
     paths.classList.add('path-options');
     pathHint=words('p','');pathHint.className='pipe-tip hint';
     paths.after(pathHint);
+  }
+  if(kind==='SunkenSlab'){
+    $('newMode').value='custom';
+    const custom=choiceButton('Draw a custom shape',()=>{
+      const drop=$('fields').querySelector('.height-mm'),from=$('fields').querySelector('.height-from').value;
+      const mm=drop.value?inputMm(drop):null;
+      sheet.close();outlineForm();
+      $('outlineKind').value=kind;$('outlineKind').dispatchEvent(new Event('change'));
+      if(mm>0)put($('out_drop'),from==='floor'?roomDetails(actions).slab-mm:mm);
+    });
+    $('fields').append(custom);
   }
   const wrap=(duct||pipeKinds.has(kind))&&wrapMeasure($('newWidth'),$('newWidth').closest('label'));
   const update=()=>{
@@ -2938,7 +3065,7 @@ function commitCut(next,cut,original,which,deps,refs,estimated,dialog){
     const second=objectId(kept[1]);
     deps.forEach((dep,i)=>{
       if(!refs[i].value)throw Error('Choose which piece sets each linked height.');
-      if(refs[i].value==='1')next[next.indexOf(dep)]={...dep,heightReading:{...dep.heightReading,beam:second}};
+      if(refs[i].value==='1')next[next.indexOf(dep)]={...dep,heightReading:{...dep.heightReading,[dep.heightReading.from==='sunken'?'slabId':'beam']:second}};
     });
   }
   if(f.route){
@@ -3045,6 +3172,7 @@ function startPlacement(kind,pt,original=null,pointer=null,wall=null){
   const gap=gapTypes.has(kind), round=roundKinds.has(kind)||original?.shape==='round'||(kind==='Column'&&sizes?.round);
   const wallRun=runKinds.has(kind);
   const center=original?(gap?along(w,original.run+original.span/2):footprint(w,original).reduce((p,q)=>({x:p.x+q.x/4,y:p.y+q.y/4}),{x:0,y:0})):pt;
+  objectHistory.clear();objectSnapshot=null;typingField=null;
   placement={kind,w,original,anchor:center,side:original?.side||insideSide(w,pt,pointer),gap,round};
   tool=null;hovering=null;hoverIssue='';lastValid=null;
   $('placeTitle').textContent=original?featureName(original):catalogue[kind].label;
@@ -3605,9 +3733,9 @@ document.addEventListener('keydown',e=>{
     }
     if(e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
     if(postPlan.alignment)return;
-    if(postPlan.marked&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
+    if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){
       e.preventDefault();
-      if(e.shiftKey)postPlan.redoMark?.();else postPlan.undoMark?.();
+      postPlan.travel?.(e.shiftKey||e.key.toLowerCase()==='y');
     }
     if(e.code==='Space'&&board.matches(':hover')&&!e.target.closest('button')){
       e.preventDefault();spacePan=true;board.style.cursor='grab';
@@ -3616,17 +3744,20 @@ document.addEventListener('keydown',e=>{
   }
   if(ink&&!document.querySelector('dialog[open]')){
     if(e.key==='Escape'){e.preventDefault();ink.edit?cancelInkEntry():cancelInk();}
-    else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input')){e.preventDefault();$('inkUndo').click();}
+    else if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.closest('input,textarea,select,[contenteditable="true"]')){
+      e.preventDefault();travelInk(e.shiftKey||e.key.toLowerCase()==='y');return;
+    }
     else if(e.key==='Enter'&&board.contains(document.activeElement)&&!ink.edit){e.preventDefault();$('inkDone').click();}
     if(e.code!=='Space'||e.target.closest('input,button'))return;
   }
-  if(!desktopPointer.matches||document.querySelector('dialog[open]')||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+  if(document.querySelector('dialog[open]')||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
   const keyName=e.key.toLowerCase(),shortcut=e.ctrlKey||e.metaKey;
   if(shortcut&&!e.altKey&&(keyName==='z'||(e.ctrlKey&&keyName==='y'))){
+    if(headEdit||outletEdit){e.preventDefault();travelFitting(keyName==='y'||e.shiftKey);return;}
     const btn=$(keyName==='y'||e.shiftKey?'redo':'undo');
     if(!btn.disabled){e.preventDefault();btn.click();}return;
   }
-  if(shortcut||e.altKey)return;
+  if(shortcut||e.altKey||!desktopPointer.matches)return;
   if(e.code==='Space'&&(board.contains(document.activeElement)||board.matches(':hover'))&&!drag){
     e.preventDefault();spacePan=true;board.classList.add('space-pan');clearWallPreview();return;
   }
@@ -4147,8 +4278,8 @@ board.onpointerup=e=>{
     const i=postPlan.units.findIndex(u=>p.x>=u.x&&p.x<=u.x+u.w&&p.y>=u.y&&p.y<=u.y+u.h);
     if(i>=0)postPlan.focusUnit(i);
   }
-  if(headEdit&&!panStart){moveHead(e);headPress=null;return;}
-  if(outletEdit&&!panStart){moveOutlet(e);outletPress=null;return;}
+  if(headEdit&&!panStart){moveHead(e);headPress=null;watchFitting();return;}
+  if(outletEdit&&!panStart){moveOutlet(e);outletPress=null;watchFitting();return;}
   if(sketchPress?.id===e.pointerId){drawFootprintStroke(e,true);return;}
   if(resizeDrag?.id===e.pointerId){endResize(false);draw();return;}
   const press=drag?.id===e.pointerId?drag:panStart?.id===e.pointerId?panStart:null;
@@ -4820,6 +4951,11 @@ function minimumControl(panel,minimum,redo){
   line.append(form,words('small','Floor to finished SUNROOOF · default 8 ft. Enter a value in '+measureUnit+' or type ft, in or mm.'),error);
   panel.append(line);
 }
+function designSnapshot(){
+  const {settings,underBeams}=lastPlan;
+  const {marks,editing,add,...rest}=settings;
+  return structuredClone({underBeams,settings:{...rest,marks:{index:marks.index}}});
+}
 function planToolbar(panel,state,hasLink,view){
   const {marked,regions,redo,picking}=state;
   const row=words('div','');row.className='plan-modes';
@@ -4831,7 +4967,13 @@ function planToolbar(panel,state,hasLink,view){
   mode('Automatic',state.mode==='auto',{mode:'auto',picking:false});
   mode('By size',state.mode==='size',{mode:'size',picking:false});
   mode('Marked',marked,{mode:'marked',picking:!regions.length});
-  panel.append(row);
+  const actions=words('div','');actions.className='design-history';
+  const back=choiceButton('↶ Undo',()=>state.travel(false)),next=choiceButton('↷ Redo',()=>state.travel(true));
+  back.id='designUndo';next.id='designRedo';
+  state.historyButtons=()=>{
+    back.disabled=!(state.draftPast||designHistory.past.length);next.disabled=!(state.draftFuture||designHistory.future.length);
+  };
+  state.historyButtons();actions.append(back,next);panel.append(row,actions);
   if(hasLink&&state.mode!=='approved')panel.append(words('p','New draft · your approved layout stays unchanged.'));
   if(state.adjusted){
     const bar=words('div','');bar.className='adjust-tools';
@@ -4863,12 +5005,31 @@ async function showPlan(underBeams=false,settings={}){
   const {mode=details.approved?'approved':'auto',regions=[],colours={},picking=false,billing='',minimum=roomMinimum()}=settings;
   const marked=mode==='marked',bySize=mode==='size';
   const adjusted=settings.adjusted,manualMode=bySize||!!adjusted;
-  const marks=settings.marks||{past:[],future:[],index:0};
+  const marks=settings.marks||{index:0};
   lastPlan={roomKey,revision,underBeams,settings:{...settings,mode,regions,marks,colours,minimum,billing}};
-  const state=postPlan={mode,regions,marks,billing,marked,adjusted,picking:false,family:settings.family,colours,manual:settings.manual||[],active:settings.active||0};
-  const redo=state.redo=(patch={},below=underBeams)=>{
+  const state=postPlan={mode,regions,marks,replaying:!!settings.replaying,billing,marked,adjusted,picking:false,family:settings.family,colours,manual:settings.manual||[],active:settings.active||0};
+  state.recordDesign=()=>{
+    designHistory.push(designSnapshot());
+    state.historyButtons?.();
+  };
+  state.travel=forward=>{
+    if(!current()||state.markPress||state.productPress||state.alignment)return;
+    if(state.travelDraft?.(forward))return;
+    const target=designHistory.travel(forward,designSnapshot());
+    if(!target)return;
+    const s=target.settings;
+    if(s.mode==='marked'&&!s.regions.length)saveDesign({cleared:true});
+    if(Number.isFinite(s.minimum)&&s.minimum!==minimum){
+      try{roomStore.setItem(minimumKey(),String(s.minimum));}catch{}
+    }
+    showPlan(target.underBeams,{...s,replaying:true});
+  };
+  const redo=state.redo=(patch={},below=underBeams,record=true)=>{
     if(!current())return;
-    showPlan(below,{mode,regions,marks,colours,picking,billing,minimum,family:state.family,manual:state.manual,
+    const changes=['billing','minimum','colours','manual','adjusted'].some(k=>Object.hasOwn(patch,k)&&JSON.stringify(patch[k])!==JSON.stringify(lastPlan.settings[k]));
+    if(record&&(changes||below!==underBeams||patch.mode&&patch.mode!==mode))state.recordDesign();
+    const recheck=below!==underBeams||['minimum','regions','billing','colours','manual','adjusted'].some(k=>Object.hasOwn(patch,k));
+    showPlan(below,{mode,regions,marks,colours,picking,billing,minimum,recheck,family:state.family,manual:state.manual,
       active:state.active,adjusted:patch.mode?null:state.adjusted,editing:patch.mode?null:state.editing,variant:state.variant,...patch});
   };
   document.body.classList.add('planning');
@@ -4924,6 +5085,13 @@ async function showPlan(underBeams=false,settings={}){
       paintAreas();
       if(picking||!regions.length)return;
     }
+    // A different room can be quoted while this worker is still searching.
+    // Save the new limits first so a previous fit cannot leak into that quote.
+    if((settings.recheck||settings.replaying)&&!settings.restore&&!settings.editing&&!settings.add){
+      saveDesign({pendingFit:true,catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,
+        billing,minimum,colours,regions:frame.regions,referenceWall:frame.reference,underBeams,
+        placements:adjusted||(bySize?state.manual:[])});
+    }
     let source,refText='';
     if(link){
       const {validateHandoff}=await plannerModule('post-handoff');
@@ -4956,6 +5124,8 @@ async function showPlan(underBeams=false,settings={}){
       warning.className='height-block';panel.append(warning);
     }
     const options=[...comparison.options];
+    if(frame.obstacles.some(o=>o.kind==='SunkenSlab'))
+      panel.append(words('p','Sunken slab · Layouts below it are for review only. Side gaps use the room’s obstacle setting.'));
     const beams=frame.obstacles.filter(o=>o.kind==='Beam');
     if(beams.length){
       const toggle=choiceButton('Allow below beams',()=>redo({},!underBeams));
@@ -5002,7 +5172,7 @@ async function showPlan(underBeams=false,settings={}){
         return {cols,rows,consoles,...u,...(area?{areaId:'mark-'+area,area:'Area '+area}:{}),finish:link?u.finish:finish.code,family:design.code};
       });
       const warnings=geometry.zoneChecks({...frame,top:option.top},units);
-      const height=geometry.heightCheck(details.slab,option.top,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),minimum);
+      const height=geometry.layoutHeight(frame,units,option.top,units.map(u=>catalog.designs.find(d=>d.code===u.family).installationDrop),minimum);
       if(height.reason)warnings.push(height.reason);
       if(marked&&regions.length>1&&!billing)warnings.push('Choose separate or combined quote areas to see pricing.');
       if(source?.areas?.length>1&&source.units.some(u=>!u.areaId&&(!u.area||source.areas.filter(a=>a.name===u.area).length!==1)))
@@ -5014,6 +5184,7 @@ async function showPlan(underBeams=false,settings={}){
       const countOf=list=>list.reduce((sum,u)=>sum+(u.consoles??catalog.designs.find(d=>d.code===u.family).sizes.find(s=>s.code===u.code).consoles),0);
       const count=countOf(units);
       const over=[...new Set(option.crossings.map(c=>c.kind.toLowerCase()))];
+      if(geometry.layoutSlab(frame,units)<frame.slab)over.push('sunken slab');
       const label=(link?changes[option.change]:(family.code==='GR'?'Modern':family.name)+' · '+finish.name)
         +(over.length?' · Below '+over.join(' & '):'')+(needsApproval?' · approval required':'');
       const quoteUnits=list=>geometry.commercialGroups(list).map(group=>{
@@ -5034,6 +5205,8 @@ async function showPlan(underBeams=false,settings={}){
       const group=groups.get(groupKey);
       const btn=choiceButton(label+' · '+count+(count===1?' console · ':' consoles · ')+price,()=>{
         if(!current()||placement||pickingRun||tool)return;
+        const switching=!!state.units&&!geometry.sameSelection(state.units,units);
+        if(switching)state.recordDesign();
         for(const b of buttons.children)b.setAttribute('aria-pressed',String(b===btn));
         if(!link)state.family=family.code;
         state.variant=group.findIndex(v=>v.btn===btn);
@@ -5111,7 +5284,7 @@ async function showPlan(underBeams=false,settings={}){
           list.append(item);
         }
         summary.append(list,choiceButton('Print',printDrawing));
-        if(!settings.restore || !JSON.parse(savedRaw)?.post || JSON.parse(savedRaw)?.post?.review)
+        if(switching||settings.replaying||!settings.restore || !JSON.parse(savedRaw)?.post || JSON.parse(savedRaw)?.post?.review)
           saveDesign({catalogRevision:catalog.geometryRevision,mode,adjusted:!!adjusted,billing,minimum,colours,
             regions:frame.regions,referenceWall:frame.reference,underBeams,placements:units});
         const downloads=postDownloads(()=>postScene(heading,units,frame,notes,product.paths,geometry),
@@ -5204,6 +5377,7 @@ $('closePlan').onclick=()=>{closePlan();draw();};
 function compactPlan(plan){
   const {catalogRevision,mode,adjusted,billing,minimum,colours,regions,referenceWall,underBeams,placements}=plan;
   return {format:'sunrooof-measured-post-v1',units:'mm',catalogRevision,mode,adjusted,billing,minimum,colours,
+    ...(plan.pendingFit?{pendingFit:true,review:true}:{}),
     regions,referenceWall,underBeams,placements:placements.map(({code,family,rotated,x,y,w,h,finish})=>
       ({code,family,rotated,x,y,w,h,finish}))};
 }
@@ -5211,11 +5385,10 @@ function saveDesign(plan){
   if(!roomReadable||unsaved||!savedRaw)return;
   try{
     const post=plan.cleared?{mode:'marked',cleared:true,regions:[],placements:[]}:compactPlan(plan),old=JSON.parse(savedRaw);
-    if(JSON.stringify(old.post)===JSON.stringify(post))return;
+    if(JSON.stringify(old.post)===JSON.stringify(post)&&!postPlan?.replaying&&!plan.cleared)return;
     if(!currentCopy())throw Error('Another tab changed this room.');
-    const raw=draftRecord({actions,history,post},savedRaw);
-    roomStore.setItem(key,raw);
-    savedRaw=raw;saveProblem='';cloud?.schedule();
+    saveWithHistory(post);
+    saveProblem='';cloud?.schedule();
   }catch(e){
     saveProblem='Design not saved. Save the layout file before leaving. '+e.message;
     $('saved').textContent='Design not saved';$('saved').title=saveProblem;
@@ -5329,7 +5502,8 @@ function inputLevels(kind){
 }
 function heightDistance(ref,kind,unit=true){
   const object=(catalogue[kind]?.label||'object').replace(/^([A-Z])(?=[a-z])/,c=>c.toLowerCase());
-  const start=ref==='floor'?'Floor':ref==='beam'?'Bottom of beam':'Slab';
+  if(kind==='SunkenSlab')return (ref==='floor'?'Floor to bottom of sunken slab':'Drop from main slab')+(unit?' ('+unitName()+')':'');
+  const start=ref?.startsWith('sunken:')?'Sunken slab':ref==='floor'?'Floor':ref==='beam'?'Bottom of beam':'Slab';
   return start+' to bottom of '+object+(unit?' ('+unitName()+')':'');
 }
 function mountReading(el,initial,original,kind=original?.kind){
@@ -5344,14 +5518,33 @@ function mountReading(el,initial,original,kind=original?.kind){
   const slab=original?.localSlab??original?.upperLevel??roomDetails(actions).slab;
   // Default to the floor. A team working from slab drops can keep that
   // convention across consecutive objects in this room.
-  const recent=features().findLast(f=>['floor','slab'].includes(f.heightReading?.from));
-  select.value=initial?.from||(slab==null?'floor':recent?.heightReading.from??'floor');put(mm,initial?.mm);beams.value=initial?.beam||'';
+  const recent=features().findLast(f=>f.kind!=='SunkenSlab'&&['floor','slab'].includes(f.heightReading?.from));
+  if(kind!=='SunkenSlab'){
+    let index=0;
+    for(const f of features().filter(f=>f.kind==='SunkenSlab')){
+      index++;
+      const id=beamId(f)??previewBeamId(f,objectId({}));
+      const level=bottomHeight(f,roomDetails(actions).slab,features());
+      if(level>0&&!f.approximate)select.add(new Option('Sunken slab SS'+index+' · '+measure(level),'sunken:'+id));
+    }
+  }
+  const fromSlab=initial?.from==='sunken'?'sunken:'+initial.slabId:null;
+  if(fromSlab&&![...select.options].some(o=>o.value===fromSlab))select.add(new Option('Check sunken slab',fromSlab));
+  const readingFor=value=>select.value.startsWith('sunken:')?{from:'sunken',slabId:select.value.slice(7),mm:value}:
+    {from:select.value,mm:value,...(select.value==='beam'?{beam:beams.value}:{})};
+  select.value=fromSlab||initial?.from||(slab==null?'floor':recent?.heightReading.from??'floor');put(mm,initial?.mm);beams.value=initial?.beam||'';
+  if(kind==='SunkenSlab'){
+    select.querySelector('[value=beam]').hidden=true;
+    select.options[0].textContent='Main slab';
+    if(!initial)select.value='slab';
+    mm.required=true;
+  }
   const level=document.createElement('output');level.className='ac-drop';el.append(level);
   const preview=()=>{
     const baseInput=el.closest('form')?.querySelector('#new_localSlab,#new_upperLevel,#routeLocalSlab,#heightArea');
     const base=baseInput?.value?inputMm(baseInput):baseInput?roomDetails(actions).slab:slab;
     const value=inputMm(mm);
-    const bottom=bottomHeight({heightReading:{from:select.value,mm:value,beam:beams.value}},base,features());
+    const bottom=bottomHeight({heightReading:readingFor(value)},select.value.startsWith('sunken:')?roomDetails(actions).slab:base,features());
     level.hidden=!Number.isFinite(value)||value<0||!Number.isFinite(bottom)||(select.value==='floor'&&base==null);
     if(level.hidden)return;
     const error=bottom<=0||base!=null&&bottom>base+1e-6;
@@ -5413,7 +5606,10 @@ function mountReading(el,initial,original,kind=original?.kind){
     const value=measuredGap(mm);
     if(select.value==='floor'&&value<=0)throw Error('Enter a height above the floor.');
     if(select.value==='beam'&&!features().some(b=>['Beam','Girder'].includes(b.kind)&&beamId(b)===beams.value))throw Error('Choose the beam used for this measurement.');
-    return {from:select.value,mm:value,...(select.value==='beam'?{beam:beams.value}:{})};
+    const reading=readingFor(value);
+    if(reading.from==='sunken'&&!features().some(f=>f.kind==='SunkenSlab'&&!f.approximate&&beamId(f)===reading.slabId))
+      throw Error('Check the sunken slab used for this reading.');
+    return reading;
   };
 }
 function reconcileHeightEdit(next,old){
@@ -5443,7 +5639,7 @@ $('heightTool').onclick=()=>{
   const batch=!placement&&f.route?routeHeightGroups(features()).get(f):null;
   if(batch?.length>1)$('heightFields').insertAdjacentHTML('beforeend',
     '<label class="inline-check"><input type="checkbox" id="sameRouteLevel"> Same height on all '+batch.length+' connected sections</label>');
-  if(!f.upperLevel&&(slabAreas(features()).size||f.localSlab)){
+  if(f.kind!=='SunkenSlab'&&!f.upperLevel&&(slabAreas(features()).size||f.localSlab)){
     $('heightFields').insertAdjacentHTML('beforeend',number('heightArea','Local floor to slab (mm)',.01,false));
     put($('heightArea'),f.localSlab);areaPicker($('heightArea'),f);
     $('heightArea').addEventListener('input',()=>$('heightFields').querySelector('.height-mm').dispatchEvent(new Event('input')));
@@ -5644,7 +5840,7 @@ function startInk(kind,width,vertical,round,approximate){
   assertHeightReference(defaults,null,features());
   const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing')].filter(el=>!el.inert);
   locked.forEach(el=>el.inert=true);
-  ink={defaults,width,walls:wallsFor(steps()),legs:[],locked,sketching};
+  ink={history:new EditHistory(),defaults,width,walls:wallsFor(steps()),legs:[],locked,sketching};
   document.body.classList.add('drawing-route');
   $('inkDock').hidden=false;
   $('inkStart').open=false;
@@ -5702,6 +5898,7 @@ function showInkStart(){
     input.inputMode=['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
     input.addEventListener('input',()=>{offset.set=true;});
     input.parentElement.oninput=()=>{offset.gap=inputMm(input);delete ink.anchor.contact;paintInk();};
+    input.addEventListener('change',()=>{if(ink?.anchor)refreshInk();});
   });
 }
 function inkChain(legs,anchor=ink.anchor){
@@ -5843,7 +6040,13 @@ function finishInk(){
 function refreshInk(){
   $('inkEntry').hidden=!ink.edit;
   $('inkDone').disabled=!ink.legs.length&&!ink.edit;
-  $('inkUndo').disabled=!ink.start;
+  if(!ink.edit){
+    const current=structuredClone({legs:ink.legs,anchor:ink.anchor,start:ink.start});
+    if(ink.snapshot&&JSON.stringify(current)!==JSON.stringify(ink.snapshot))ink.history.push(ink.snapshot);
+    ink.snapshot=current;
+  }
+  $('inkUndo').disabled=!ink.edit&&!ink.history.past.length;
+  $('inkRedo').disabled=!!ink.edit||!ink.history.future.length;
   $('inkStart').hidden=!ink.anchor;
   $('inkLegs').replaceChildren();
   for(const [i,leg] of ink.legs.entries()){
@@ -5946,12 +6149,16 @@ $('inkNumber').oninput=()=>{if(ink.edit)ink.edit.typed=true;paintInk();};
 $('inkWall').onclick=()=>acceptInk(true);
 $('inkSame').onclick=()=>{const prev=ink.legs.at(-1);ink.edit.leg.sketch=!!prev.sketch;put($('inkNumber'),prev.value);acceptInk();};
 $('inkBack').onclick=cancelInkEntry;
-$('inkUndo').onclick=()=>{
-  if(ink.edit){cancelInkEntry();return;}
-  if(ink.legs.length)ink.legs.pop();else ink.start=null;
-  if(!ink.legs.length)ink.anchor=null;
+function travelInk(forward){
+  if(ink.edit){if(!forward)cancelInkEntry();return;}
+  const target=ink.history.travel(forward,ink.snapshot);
+  if(!target)return;
+  Object.assign(ink,structuredClone(target),{snapshot:target,hover:null,press:null});
+  if(ink.anchor)showInkStart();
   refreshInk();
-};
+}
+$('inkUndo').onclick=()=>travelInk(false);
+$('inkRedo').onclick=()=>travelInk(true);
 $('inkDone').onclick=finishInk;
 $('inkCancel').onclick=cancelInk;
 
@@ -6101,10 +6308,21 @@ function routeRows(w,root,update){
     if(turn){const next=append(0);focus??=next;}
     update();focus.focus();bar.scrollIntoView({block:'nearest'});
   };
+  const undone=[];
+  const redoLeg=choiceButton('Redo',()=>{
+    const chunk=undone.pop();if(!chunk)return;
+    for(const r of chunk){list.append(r.row);rows.push(r);}
+    redoLeg.hidden=!undone.length;update();
+  });
+  redoLeg.hidden=true;$('undoLeg').after(redoLeg);
+  bar.addEventListener('click',e=>{
+    if(e.target.closest('[data-turn],#toWall')){undone.length=0;redoLeg.hidden=true;}
+  });
   $('undoLeg').onclick=()=>{
     if(!rows.length)return;
-    rows.pop().row.remove();
-    if(rows.at(-1)?.turn)rows.pop().row.remove();
+    const chunk=rows.splice(rows.at(-2)?.turn?-2:-1);
+    for(const r of chunk)r.row.remove();
+    undone.push(chunk);redoLeg.hidden=false;
     update();
   };
   const stop=choiceButton('To object',()=>{
@@ -6679,7 +6897,7 @@ function connectionForm(){
     const raw=draftRecord({actions:first});decodeDraft(raw);
     const previous=actions,old=savedRaw;
     updateSurvey({connections:links.concat({wall:w.index,id,room:name,length:w.length,openings:sharedOpenings(features(),w.index)})});
-    const parent=draftRecord({actions,history},savedRaw);decodeDraft(parent);
+    const parent=draftRecord({actions,timeline:packHistory(surveyHistory,new EditHistory())},savedRaw);decodeDraft(parent);
     try{
       roomStore.setItem(next.key,raw);roomStore.setItem(key,parent);savedRaw=parent;
       rooms.push(next);switchRoom(next.key);
@@ -6742,12 +6960,13 @@ $('zones').onclick=()=>{
   for(const [name,a] of slabAreas(features()))list.append(choiceButton(name+' · '+measure(a.mm)+' · '+a.count+' linked',()=>editArea(name,a)));
   list.append(choiceButton(heightSummary(details),()=>{sheet.close();$('roomDetails').click();}));
   for(const [i,f] of features().entries()){
-    if(!['Ceiling','Channel','Cove'].includes(f.kind)&&f.localSlab==null)continue;
+    if(!['SunkenSlab','Ceiling','Channel','Cove'].includes(f.kind)&&f.localSlab==null)continue;
     const h=bottomHeight(f,details.slab,features());
     const source=f.upperLevel??f.localSlab??details.slab;
     list.append(choiceButton((i+1)+' · '+featureName(f)+' · '+(source?'slab '+measure(source):'slab unknown')+
       (h!=null?' · bottom '+measure(h):' · bottom unknown'),()=>{sheet.close();featureForm(f.kind,f);}));
   }
+  list.append(choiceButton('＋ Sunken slab',()=>{sheet.close();makeTool('SunkenSlab').click();}));
   list.append(choiceButton('＋ New ceiling zone',()=>{
     sheet.close();outlineForm();
     $('outlineKind').value='Ceiling';$('outlineKind').dispatchEvent(new Event('change'));
@@ -6981,13 +7200,39 @@ function outletSize(host,current){
     if(current.drop)put($('outletDrop'),current.drop);
   }
 }
+// Fittings have their own temporary edit, committed to the room by Save.
+function watchFitting(){
+  if(headPress||outletPress)return;
+  const editor=headEdit||outletEdit;
+  if(!editor)return;
+  const {h,projection,pointHost,x,y,position,current,index}=editor;
+  const next=structuredClone({h,projection,pointHost,x,y,position,current,index});
+  if(editor.snapshot&&JSON.stringify(next)!==JSON.stringify(editor.snapshot))editor.history.push(editor.snapshot);
+  editor.snapshot=next;
+  const prefix=headEdit?'head':'outlet';
+  $(prefix+'Undo').disabled=!editor.history.past.length;
+  $(prefix+'Redo').disabled=!editor.history.future.length;
+}
+function travelFitting(forward){
+  const editor=headEdit||outletEdit;
+  if(!editor||headPress||outletPress)return;
+  const target=editor.history.travel(forward,editor.snapshot);
+  if(!target)return;
+  Object.assign(editor,structuredClone(target),{snapshot:target});
+  if(outletEdit)$('removeOutlet').hidden=$('copyOutlet').hidden=editor.index<0;
+  draw();
+}
+for(const id of ['outlet','head']){
+  $(id+'Undo').onclick=()=>travelFitting(false);
+  $(id+'Redo').onclick=()=>travelFitting(true);
+}
 function editOutlet(host,index,current=host.outlets[index]){
   const walls=wallsFor(steps()),frame=ductFrame(walls,host);
   if(!frame||!current||!features().includes(host))return;
   resetPlacement();
   const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing,#sketchBar')].filter(el=>!el.inert);
   locked.forEach(el=>el.inert=true);
-  outletEdit={host,index,current:{...current},walls,frame,locked};
+  outletEdit={history:new EditHistory(),host,index,current:{...current},walls,frame,locked};
   inspected=host;
   $('outletDock').hidden=false;
   $('removeOutlet').hidden=index<0;
@@ -7116,6 +7361,7 @@ function moveOutlet(e){
   paintOutlet();
 }
 function paintOutlet(){
+  watchFitting();
   const {host,current:o,frame,walls}=outletEdit;
   const box=outletBox(frame,o),under=o.face==='bottom',at=frame.at;
   const slab=roomDetails(actions).slab,h=bottomHeight(host,slab,features());
@@ -7250,7 +7496,7 @@ function editHead(host,index,h=host.sprinklers[index]){
   resetPlacement();
   const locked=[toolPalette,...document.querySelectorAll('.heading,.registers,#options,.plan-view-controls,.plan-actions,#desktopDrawing,#sketchBar')].filter(el=>!el.inert);
   locked.forEach(el=>el.inert=true);
-  headEdit={walls,host,index,h:{...h},locked,pipe,frame:pipe?sprinklerFrame(walls,host):null};
+  headEdit={history:new EditHistory(),walls,host,index,h:{...h},locked,pipe,frame:pipe?sprinklerFrame(walls,host):null};
   if(!pipe&&host){
     headEdit.projection=h.type==='sidewall'?host.gap:0;
     headEdit.pointHost={...host};
@@ -7413,6 +7659,7 @@ function pathsCrowdHeadLabel(p,width,scale){
   }));
 }
 function paintHead(){
+  watchFitting();
   const e=headEdit,{h,pipe,walls,frame}=e,next=headCandidate(),wall=!pipe&&h.type==='sidewall';
   const mark=next&&sprinklerMark(walls,next,h),scale=planScale();
   board.querySelector('#headOverlay')?.remove();
@@ -7485,7 +7732,7 @@ function showTapSizes(){
   if(row.hidden){row.replaceChildren();delete row.dataset.signature;return;}
   const full=$('mode')?.value==='full';
   const pairs=[['pSpan',placement.gap?'Opening':'Length'],['pWidth',pipeKinds.has(placement.kind)||placement.round?'Diameter':'Width'],
-    ['p_drop','Slab to bottom']].filter(([id])=>$(id));
+    ['p_drop',placement.kind==='SunkenSlab'?'Drop':lastValid?.heightReading?.from==='sunken'?'Main slab to bottom':'Slab to bottom']].filter(([id])=>$(id));
   const signature=placement.kind+unitName()+pairs.map(p=>p.join()).join();
   if(row.dataset.signature!==signature){
     row.dataset.signature=signature;row.replaceChildren();

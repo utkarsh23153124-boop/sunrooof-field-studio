@@ -105,3 +105,15 @@ test('clearing a marked design syncs without restoring the old layout',async()=>
   await pushRoom(api,{name:'Room'},a);
   assert.deepEqual(api.sent.document.post,a.post);
 });
+
+test('pending fit can sync only as a review draft with valid limits',async()=>{
+  const post={...draft.post,minimum:3600,underBeams:false,review:true,pendingFit:true,placements:[]};
+  const a=make({...draft,post}),api=stub({data:{revision:1,mutation:a.sync.mutation}});
+  await pushRoom(api,{name:'Room'},a);
+  assert.deepEqual(api.sent.document.post,post);
+  for(const change of [{review:false},{mode:'marked'},{minimum:0},{adjusted:true}]){
+    const bad=stub();
+    await assert.rejects(pushRoom(bad,{name:'Room'},make({...draft,post:{...post,...change}})),{code:'INVALID_DRAFT'});
+    assert.equal(bad.sent,undefined);
+  }
+});
