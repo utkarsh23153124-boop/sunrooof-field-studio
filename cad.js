@@ -1,4 +1,4 @@
-import {withSymbols,doorStyles} from './openings.js';
+import {wallWinding,withSymbols,doorStyles,openingKinds} from './openings.js';
 import {DXF_TEMPLATE,MODEL_OWNER} from './dxf-template.js';
 import {arcExtrema,arcFrame,curvedIntersections,radiusFromRise} from './curves.js';
 
@@ -14,14 +14,14 @@ const tag=(k,v)=>{
 };
 const xyz=(p,k=10)=>tag(k,p.x)+tag(k+10,-p.y)+tag(k+20,0);
 const palette={
-  Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],SunkenSlab:[191,30,0x7953a2],Beam:[94,30,0x217549],Column:[7,40],
+  WallCutout:[5,20,0x334865],Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],SunkenSlab:[191,30,0x7953a2],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
   Dimensions:[5,15,0x315baf],Keys:[6,20,0xae286f],Leaders:[8,13,0x89979b],
   Ruling:[9,13,0xb0bdbd],Headings:[96,25,0x117063],FieldNotes:[7,18],
   Symbols:[1,25,0xc22c38],Review:[34,18,0xb25924],Shading:[7,0]
 };
-const codes={SunkenSlab:'SS',Beam:'B',Column:'C',FirePipe:'FP',ACPipe:'AP',Duct:'D',Grille:'G',Door:'DR',Window:'WN',Opening:'OP',Sprinkler:'S',Pipe:'P',PlumbingPipe:'PL',AC:'AC',WallFace:'F',Stair:'ST',Partition:'PT'};
+const codes={SunkenSlab:'SS',Beam:'B',Column:'C',FirePipe:'FP',ACPipe:'AP',Duct:'D',Grille:'G',WallCutout:'WC',Door:'DR',Window:'WN',Opening:'OP',Sprinkler:'S',Pipe:'P',PlumbingPipe:'PL',AC:'AC',WallFace:'F',Stair:'ST',Partition:'PT'};
 const fill={SunkenSlab:0xede5fc,Beam:0xd2ecd9,Column:0x303a3b,FirePipe:0xf9cdca,Duct:0xd9eef1,Grille:0xaddbdf};
 function span(points){
   const limits={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
@@ -76,6 +76,10 @@ function planLabel(n,id,info){
     if(!outlet.checked)rows.push('CHECK POSITION');
   }else if(info.opening){
     rows.push(key+'  '+name+'  '+mm(f.span)+(f.height!=null?' x '+mm(f.height):''));
+    if(f.kind==='WallCutout'){
+      rows.push(f.topDrop==null?'TOP DROP PENDING':'SLAB TO TOP '+mm(f.topDrop));
+      if(f.height==null)rows.push('HEIGHT PENDING');
+    }
     if(f.kind==='Door'&&f.swing!=='plain')rows.push(Object.hasOwn(doorStyles,f.swing)&&f.swing!=='auto'?doorStyles[f.swing].toUpperCase():'SWING SCHEMATIC');
     if(f.sill!=null)rows.push('SILL '+mm(f.sill)+' ABOVE FLOOR');
   }else if(f.kind==='WallFace'){
@@ -117,7 +121,7 @@ function planLabel(n,id,info){
 
 // A separate graphic outside the measured face. Start with the already
 // split wall paths so no wall line can run across an opening.
-function wallGraphic(paths,walls,winding,spacing){
+export function wallGraphic(paths,walls,winding,spacing){
   const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const same=(a,b)=>length(a,b)<1e-6;
   const parts=paths.filter(p=>p.layer==='Wall'&&p.wallIndex!=null&&!same(...p.points)).map(path=>{
@@ -250,7 +254,7 @@ export function writeCad(scene,details,plot){
   const size=Math.max(plan.right-plan.left,plan.bottom-plan.top,1);
   const count=scene.notes.filter(n=>n.feature).length;
   const h=size/(count>22?138:count>10?112:88);
-  const winding=walls.reduce((v,w)=>v+w.start.x*w.end.y-w.end.x*w.start.y,0)<0?-1:1;
+  const winding=wallWinding(walls,scene.notes);
   const schedule=[],serial={},labels=[];
 
   const edges=[],solids=[],leaders=[];
@@ -318,7 +322,7 @@ export function writeCad(scene,details,plot){
   for(const w of walls){
     const normal=pt(winding*(w.end.y-w.start.y)/w.length,-winding*(w.end.x-w.start.x)/w.length);
     const id='W'+(w.index+1),prefix=id+'  '+(w.approximate?'~ ':'')+(w.rise?'CH ':'');
-    const opening=scene.notes.some(n=>n.feature?.wall===w.index&&['Door','Window','Opening'].includes(n.feature.kind));
+    const opening=scene.notes.some(n=>n.feature?.wall===w.index&&openingKinds.has(n.feature.kind));
     const gap=(opening?7:4)*h+Math.max(0,-w.rise*winding);
     let placed=false;
     for(let k=0;k<5&&!placed;k++)placed=dimension(w.start,w.end,normal,gap+k*h*3,prefix);
@@ -402,7 +406,7 @@ export function writeCad(scene,details,plot){
   // Dimensions for openings reference the actual jambs on the measured face.
   for(const n of features){
     const f=n.feature;
-    if(!['Door','Window','Opening'].includes(f.kind))continue;
+    if(!openingKinds.has(f.kind))continue;
     const w=walls[f.wall],u=pt((w.end.x-w.start.x)/w.length,(w.end.y-w.start.y)/w.length);
     const a=offset(w.start,u,f.run),b=offset(w.start,u,f.run+f.span),normal=pt(winding*u.y,-winding*u.x);
     if(!dimension(a,b,normal,3*h,'',.85)&&!dimension(a,b,normal,10*h,'',.85))

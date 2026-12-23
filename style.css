@@ -160,7 +160,7 @@ input[type=checkbox] { display: inline-block; vertical-align: middle; }
 #handoffInfo, #fileMessage { color: var(--muted); margin: 12px 0; }
 #options > p, .sheet-summary { margin-top: 14px; padding: 14px; }
 #printReview { display: none; }
-.picking :is(.heading,.tools,.plan-head,.registers,.zoom,#options) { pointer-events: none; opacity: .5; }
+.picking :is(.heading,.tools,.plan-head,.registers,#options) { pointer-events: none; opacity: .5; }
 .picking #board { cursor: crosshair; }
 @media screen {
   body.focus-mode { overflow: hidden; }
@@ -1444,6 +1444,12 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   .heading:has(#planNow:not([hidden])) .room-controls {grid-row:1;grid-column:2}
 }
 @media screen and (max-width:350px) {
+  .heading:has(#planNow:not([hidden])) {padding-inline:6px;grid-template-columns:minmax(0,1fr) auto}
+  .heading:has(#planNow:not([hidden])) :is(#planNow,#handoff) {padding-inline:6px;font-size:12px}
+  .heading:has(#planNow:not([hidden])) .room-controls {gap:1px}
+  .heading:has(#planNow:not([hidden])) .survey-menu-panel {right:-110px;left:auto}
+}
+@media screen and (max-width:309px) {
   .heading:has(#planNow:not([hidden])) {grid-template-columns:1fr}
   .heading:has(#planNow:not([hidden])) .room-controls {grid-row:3;grid-column:1;justify-content:flex-end;gap:6px}
   .heading:has(#planNow:not([hidden])) .survey-menu {margin-right:auto}
@@ -1612,16 +1618,33 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 .gap-moving button[aria-pressed=true] {background:#105547;color:white}
 
 /* View orientation stays next to Fit, including in full-screen and placement. */
-.zoom :is(#rotateView,.flip-view) {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;min-width:44px;padding:0 6px;color:inherit}
-.zoom :is(#rotateView,.flip-view) span {font:600 10px/1.05 system-ui;font-variant-numeric:tabular-nums}
+#rotateView,.zoom .flip-view {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;min-width:44px;padding:0 6px;color:inherit}
+#rotateView span,.zoom .flip-view span {font:600 10px/1.05 system-ui;font-variant-numeric:tabular-nums}
+.drawing-surface>#rotateView {position:absolute;z-index:2;right:8px;top:8px;min-width:52px;
+  color:#173e36;background:#fffefa;border:1px solid #c9d2cb;border-radius:14px;box-shadow:0 2px 6px #17251b14}
+.drawing-surface>#rotateView:has(span:not(:empty)) {background:#f5fbf8}
+@media(max-width:950px) and (max-height:500px){
+  .drawing-surface:has(#closeRoom:not([hidden])) #zoomValue {display:none}
+}
+@media(min-width:560px) and (max-width:660px) and (max-height:500px){
+  /* The landscape tool rail leaves only 304px for the drawing at 560px. */
+  .drawing-surface #zoomValue {display:none}
+}
+@media(max-width:460px), (max-width:950px) and (max-height:500px){
+  /* Leave the first wall point free for tapping. Reserve five 44px
+     controls plus the toolbar edges and a gap beside Close room. */
+  .drawing-surface #closeRoom {max-width:calc(100% - 248px);line-height:1.15;padding-inline:4px}
+  .drawing-surface:has(#closeRoom:not([hidden])) .zoom button {width:44px;padding-inline:1px;line-height:1.1}
+  .drawing-surface .zoom button {padding-inline:4px}
+}
+@media print {.drawing-surface>#rotateView {display:none!important}}
 #rotateView span:empty {display:none}
 :is(#rotateView:has(span:not(:empty)),.flip-view[aria-pressed=true]) {background:#e3f3ec;color:#095945}
 [data-finish=blueprint] :is(#rotateView:has(span:not(:empty)),.flip-view[aria-pressed=true]){background:#164e48;color:white}
 @media(max-width:460px){
   .drawing-surface:has(#closeRoom:not([hidden])) #zoomValue {display:none}
-  .drawing-surface .zoom button {padding-inline:5px}
   .drawing-surface .scale {top:10px;bottom:auto}
-  .drawing-surface:has(#closeRoom:not([hidden])) .zoom {bottom:58px}
+  .drawing-surface:has(#closeRoom:not([hidden])) .zoom {bottom:5px}
 }
 @media(max-width:350px){
   .drawing-surface .scale {display:none}
@@ -1716,16 +1739,6 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 #pipeDetails {margin:12px 0}
 #pipeDetails summary {padding:10px 0;font-size:14px;color:#164c43}
 .pipe-offset {padding:6px 0}
-@media screen and (max-width:559px) and (min-height:601px) {
-  .closed-plan .canvas>.tools:not([hidden]) {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:4px}
-  .closed-plan .canvas .tools #primaryTools {display:contents}
-  .closed-plan .canvas .tools #primaryTools :is(#boundaryTools button,#routeTool,[data-kind=AC],[data-kind=Grille]) {display:none}
-  .closed-plan .canvas .tools #objectTools .tool,.closed-plan .canvas .tools #more {
-    min-width:0;width:100%;font-size:clamp(11px,3vw,13px);min-height:46px;line-height:1.1;gap:1px;padding:2px 1px
-  }
-  .closed-plan .canvas .tools #objectTools .tool[data-kind=Pipe] {order:-3}
-  .closed-plan .canvas .tools #more {font-size:11px}
-}
 @media screen and (max-height:500px) {
   #library[open] {display:block;overflow:auto}
   #library .tool-sections {grid-template-columns:repeat(8,minmax(0,1fr))}
@@ -1760,3 +1773,74 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 
 #outletDock .outlet-row:first-child {flex-wrap:wrap}
 #headDock :is(#headUndo,#headRedo),#outletDock :is(#outletUndo,#outletRedo) {font-size:20px;padding-inline:6px;min-width:36px}
+
+/* Phone survey controls. The strip scrolls independently of the plan. */
+.thumb,.reading-nav,.reading-nav[hidden] {display:none}
+#board [data-distance]:is(:hover,:focus-visible) {fill:#00845b20;outline:none;stroke:#197660}
+#snapHint.wall-contact {background:#075b3c;color:white}
+#fixNext {width:100%;min-height:46px;margin:8px 0;border-radius:14px}
+#speakPlan svg {flex:none}
+#liveGaps:has(#quickTools:not([hidden])) #repeatHere {display:none}
+@media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px){
+  body:is(.placing-object,.sketching):not(.planning) .topbar {display:none}
+  body.sketching:not(.placing-object,.planning) .heading {padding-top:env(safe-area-inset-top)}
+  body.placing-object:not(.planning) .plan-head {padding-top:env(safe-area-inset-top)}
+  .reading-nav:not([hidden]) {display:flex;flex:none;grid-column:1/-1;gap:5px;padding:4px 0;background:white}
+  #liveGaps .reading-nav {grid-row:4}
+  #liveGaps:has(.reading-nav:not([hidden])) #quickTools {grid-row:6}
+  .reading-nav button {flex:1;min-height:42px;padding:6px 3px;background:#edf5f1;color:#114e40;border:0;border-radius:12px;font-size:14px}
+  .reading-nav button:last-child {background:#144f41;color:white}
+  .short-keyboard .reading-nav:not([hidden]) {display:none}
+  #quickTools [data-do=repeatHere] {order:-1;color:#115441;background:#edf5f1}
+  #sketchBar #speakPlan {color:#125847;background:#edf6f1;border-color:#cfe2d9;gap:3px}
+  #sketchBar:has(#speakPlan:not([hidden])) #sketchTip {display:none}
+  #sketchBar {overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+  #sketchBar :is(button,select) {flex-shrink:0}
+  #sketchBar #sketchDirection {flex-shrink:1}
+  #sketchBar #sketchTip {min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+}
+@media screen and (max-width:559px){
+  #primaryTools #objectTools button.tool[data-kind] {order:var(--priority,-2);min-height:49px;line-height:1.1;overflow-wrap:anywhere}
+  #primaryTools button[data-kind=Wall] {order:-20}
+  .canvas>.tools #more {min-height:49px}
+  .closed-plan #primaryTools #objectTools button.tool[data-kind] {width:calc((100vw - 108px) / 5)}
+  .closed-plan #primaryTools #objectTools button.tool[data-kind] b {flex:none}
+  .canvas>.tools #primaryTools {gap:1px;scroll-padding-inline:5px}
+  #sketchBar:has(#joinStraight:not([hidden])) {gap:4px;padding-inline:6px}
+  #sketchBar:has(#joinStraight:not([hidden])) button {padding-inline:6px;font-size:12px}
+  .closed-plan:not(.planning) .drawing-surface .zoom {
+    display:flex;left:8px;justify-content:space-evenly;align-items:center
+  }
+  .closed-plan:not(.planning) .drawing-surface .zoom button {
+    flex:1;min-width:0;padding:0 1px;line-height:1.06;font-size:15px
+  }
+  .closed-plan:not(.planning) .zoom button.thumb {display:block;color:#164d40;font-size:21px;background:#eef5f1}
+  .closed-plan:not(.planning) .zoom .thumb:disabled {color:#788982}
+  .closed-plan:not(.planning) .drawing-surface .scale {top:8px;bottom:auto}
+  .closed-plan:not(.planning) .zoom .flip-view span {font-size:9px}
+  .closed-plan:not(.planning) #zoomValue {display:none}
+}
+@media screen and (max-width:370px) {
+  .closed-plan #primaryTools #objectTools button.tool[data-kind] {width:calc((100vw - 104px) / 4)}
+}
+@media screen and (min-width:424px) and (max-width:559px) {
+  .closed-plan:not(.planning) #zoomValue {display:block}
+}
+@media screen {
+  .outdoor .drawing-surface,.outdoor .drawing-surface #board {background:#fff}
+  .outdoor #board text {fill:#091a19;font-weight:750;stroke:white;paint-order:stroke}
+  .outdoor #board [data-ink=Wall] {stroke:black;stroke-width:2.7px;vector-effect:non-scaling-stroke}
+  .outdoor #board [data-ink=Beam] {fill:#9aefaf;stroke:#125728}
+  .outdoor #board [data-ink=FirePipe] {stroke:#b00014}
+  .outdoor #board .dimension-guide {stroke:#003d31;stroke-width:2.2px}
+  .outdoor .tool,.outdoor .zoom button,.outdoor #guideValues button {font-weight:700;color:#031d19}
+  .outdoor .tool,.outdoor #guideValues button,.outdoor button:not(.primary):enabled {border-color:#617269}
+  .outdoor .canvas button {min-height:44px}
+}
+#speechSheet {width:min(94vw,440px);max-height:calc(var(--phone-height,100dvh) - 16px);overflow:auto}
+#speechSheet p {margin:9px 0;line-height:1.45}
+#speechSample {padding:12px;border-radius:12px;background:#edf6f1;color:#104b40;font-weight:600}
+#speechMessage {color:#84401b}
+#speechText {width:100%;font-size:16px;padding:10px;border:1px solid #70887d;border-radius:10px;resize:vertical}
+#speechSheet .bar {position:sticky;bottom:0;background:white}
+#speechSheet button {min-height:44px}

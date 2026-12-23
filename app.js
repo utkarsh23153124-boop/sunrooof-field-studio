@@ -1,6 +1,8 @@
+import {parseRun,resolveRun,installDictation} from './spoken-run.js';
 import {hindi} from './field-language.js';
 import {installGuidance,englishText} from './guidance.js';
-import {openingSymbols,doorStyles,straightJoin,joinWalls} from './openings.js';
+import {wallGraphic} from './cad.js';
+import {wallWinding,openingSymbols,doorStyles,straightJoin,joinWalls} from './openings.js';
 import {account,workspace as roomWorkspace,editRecord,receiptOnly} from './cloud-store.js';
 import {viewBoxFor,panBy,screenScale,viewPose,changeView,screenAngle,roomAngle,viewTransform,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
@@ -94,7 +96,40 @@ $('smartSnap').onchange=()=>{
   try{localStorage.setItem('field-smart-snap',$('smartSnap').checked?'on':'off');}catch{}
   alignment=[];draw();
 };
-let alignment=[];
+let alignment=[],snapSignal='',lastBuzz=0;
+const outdoor=$('outdoor');
+try{outdoor.checked=localStorage.getItem('field-outdoor')==='on';}catch{}
+function showOutdoor(){
+  document.body.classList.toggle('outdoor',outdoor.checked);
+}
+showOutdoor();
+outdoor.onchange=()=>{
+  showOutdoor();
+  try{localStorage.setItem('field-outdoor',outdoor.checked?'on':'off');}catch{}
+  draw();
+};
+for(const name of ['Undo','Redo']){
+  const original=$(name.toLowerCase()),thumb=$('thumb'+name);
+  thumb.onclick=()=>original.click();
+  const sync=()=>{thumb.disabled=original.disabled;};
+  new MutationObserver(sync).observe(original,{attributes:true,attributeFilter:['disabled']});
+  sync();
+}
+let lastToolOrder='';
+function orderTools(closed){
+  const strip=$('primaryTools');
+  // Only committed room items influence order, never drag previews.
+  const recent=[...new Set(features().map(f=>f.kind).reverse())].slice(0,2);
+  const kinds=[...new Set([...recent,'Beam','Column','Pipe','Duct','Door','Window'])];
+  const signature=closed+':'+kinds.join('/');
+  if(signature===lastToolOrder)return;
+  lastToolOrder=signature;
+  for(const button of strip.querySelectorAll('#objectTools [data-kind]')){
+    const rank=kinds.indexOf(button.dataset.kind);
+    button.style.setProperty('--priority',rank<0?-2:rank-16);
+  }
+  if(narrowWorkspace.matches)strip.scrollLeft=0;
+}
 try{$('fullKeyboard').checked=localStorage.getItem('field-keyboard')==='full';}catch{}
 $('fullKeyboard').onchange=()=>{
   try{localStorage.setItem('field-keyboard',$('fullKeyboard').checked?'full':'decimal');}catch{}
@@ -349,11 +384,22 @@ function scenePath(p){
   return path;
 }
 // The extra wall line is ink only. All offsets and wall edits use the measured face.
-function wallBand(paths,closed,scale){
+function wallBand(paths,walls,winding,closed,scale){
+  // The open plan has no room-paper mask. A centred stroke would put the
+  // zero-gap contact halfway through the ink. Use the CAD outside offset.
+  if(!closed){
+    const graphic=wallGraphic(paths,walls,winding,5.5/scale);
+    const d=graphic.lines.map(points=>scenePath({points})).concat(
+      graphic.arcs.map(({start,end,radius,rise})=>'M '+start.x+' '+start.y+
+        ' A '+radius+' '+radius+' 0 0 '+(rise<0?1:0)+' '+end.x+' '+end.y)).join(' ');
+    if(d)svg('path',{d,fill:'none',stroke:'#262e30','stroke-width':1.5/scale,
+      class:'wall-band','pointer-events':'none'});
+    return graphic.spacing;
+  }
   const pieces=paths.filter(p=>p.layer==='Wall'&&p.wallIndex!=null);
   const d=pieces.map(scenePath).join(' ');
   if(!d)return;
-  for(const [width,color] of [[closed?12:7,'#262e30'],[closed?9:4,'#faf8f2']]){
+  for(const [width,color] of [[12,'#262e30'],[9,'#faf8f2']]){
     svg('path',{d,fill:'none',stroke:color,'stroke-width':width/scale,
       class:'wall-band','stroke-linecap':'square','pointer-events':'none'});
   }
@@ -420,7 +466,8 @@ function callout(n,f,scale,font,boxes,target,walls){
   // An outline's extent is not a measured pipe diameter. A drawn route
   // stores its diameter separately, even for vertical segments.
   const diameter=f.edgePipe?edgePipeSize(f).diameter:f.route?.width??(!f.outline&&f.span>=f.width?f.width:null);
-  const label=opening?featureName(f)+' · '+measure(f.span):column?featureName(f)+' · '+sizeText(f):
+  const label=f.kind==='WallCutout'?featureName(f)+' · '+measure(f.span)+(f.height!=null?' × '+measure(f.height):'')+
+    (f.topDrop!=null?' · Top drop '+measure(f.topDrop):''):opening?featureName(f)+' · '+measure(f.span):column?featureName(f)+' · '+sizeText(f):
     (f.approximate?'≈ ':'')+'Fire pipe'+(diameter!=null?' Ø '+measure(diameter):'')+(f.drop!=null?' · Drop '+measure(f.drop):'');
   const el=svg('text',{...target,'text-anchor':'middle','font-size':font,'font-weight':600,
     class:'object-callout',fill:ink,stroke:'white','stroke-width':3/scale,'paint-order':'stroke'},label);
@@ -485,7 +532,7 @@ function dimensionGaps(walls,objects,boxes,scale){
       if(pair&&seen.has(pair))continue;
       const {end,mm}=neighbor??g;
       const vertical=g.side==='Top'||g.side==='Bottom',span=mm*scale;
-      if(span<48)continue;
+      if(span<48||(!printView&&narrowWorkspace.matches&&objects.length>7&&zoom<1.65&&!$('allLabels').checked&&span<105))continue;
       const text=measure(Number(mm.toFixed(2)));
       const need=text.length*6+12;
       if(span<need)continue;
@@ -494,11 +541,23 @@ function dimensionGaps(walls,objects,boxes,scale){
       if(boxes.some(b=>x-dx<b.right&&x+dx>b.left&&y-dy<b.bottom&&y+dy>b.top))continue;
       const r=span/2,k=need/2-2;
       if(pair)seen.add(pair);
+      const editable=!printView&&!postPlan&&!sketchKind&&preferredMode!=='pan'&&
+        (editableSurveyGap(walls,f,g.side)||gapMovement(f,walls[f.wall],g.side))&&
+        (!neighbor||nearestFace(walls,objects,g,f)?.object===neighbor.object);
       const group=svg('g',{class:'sheet-gap','pointer-events':'none',
         transform:'translate('+x+' '+y+') '+labelTransform(vertical?-90:0,pose)+' scale('+(1/scale)+')'});
       const d='M'+(-r)+' 0H'+(-k)+' M'+k+' 0H'+r+' M'+(-r-2)+' 2l4 -4 M'+(r-2)+' 2l4 -4';
       group.append(svg('path',{d,stroke:'#68847b','stroke-width':1,fill:'none'}),
         svg('text',{x:0,y:3.8,'text-anchor':'middle','font-size':11,fill:'#346156','font-weight':550,stroke:'white','stroke-width':2,'paint-order':'stroke'},text));
+      if(editable){
+        const open=()=>openPlanDistance(f,g.side,neighbor?.object);
+        const hit=svg('rect',{x:-need/2,y:-16,width:need,height:32,rx:6,fill:'transparent',
+          'pointer-events':'all','data-distance':g.side,role:'button',tabindex:0,cursor:'pointer',
+          'aria-label':featureName(f)+' · '+viewSide(g.side,pose)+' · '+text});
+        hit.openReading=open;
+        hit.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();open();}};
+        group.append(hit);
+      }
       boxes.push({left:x-dx,right:x+dx,top:y-dy,bottom:y+dy});
     }
   }
@@ -579,8 +638,12 @@ function draw(){
     $(id).setAttribute('aria-pressed',String(on));
   }
   const rotate=$('rotateView');
-  rotate.disabled=!walls.length&&!rotation;
-  rotate.querySelector('span').textContent=rotation?rotation+'°':'';
+  // Keep rotation independent of the zoom strip, which can disappear when
+  // opening a room, drawing its first wall or using the phone keyboard.
+  const separate=!walls.length||distance(end,origin)>1e-6||document.documentElement.classList.contains('keyboard-open');
+  if(separate&&rotate.parentElement!==surface)surface.append(rotate);
+  else if(!separate&&rotate.parentElement===surface)$('minus').before(rotate);
+  rotate.querySelector('span').textContent=rotation?rotation+'°':separate?'Rotate':'';
   rotate.setAttribute('aria-label','Rotate drawing clockwise 90 degrees. Current view '+rotation+' degrees');
   planWorld.dataset.rotation=rotation;
   const view=board.getBoundingClientRect(),matrix=planWorld.getScreenCTM();
@@ -592,8 +655,8 @@ function draw(){
   const ymin=Math.min(cornerA.y,cornerB.y),ymax=Math.max(cornerA.y,cornerB.y);
   if(camera)camera.scale=scale/zoom;
   const closedPlan=walls.length>=2&&distance(end,origin)<1e-6;
-  const winding=Math.sign(walls.reduce((s,w)=>s+w.start.x*w.end.y-w.end.x*w.start.y,0))||1;
-  if(visibleLayer('Wall'))wallBand(paths,closedPlan,scale);
+  const winding=wallWinding(walls,notes);
+  const band=visibleLayer('Wall')&&wallBand(paths,walls,winding,closedPlan,scale);
   if(closedPlan && visibleLayer('Wall')){
     const boundary={points:walls.map(w=>w.start),bulges:walls.map(w=>2*w.rise/w.length)};
     svg('path',{class:'room-paper',d:scenePath(boundary),'pointer-events':'none','aria-hidden':'true'});
@@ -608,7 +671,7 @@ function draw(){
     hatch.append(svg('rect',{width:pitch,height:pitch,fill:'#ede5fc'}),
       svg('path',{d:'M0 '+pitch+'L'+pitch+' 0',stroke:'#b6a1db','stroke-width':1/scale}));
   }
-  for (const p of [...drawingOrder(paths),...openingSymbols(walls,notes,5.5/scale)]){
+  for (const p of [...drawingOrder(paths),...openingSymbols(walls,notes,band||5.5/scale)]){
     if(p.headIndex!=null)continue;
     if(!visibleLayer(p.layer)&&p.feature!==selected&&!tape&& !beamPicking)continue;
     const path=scenePath(p);
@@ -616,7 +679,8 @@ function draw(){
     const style={'data-ink':p.layer,'data-plan-layer':layerFor(p.layer),...(p.feature?{'data-object':p.feature===lastValid?'draft':features().indexOf(p.feature)}:{}),opacity:selected&&p.feature!==selected&&!printView ? .42:1,fill:p.closed?colour:'none','fill-opacity':.16,stroke:colour,'stroke-width':p.closed?2:3,'vector-effect':'non-scaling-stroke'};
     if(p.symbol&&p.layer==='Window')svg('path',{d:path,stroke:'#fff','stroke-width':2.8,fill:'none','vector-effect':'non-scaling-stroke','pointer-events':'none'});
     if(p.symbol)Object.assign(style,{stroke:p.layer==='Door'?'#35685b':'#176c80','stroke-width':p.bulge?1.15:1.65,...(p.bulge?{'stroke-dasharray':p.feature.swing&&p.feature.swing!=='auto'?'none':'4 3'}:{})});
-    if(p.layer==='Wall')Object.assign(style,{stroke:'#252f30','stroke-width':closedPlan?1.7:10,...(!closedPlan?{'stroke-opacity':0}:{})});
+    if(p.layer==='Wall')Object.assign(style,{stroke:'#252f30','stroke-width':1.7});
+    if(p.layer==='WallCutout')Object.assign(style,{stroke:'#273f68','stroke-width':1.25});
     if(p.layer==='Column')Object.assign(style,{stroke:'#111315',fill:'#111315','fill-opacity':1});
     if(p.layer==='SunkenSlab')Object.assign(style,{stroke:'#7953a2',fill:'url(#sunkenHatch)','fill-opacity':.85,'stroke-width':1.6});
     if(p.layer==='Beam')Object.assign(style,{stroke:'#439166',fill:'#bdebc7','fill-opacity':.92,'stroke-width':1.5});
@@ -637,7 +701,7 @@ function draw(){
     if(touchTargets&&p.feature)touchTargets.append(svg(element,{...shape,...(p.outletIndex!=null?{'data-outlet':p.outletIndex}:{}),'data-object':style['data-object'],'vector-effect':'non-scaling-stroke'}));
     svg(element,{...shape,...style});
   }
-  const labelSize = printView?fs:Math.min(16/scale,Math.max(fs,12/scale));
+  const labelSize = printView?fs:Math.min(16/scale,Math.max(fs,(outdoor.checked?14:12)/scale));
   const pins=(!printView&&!ink&&!tool&&!placement&&!pickAnchor&&!pickingRun&&roomDetails(actions).marks)||[];
   const padPin=14/scale;
   const labelBoxes=pins.map(({x,y})=>({left:x-padPin,right:x+padPin,top:y-padPin,bottom:y+padPin}));
@@ -658,13 +722,14 @@ function draw(){
     drawingMode(walls.length>0&&distance(end,origin)<1e-6)!=='pan';
   // At overview scale, leave the routing visible. Zooming in or choosing
   // All labels restores the service annotations. Every object stays tappable.
-  const compactNotes=!printView&&narrowWorkspace.matches&&zoom<1.65&&features().length>12&&!$('allLabels').checked;
+  const compactNotes=!printView&&narrowWorkspace.matches&&zoom<1.65&&features().length>7&&!$('allLabels').checked;
   const captioned=new Set();
   if((printView||$('showSizes').checked)&&!headEdit&&!outletEdit){
     for(const n of notes){
       const f=n.feature;
       if(!f||f.kind!=='Beam'||n.headIndex!=null||selected&&selected!==f||!visibleLayer(f.kind))continue;
       const frame=straightFrame(walls,f);
+      if(compactNotes&&!selected&&frame&&(f.span*scale<105||f.width*scale<11))continue;
       if(frame&&beamCaption(f,frame,scale,compactNotes?11/scale:labelSize,labelBoxes,{'data-object':f===lastValid?'draft':features().indexOf(f)}))captioned.add(f);
     }
   }
@@ -683,14 +748,7 @@ function draw(){
     if(selected || placement || pickingRun || (!printView && !$('showSizes').checked && n.feature))continue;
     if(n.wallIndex!=null&&closedPlan&&!walls[n.wallIndex].rise&&
        wallDimension(n,walls[n.wallIndex],winding,scale,labelSize,labelBoxes,editableLabels))continue;
-    if(compactNotes&&n.feature&&!['Beam','Column','SunkenSlab','FirePipe'].includes(n.feature.kind))continue;
-    if(compactNotes&&n.feature?.kind==='FirePipe'){
-      const f=n.feature;
-      if(f.outline||f.route?.parent||f.span<f.width||f.span*scale<70)continue;
-    }
-    if((gapTypes.has(n.feature?.kind)||['Column','FirePipe'].includes(n.feature?.kind))&&!n.feature.route?.turn&&
-       callout(n,n.feature,scale,labelSize,labelBoxes,target,walls))continue;
-    if(compactNotes&&n.feature?.kind==='FirePipe')continue;
+    if(compactNotes&&n.feature&&!['Column','SunkenSlab','WallCutout'].includes(n.feature.kind))continue;
     const compact=narrowWorkspace.matches&&!printView&&zoom===1;
     const ss=n.feature?.kind==='SunkenSlab';
     const label=ss?'SS'+(features().filter(o=>o.kind==='SunkenSlab').indexOf(n.feature)+1||'')+' · '+sizeText(n.feature):n.feature?featureName(n.feature)+' · '+sizeText(n.feature):
@@ -862,10 +920,11 @@ function draw(){
     }
     if(alignment.length&&(hovering||placement)&&!printView){
       $('snapHint').hidden=false;
+      $('snapHint').classList.toggle('wall-contact',alignment.some(g=>/Wall edge|Flush with wall|Wall start|Wall end/.test(g.label)));
       $('snapHint').textContent=[...new Set(alignment.map(g=>g.label))].join(' · ');
       for(const {a,b} of alignment){
         svg('line',{class:'snap-line',x1:a.x,y1:a.y,x2:b.x,y2:b.y,'pointer-events':'none',
-          stroke:'#ac651b','stroke-width':1.6,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
+          stroke:'#008959','stroke-width':2,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
       }
     }
     const slab=roomDetails(actions).slab;
@@ -881,6 +940,12 @@ function draw(){
       !gaps.some(g=>g.wall===fit.wall&&Math.abs(g.mm-fit.mm)<.001)?'Nearest wall · W'+(fit.wall+1)+' · '+liveMeasure(fit.mm):'';
     const state=warnings.length||fit?.outside?'conflict':selected.approximate||selected.positionSource==='placed on plan'||!selected.positionSource||
       selected.fitWall&&!selected.clearanceMeasured?'pending':selected.route?.parent||selected.route?.toWall||selected.fitWall?'calculated':'measured';
+    const shape=planWorld.querySelector('.selection-shape');
+    const outside=fit?.outside||gaps.some(g=>g.outside);
+    if(shape&&(outside||alignment.length)){
+      const color=outside?'#c62828':'#008959';
+      shape.setAttribute('stroke',color);shape.setAttribute('fill',color);
+    }
     const badge=document.createElement('small');
     badge.className='position-state '+state;
     badge.textContent={conflict:'Check conflict',pending:'Check position',calculated:'Calculated',measured:'Measured position'}[state];
@@ -961,8 +1026,10 @@ function draw(){
   if(closed!==document.body.classList.contains('closed-plan')&&narrowWorkspace.matches)
     requestAnimationFrame(()=>$('primaryTools').scrollLeft=0);
   document.body.classList.toggle('closed-plan',closed);
+  orderTools(closed);
 
   for(const btn of document.querySelectorAll('#primaryTools [data-kind]')){const active=btn.dataset.kind===(placement?.kind||tool);btn.classList.toggle('current',active);btn.setAttribute('aria-pressed',String(active));}
+  drawSketchTools(walls,roomDetails(actions),busy,closed,scale);
   $('dxf').disabled=!walls.length||busy;
   $('dxf').title=busy?'Finish the current edit before exporting':'Measured CAD drawing, 1:1 in mm';
   $('layout').disabled=busy;
@@ -1399,12 +1466,13 @@ $('newRoom').onclick=()=>{
 renderRooms();
 const estimateField='<label class="inline-check"><input type="checkbox" id="approximate"> Size or position is an estimate</label>';
 const toolIcons={Wall:'M3 17L17 3',Column:'M4 4h12v12H4z',Beam:'M2 8h16v4H2z',Duct:'M2 15V6h15v4H6v5z',Door:'M2 17V3a14 14 0 0 1 14 14',Pipe:'M3 15L15 3m-9 14L18 5',Window:'M2 7h16v6H2zM10 7v6',Grille:'M2 5h16v10H2zM5 8h10M5 12h10'};
-const quickTools=['Wall','Beam','Column','SunkenSlab','Door','Window','Duct','AC','ACPipe','Pipe','Grille','FirePipe','Sprinkler'];
+const quickTools=['Wall','Beam','Column','SunkenSlab','Door','Window','WallCutout','Duct','AC','ACPipe','Pipe','Grille','FirePipe','Sprinkler'];
 const libraryIcons={
   SunkenSlab:'M2 4h7v4h9v5H6V9H2zM10 3h6m-3 0v3',
   WallFace:'M4 5v10m4-10v10',Girder:'M2 6h16v8H2zM2 8h16m-16 4h16',Lintel:'M2 6h16v3H2zM4 9v7m12-7v7',
   Partition:'M4 3v14m4-14v4m0 2v3m0 2v3',Wardrobe:'M3 3h14v14H3zM10 3v14M7 9v2m6-2v2',
   Lift:'M3 2h14v16H3zM7 12V6m-2 2 2-2 2 2m4 0v6m-2-2 2 2 2-2',Stair:'M2 16h4v-4h4V8h4V4h4',
+  WallCutout:'M2 6h16v8H2zM2 11l5-5m-4 8 8-8m-4 8 8-8m-4 8 7-7m-3 7 3-3',
   Opening:'M2 6v8m16-8v8M2 10h4m8 0h4',SlidingTrack:'M2 6h16M2 14h16M6 8h8v4H6z',
   AC:'M2 4h16v10H2zM5 11h10m-9 5v2m4-2v2m4-2v2',CableTray:'M3 3v14m14-14v14M3 6h14m-14 4h14m-14 4h14',
   Sprinkler:'M6 3h8m-4 0v6m-4 1h8m-7 3-2 3m5-3v4m3-4 2 3',Detector:'M3 11a7 7 0 0 1 14 0zm1 3h12m-8 2h4',
@@ -1450,7 +1518,7 @@ function makeTool(kind){
 }
 const toolSections=[
   ['Structure',['Beam','Column','SunkenSlab','Girder','Partition','Lintel','Wardrobe','Lift','Stair','WallFace']],
-  ['Doors & windows',['Door','Window','Opening','SlidingTrack']],
+  ['Doors & windows',['Door','Window','WallCutout','Opening','SlidingTrack']],
   ['AC',['Duct','ACPipe','AC','Grille']],
   ['Pipes',['Pipe','WaterPipe','PlumbingPipe','Conduit','CableTray']],
   ['Fire',['FirePipe','Sprinkler','Detector']],
@@ -1557,6 +1625,7 @@ $('repeatObject').onclick=()=>{
   });
   $('equalSpacing').onchange=()=>{
     const equal=$('equalSpacing').checked;
+    $('repeatGaps').inputMode=equal&&['mm','cm','m'].includes(measureUnit)?'decimal':'text';
     $('copyCount').parentElement.hidden=$('copyCount').disabled=!equal;
     $('repeatGaps').placeholder=equal?'One gap for all copies':'e.g. 1060, 880, 1105';
     $('repeatGaps').parentElement.nextElementSibling.hidden=equal;
@@ -1572,6 +1641,10 @@ $('repeatObject').onclick=()=>{
   };
   if(objects.includes(chosen))$('repeatSource').value=String(objects.indexOf(chosen));
   $('repeatSource').onchange=update;update();
+  if(chosen&&narrowWorkspace.matches){
+    $('equalSpacing').checked=true;$('equalSpacing').onchange();
+    $('copyCount').focus();$('copyCount').select();
+  }
 };
 function heightDependants(object){
   return object.uid?features().filter(f=>f.heightReading?.from==='beam'&&f.heightReading.beam===object.uid||f.heightReading?.slabId===object.uid):[];
@@ -1624,7 +1697,7 @@ function featureForm(kind,original){
   const references=walls.filter(w=>!w.rise).map(w=>'<option value="'+w.index+'">W'+(w.index+1)+' · '+Number(w.length.toFixed(2))+' mm</option>').join('');
   openForm((original?'Edit ':'Add ')+label.toLowerCase(),
     '<label>Object name<input id="name" maxlength="48" required></label>'+(kind==='Column'?'<label>Column shape<select id="columnShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'')+'<label>Reference wall<select id="ref">'+references+'</select></label><button type="button" id="pickAnchor">Pick reference on plan</button><svg id="locator" role="img" aria-label="Selected wall and object position"></svg><p id="formGuides" class="hint"></p><div id="refHint" class="hint"></div><div class="pair">'+
-    number('run',fromEnd?'Gap from wall end (mm)':'Start offset (mm)')+(circle?'':number('span',gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
+    number('run',fromEnd?'Gap from wall end (mm)':'Start offset (mm)')+(circle?'':number('span',kind==='WallCutout'?'Length along wall (mm)':gap?'Clear width (mm)':'Length along wall (mm)',.01))+'</div>'+
     (gap?'':'<div class="pair">'+number('gap','Gap to wall face (mm)')+number('width',across,.01,!circle)+'</div><label>Side when facing along wall<select id="side"><option value="1">'+handed('Right','Left')[0]+' of arrow</option><option value="-1">'+handed('Right','Left')[1]+' of arrow</option></select></label>'+(circle?'':'<details><summary>Angled placement</summary>'+number('rotation','Angle from wall toward selected side (°)',-180,false)+'</details>'))+
     ceilingField(kind,original)+'<h3>Height and thickness</h3><p class="hint">Leave blank if you did not measure it.</p><div class="pair">'+dims+'</div>',()=>{
       const f={type:'feature',kind,...identityFields(original),...(original?.section?{section:original.section}:{}),name:$('name').value.trim(),wall:Number($('ref').value),run:startOffset(),span:isRound()?val('width'):val('span')};
@@ -1637,6 +1710,7 @@ function featureForm(kind,original){
       if($('rotation')?.value && !isRound())f.rotation=val('rotation');
       for(const [k] of vertical) f[k]=$(k).value?val(k):null;
       if(kind==='Ceiling')f.ceilingRole=$('ceilingRole').value;
+      if(kind==='WallCutout')checkCutout(f);
       reconcileHeightEdit(f,original);
       readFullHeight(f,'height');
       if(kind==='AC'&&original?.depth!=null)f.depth=original.depth; // Preserve historical room files.
@@ -1780,8 +1854,36 @@ function featureForm(kind,original){
 // A phone keyboard's Next key steps through only the fields in the open
 // section. Do not submit a half-complete size or open optional details.
 function phoneEntries(){
-  return [...$('fields').querySelectorAll('input:not(:disabled):is([data-min-mm],.height-mm,#roomName,#beamGap),select:required:invalid')]
+  return [...$('fields').querySelectorAll('input:not(:disabled):is([data-min-mm],.height-mm,#roomName,#beamGap,#copyCount,#repeatGaps),select:required:invalid')]
     .filter(input=>input.getClientRects().length&&!input.readOnly);
+}
+// Keep the native keypad open while stepping through visible measurements.
+function readingNavigation(container,entries,host){
+  const nav=document.createElement('div');
+  nav.className='reading-nav';nav.hidden=true;
+  let current;
+  function go(step){
+    const list=entries(),index=list.indexOf(current);
+    if(index<0||!step){current?.blur();nav.hidden=true;return;}
+    const field=list[index+step];
+    if(!field)return;
+    field.focus();field.select?.();field.scrollIntoView({block:'nearest'});
+  }
+  const prev=choiceButton('Previous',()=>go(-1)),next=choiceButton('Next',()=>go(1));
+  nav.append(prev,next,choiceButton('Done',()=>go(0)));
+  nav.onpointerdown=e=>e.preventDefault();
+  host.after(nav);
+  container.addEventListener('focusin',e=>{
+    const list=entries(),i=list.indexOf(e.target);
+    if(i<0||list.length<2||!narrowWorkspace.matches)return;
+    current=e.target;prev.disabled=i===0;next.disabled=i===list.length-1;nav.hidden=false;
+  });
+  // Collapsing the row on blur shifts the next button between pointerdown
+  // and click. Keep the layout stable until that click finishes.
+  container.addEventListener('focusout',()=>setTimeout(()=>{
+    if(!entries().includes(document.activeElement)&&!nav.contains(document.activeElement))nav.hidden=true;
+  },180));
+  container.closest('dialog')?.addEventListener('close',()=>{nav.hidden=true;});
 }
 $('fields').addEventListener('focusin',e=>{
   if(!narrowWorkspace.matches)return;
@@ -1860,6 +1962,7 @@ function orientView(action){
   if(printView||touches.size||move||resizeDrag||drag||panStart)return;
   if(!placement&&!postPlan&&!tool&&!pickAnchor&&!headEdit&&!outletEdit&&!ink&&!pickingRun)surveyHistory.push({view:pose});
   pose=changeView(pose,action);
+  updatePlacementDirections();
   saveView();draw();
 }
 function saveView(){
@@ -2051,6 +2154,7 @@ function drawSketchTools(walls,details,busy,closed,scale){
   $('sketchMode').textContent=sketching?'✓ Sketching':'Sketch first';
   $('sketchDirection').hidden=!sketching||closed||!!sketchKind;
   $('markSpot').hidden=!walls.length;
+  $('speakPlan').hidden=!closed||!!sketchKind;
   $('markSpot').textContent=sketchKind==='pin'?'Done':sketchKind?'Cancel':'+ Mark';
   $('sketchTip').textContent=sketchKind==='pin'?'Mark anything to check later. Tap Finish to review it.':
     sketchKind?catalogue[sketchKind].label+' · '+(gapTypes.has(sketchKind)?'Swipe along the wall':'Drag corner to corner')+' or tap for sizes':
@@ -2145,7 +2249,7 @@ function drawFootprintStroke(e,release){
 }
 board.addEventListener('pointercancel',()=>{sketchPress=null;});
 function resetPlacement(){
-  sketchKind=null;sketchPress=null;
+  sketchKind=null;sketchPress=null;snapSignal='';
   endResize(false);$('dragLens').hidden=true;
   if(placement)try{roomStore.removeItem(recoveryKey());}catch{}
 
@@ -2488,10 +2592,15 @@ function wrapMeasure(width,after){
     if(!enabled){box.open=false;reset();}
   };
 }
+function checkCutout(f){
+  const slab=roomDetails(actions).slab;
+  if(Number.isFinite(slab)&&(f.topDrop??0)+(f.height??0)>slab+1e-6)
+    throw Error('Cutout height plus top drop exceeds the room height.');
+}
 function prepareObject(kind){
   if(!visibleLayer(kind)){hiddenLayers.delete(layerFor(kind));showLayers();}
   const opening=gapTypes.has(kind), linear=runKinds.has(kind), pointShape=roundKinds.has(kind);
-  const widthLabel=opening?'Opening width (mm)':pipeKinds.has(kind)?'Outside diameter (mm)':pointShape?'Diameter (mm)':'Width (mm)';
+  const widthLabel=kind==='WallCutout'?'Length along wall (mm)':opening?'Opening width (mm)':pipeKinds.has(kind)?'Outside diameter (mm)':pointShape?'Diameter (mm)':'Width (mm)';
   const column=kind==='Column', duct=kind==='Duct';
   const shape=column||duct?'<label>Shape<select id="newShape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>':'';
   const routeSupported=routeKinds.has(kind);
@@ -2500,7 +2609,8 @@ function prepareObject(kind){
   const readings=inputLevels(kind);
   const main=readings.filter(([k])=>!optionalLevel(kind,k));
   const other=readings.filter(row=>!main.includes(row));
-  const input=([k,l])=>number('new_'+k,(k==='depth'&&!planOnlyKinds.has(kind)?'Thickness, top to bottom':l)+' (mm)',0,false);
+  const input=([k,l])=>number('new_'+k,(k==='depth'&&!planOnlyKinds.has(kind)?'Thickness, top to bottom':l)+' (mm)',
+    kind==='WallCutout'&&k==='height'?.01:0,false);
   const extra=kind==='AC'?number('acBottom','Floor to bottom of AC (mm)',.01,false):
     main.map(input).join('')+(other.length?'<details><summary>More measurements</summary>'+other.map(input).join('')+'</details>':'');
   openForm(catalogue[kind].label,shape+number('newWidth',pointShape?'Diameter, if measured (mm)':widthLabel,.01,!pointShape)+beamMode+(!opening&&!pointShape?number('newSpan',column?'Other side (mm)':'Length (mm)',.01):'')+extra,()=>{
@@ -2509,6 +2619,7 @@ function prepareObject(kind){
     const width=pointOnly?0:val('newWidth');
     const span=$('matchOpening')?.value?features()[Number($('matchOpening').value)].span:opening||pointShape||(column&&round)||$('sameSides')?.checked?width:['between','full'].includes(mode)?null:val('newSpan');
     const vertical=readLevels(kind,'new_');
+    if(kind==='WallCutout')checkCutout(vertical);
     if(!$('new_localSlab')?.disabled&&$('new_localSlab')?.value)vertical.localSlab=val('new_localSlab');
     useArea(vertical,$('new_localSlab'));
     if(kind==='AC'&&!$('flushLevel')?.checked&&$('acBottom').value.trim())vertical.heightReading={from:'floor',mm:val('acBottom')};
@@ -3164,6 +3275,11 @@ function alignPointer(f,e,original){
   const result=snapPlacement(wallsFor(steps()),features().filter(o=>o!==original&&visibleLayer(o.kind)),
     f,Math.min(80,px/planScale()),wallSnapDistance(e));
   alignment=result.guides;
+  const signal=alignment.map(g=>g.label).join('|');
+  if(signal&&signal!==snapSignal&&e.pointerType==='touch'&&performance.now()-lastBuzz>180){
+    navigator.vibrate?.(10);lastBuzz=performance.now();
+  }
+  snapSignal=signal;
   return result.feature;
 }
 function startPlacement(kind,pt,original=null,pointer=null,wall=null){
@@ -3178,7 +3294,7 @@ function startPlacement(kind,pt,original=null,pointer=null,wall=null){
   $('placeTitle').textContent=original?featureName(original):catalogue[kind].label;
   const controls=[];
   if(wallRun)controls.push('<label>Run<select id="mode"><option value="full">Full wall</option><option value="custom">Custom length</option></select></label>');
-  if(!round)controls.push(number('pSpan',gap?'Opening width (mm)':'Length (mm)',.01));
+  if(!round)controls.push(number('pSpan',kind==='WallCutout'?'Length along wall (mm)':gap?'Opening width (mm)':'Length (mm)',.01));
   if(kind==='Duct')controls.push('<label>Section<select id="ductSection"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>');
   if(!gap)controls.push(number('pWidth',round||pipeKinds.has(kind)?'Diameter (mm)':'Width (mm)',.01,!roundKinds.has(kind)));
   if(!gap&&!round)controls.push('<label>Wall direction<select id="orient"><option value="wall">Along wall</option><option value="0">Horizontal</option><option value="90">Vertical</option></select></label>');
@@ -3249,6 +3365,25 @@ function startPlacement(kind,pt,original=null,pointer=null,wall=null){
   const first=$('mode')?.value==='full' || round?$('pWidth'):$('pSpan');
   if(!sizes && !original)first?.focus({preventScroll:true});
 }
+// Changing the view must not re-parse or replace an in-progress reading.
+function updatePlacementDirections(){
+  if(!placement)return;
+  const {gap,w}=placement,anchors=$('wallAnchors');
+  if(gap){
+    const a=screenDirection(w.angle)*Math.PI/180, horizontal=Math.abs(Math.cos(a))>=Math.abs(Math.sin(a));
+    const forward=horizontal?Math.cos(a)>0:Math.sin(a)>0;
+    const ends=horizontal?['Left','Right']:['Top','Bottom'];
+    $('startLabel').textContent=ends[forward?0:1]+' gap';
+    $('endLabel').textContent=ends[forward?1:0]+' gap';
+  }
+  if(!anchors.hidden){
+    const [a,b]=wallDirections(w)[0];
+    const names=a==='Along wall'?['Start','End']:[b,a];
+    anchors.firstElementChild.textContent=(gap?'At ':'Corner · ')+names[0];
+    anchors.lastElementChild.textContent=(gap?'At ':'Corner · ')+names[1];
+    anchors.children[1].textContent='Centre on W'+(w.index+1);
+  }
+}
 function refreshPlacement(pointer=null){
   if(!placement)return;
   alignment=[];
@@ -3279,11 +3414,6 @@ function refreshPlacement(pointer=null){
   }
   let offset=full?0:($('pos').value?val('pos'):run);
   if(gap){
-    const a=screenDirection(w.angle)*Math.PI/180, horizontal=Math.abs(Math.cos(a))>=Math.abs(Math.sin(a));
-    const forward=horizontal?Math.cos(a)>0:Math.sin(a)>0;
-    const ends=horizontal?['Left','Right']:['Top','Bottom'];
-    $('startLabel').textContent=ends[forward?0:1]+' gap';
-    $('endLabel').textContent=ends[forward?1:0]+' gap';
     if(placement.driver){
       try{
         const typed=measuredGap($(placement.driver));
@@ -3381,6 +3511,7 @@ function refreshPlacement(pointer=null){
       }
     }
     if(full)placement.station=fitted.run+fitted.span/2;
+    if(kind==='WallCutout')checkCutout(fitted);
     lastValid=addFeature(walls,features().filter(o=>o!==original),fitted);
     if(full&&fitted!==f){
       put($('pSpan'),fitted.span);
@@ -3393,13 +3524,7 @@ function refreshPlacement(pointer=null){
   }
   const anchors=$('wallAnchors');
   anchors.hidden=!!rotation||full||!lastValid||pointOnly;
-  if(!anchors.hidden){
-    const [a,b]=wallDirections(w)[0];
-    const names=a==='Along wall'?['Start','End']:[b,a];
-    anchors.firstElementChild.textContent=(gap?'At ':'Corner · ')+names[0];
-    anchors.lastElementChild.textContent=(gap?'At ':'Corner · ')+names[1];
-    anchors.children[1].textContent='Centre on W'+(w.index+1);
-  }
+  updatePlacementDirections();
   $('place').querySelector('[type=submit]').disabled=!lastValid;
   if(!move&&!resizeDrag)rememberObject();
   draw();
@@ -3494,6 +3619,15 @@ $('gapSheet').addEventListener('close',()=>{if(tape){stopTape();draw();}});
 
 let editingGap=null,inkGap=null;
 $('gapSheet').addEventListener('close',()=>{inkGap=null;});
+function openPlanDistance(f,side,neighbor){
+  if(placement||tool||sketchKind||ink||pickingRun||!features().includes(f)||preferredMode==='pan')return;
+  if(f.outline){inspected=f;draw();}
+  else startPlacement(f.kind,origin,f);
+  const button=$('guideValues').querySelector('button[data-side="'+side+'"]');
+  if(!button)return;
+  button.click();
+  if(neighbor&&$('gapSheet').open&&!$('gapObject').hidden)$('gapObject').click();
+}
 $('guideValues').onclick=e=>{
   const button=e.target.closest('button[data-side]');
   const selected=activeObject(),original=placement?.original??inspected;
@@ -4016,6 +4150,11 @@ function beginPress(e){
     if(mouse)board.setPointerCapture(e.pointerId);
     return;
   }
+  if(hitTarget.openReading){
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,tapOnly:true,reading:hitTarget.openReading};
+    if(mouse)board.setPointerCapture(e.pointerId);
+    return;
+  }
   if(e.target.dataset.gap){$('guideValues').querySelector('[data-side='+e.target.dataset.gap+']')?.click();return;}
   // Opening the mobile controls changes the canvas height and position.
   // Use the pointer-down transform for the entire drag, including its first frame.
@@ -4257,7 +4396,20 @@ board.addEventListener('lostpointercapture',e=>{
 window.addEventListener('blur',cancelInput);
 window.addEventListener('pagehide',cancelInput);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
+// A touch can open a bottom sheet under the finger. Ignore only the
+// compatibility click from that same release, never the next real press.
+let releasedOnPlan=null;
+document.addEventListener('pointerdown',()=>{releasedOnPlan=null;},true);
+document.addEventListener('click',e=>{
+  const release=releasedOnPlan;
+  if(!release||!e.isTrusted||!e.detail||board.contains(e.target))return;
+  if(performance.now()-release.time<550&&Math.hypot(e.clientX-release.x,e.clientY-release.y)<12){
+    e.preventDefault();e.stopImmediatePropagation();
+  }
+  releasedOnPlan=null;
+},true);
 board.onpointerup=e=>{
+  if(e.pointerType==='touch')releasedOnPlan={time:performance.now(),x:e.clientX,y:e.clientY};
   if(queuedMove?.pointerId===e.pointerId)flushMove();
   if(finishTouch(e,false))return;
   if(postPlan&&panStart?.id===e.pointerId&&panStart.gap&&withinLabelTap(panStart,e)){
@@ -4289,6 +4441,7 @@ board.onpointerup=e=>{
   }
   if(press?.tapOnly){
     drag=null;
+    if(press.reading&&withinLabelTap(press,e))press.reading();
     if(press.editFeature&&withinLabelTap(press,e))openTappedFeature(press.editFeature);
     return;
   }
@@ -4552,8 +4705,25 @@ function objectField(f,field){
   if(field==='outside')return f.freeRun?'end0':f.outline?'shapeMethod':'gap';
   return (f.freeRun?'run_':f.outline?'out_':'')+field;
 }
+function focusReading(points){
+  if(!camera||!points.length)return;
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+  const left=Math.min(...xs),top=Math.min(...ys),width=Math.max(...xs)-left,height=Math.max(...ys)-top;
+  if(!Number.isFinite(left+top+width+height))return;
+  zoom=Math.min(3,Math.max(1,.8*Math.min(camera.width/(width||1),camera.height/(height||1))));
+  pan={x:left+width/2-camera.x,y:top+height/2-camera.y};
+  draw();
+}
 function correctFromGuide(item,button){
   const {target,field,index}=item;
+  const walls=wallsFor(steps()),f=features()[index];
+  if(camera&&f&&['object','height','sprinkler','outlet','tape'].includes(target)){
+    const w=walls[f.wall];
+    const points=gapTypes.has(f.kind)?[along(w,f.run),along(w,f.run+f.span)]:footprint(w,f);
+    focusReading(points);
+  }else if(target==='walls'&&walls[item.wall]){
+    const w=walls[item.wall];focusReading([w.start,w.end]);
+  }
   guideReturn={room:key,filter:$('guideSubset').value,scroll:$('handoffSheet').scrollTop,row:button?.dataset.row,tape:target==='tape'};
   $('handoffSheet').close();
   let focus=field;
@@ -4693,6 +4863,16 @@ function showSurveyGuide(back){
       list.append(...rows.map(item=>guideRow(item,order++)));
       group.append(title,list);$('reviewItems').append(group);
     }
+    const next=$('reviewItems').querySelector('.guide-row.needs-check')||
+      $('reviewItems').querySelector('.guide-row[data-field="drop"],.guide-row[data-field="topDrop"]')||
+      $('reviewItems').querySelector('.guide-row');
+    $('fixNext').hidden=!next;
+    $('fixNext').onclick=()=>{
+      next?.click();
+      // Only advance when the operator chose the guided sequence and
+      // actually resolved a check. Cancel and edits with no progress stop it.
+      if(guideReturn)guideReturn.advanceFrom=guide.pending;
+    };
   };
   filter.onchange=render;render();
   $('handoffDxf').disabled=$('dxf').disabled;
@@ -4702,6 +4882,10 @@ function showSurveyGuide(back){
   $('fileMessage').textContent='';
   const dialog=$('handoffSheet');dialog.showModal();
   dialog.scrollTop=back?.scroll??0;
+  if(back?.advanceFrom>guide.pending&&!unsaved&&!$('fixNext').hidden&&
+      (back.filter||'')===filter.value){
+    $('fixNext').click();return;
+  }
   if(back?.row!=null){
     const next=$('reviewItems').querySelector('[data-row="'+back.row+'"]')||$('reviewItems').querySelector('.guide-row')||$('inventory');
     next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'});
@@ -5492,6 +5676,7 @@ function choosePoint(message,onPoint){
 }
 const readingControls='<label>Measure from<select class="height-from"><option value="slab">Slab</option><option value="floor">Floor</option><option value="beam">Bottom of a beam</option></select></label><label class="beam-row">Reference beam<select class="height-beam"></select></label><button type="button" class="pick-beam">Tap beam on plan</button><label><span class="reading-label">Distance</span><input class="height-mm" placeholder="e.g. 20 cm or 6 in"></label>';
 function inputLevels(kind){
+  if(kind==='WallCutout')return verticalFields(kind);
   const labels={
     drop:heightDistance('slab',kind,false),underside:heightDistance('floor',kind,false),
     localSlab:'Floor to slab here, if different',upperLevel:'Floor to slab or shed here',
@@ -5635,7 +5820,10 @@ $('heightTool').onclick=()=>{
   dialog.querySelector('h2').textContent=featureName(f)+' height';
   $('heightIssue').hidden=true;
   const initial=f.heightReading??(f.drop!=null?{from:'slab',mm:f.drop}:f.underside!=null?{from:'floor',mm:f.underside}:f.kind==='AC'||!roomDetails(actions).slab?{from:'floor'}:null);
-  const read=mountReading($('heightFields'),initial,f);
+  // A required beam drop in Finish survey is measured down from the slab.
+  // Preserve any existing height and the reference used to take it.
+  const missingDrop=guideReturn&&f.kind==='Beam'&&!initial&&roomDetails(actions).slab;
+  const read=mountReading($('heightFields'),missingDrop?{from:'slab'}:initial,f);
   const batch=!placement&&f.route?routeHeightGroups(features()).get(f):null;
   if(batch?.length>1)$('heightFields').insertAdjacentHTML('beforeend',
     '<label class="inline-check"><input type="checkbox" id="sameRouteLevel"> Same height on all '+batch.length+' connected sections</label>');
@@ -6872,7 +7060,7 @@ function findPeer(c,hostKey=key,hostFeatures=features()){
       if(!link)continue;
       const w=wallsFor(a.filter(o=>o.type==='wall'))[link.wall];
       const valid=w&&!w.rise&&Math.abs(w.length-c.length)<.001&&link.openings===sharedOpenings(a,link.wall)&&
-        mirroredOpenings(a,link.wall,w.length).every(f=>hostFeatures.some(o=>o.wall===c.wall&&o.kind===f.kind&&Math.abs(o.run-f.run)<.001&&o.span===f.span&&o.height==f.height&&o.sill==f.sill))&&
+        mirroredOpenings(a,link.wall,w.length).every(f=>hostFeatures.some(o=>o.wall===c.wall&&o.kind===f.kind&&Math.abs(o.run-f.run)<.001&&o.span===f.span&&o.height==f.height&&o.sill==f.sill&&o.topDrop==f.topDrop))&&
         hostFeatures.filter(f=>f.wall===c.wall&&gapTypes.has(f.kind)).length===JSON.parse(link.openings).length;
       found.push({r,valid});
     }catch{/* Unreadable rooms cannot confirm a shared measurement. */}
@@ -6882,7 +7070,7 @@ function findPeer(c,hostKey=key,hostFeatures=features()){
 function mirroredOpenings(objects,index,length){
   return objects.filter(o=>o.wall===index&&gapTypes.has(o.kind)).map(o=>{
     const run=Math.max(0,length-o.run-o.span);
-    return {type:'feature',kind:o.kind,wall:0,run,span:o.span,height:o.height,sill:o.sill,
+    return {type:'feature',kind:o.kind,wall:0,run,span:o.span,height:o.height,sill:o.sill,...(o.kind==='WallCutout'?{topDrop:o.topDrop}:{}),
       anchorEnd:'start',anchorDistance:run,positionSource:o.positionSource,approximate:o.approximate};
   });
 }
@@ -7731,7 +7919,8 @@ function showTapSizes(){
   row.hidden=!placement||!!printView||!!pickAnchor||!!headEdit||!!outletEdit;
   if(row.hidden){row.replaceChildren();delete row.dataset.signature;return;}
   const full=$('mode')?.value==='full';
-  const pairs=[['pSpan',placement.gap?'Opening':'Length'],['pWidth',pipeKinds.has(placement.kind)||placement.round?'Diameter':'Width'],
+  const pairs=placement.kind==='WallCutout'?[['pSpan','Length'],['p_height','Height'],['p_topDrop','Top drop']]:
+    [['pSpan',placement.gap?'Opening':'Length'],['pWidth',pipeKinds.has(placement.kind)||placement.round?'Diameter':'Width'],
     ['p_drop',placement.kind==='SunkenSlab'?'Drop':lastValid?.heightReading?.from==='sunken'?'Main slab to bottom':'Slab to bottom']].filter(([id])=>$(id));
   const signature=placement.kind+unitName()+pairs.map(p=>p.join()).join();
   if(row.dataset.signature!==signature){
@@ -7905,4 +8094,24 @@ $('cutRun').onclick=()=>{
   update();dialog.showModal();
 };
 
+readingNavigation($('fields'),phoneEntries,$('fields'));
+readingNavigation($('tapSizes'),()=>[...$('tapSizes').querySelectorAll('input:not(:disabled)')],$('tapSizes'));
 installGuidance();
+installDictation($,()=>unitName(),text=>{
+  if(tool||placement||pickingRun||ink||pickAnchor||headEdit||outletEdit||postPlan||sketchKind)throw Error('Finish the current edit.');
+  const walls=wallsFor(steps()),objects=features(),slab=roomDetails(actions).slab;
+  const run=resolveRun(parseRun(text,measureUnit),walls,pose,slab);
+  const f=addFeature(walls,objects,fitRunFaces(walls,run));
+  requireBeamDrop(f,slab,objects);
+  if(obstacleClearances(walls,objects,f).fit?.outside)throw Error('The run crosses a wall.');
+  return ()=>{
+    resetPlacement();
+    const w=walls[f.wall];
+    hiddenLayers.delete(layerFor(f.kind));showLayers();
+    sizes={width:f.width,span:f.span,mode:'full',vertical:{drop:f.drop}};
+    startPlacement(f.kind,along(w,f.run+f.span/2,f.side*(f.gap+f.width/2)),null,null,w);
+    placement.clearanceEntered=true;
+    put($('clear'),f.gap);refreshPlacement();
+    board.scrollIntoView({block:'nearest'});
+  };
+});

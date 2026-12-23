@@ -22,7 +22,9 @@ function objectProblems(walls,objects,f,details,fit){
   if(fit?.outside)warn('outside',mm(fit.outside)+' outside W'+(fit.beyond+1)+'. Check the side, size and wall gap.');
   if((f.localSlab??f.upperLevel)!=null&&slab<=0)warn(f.localSlab!=null?'localSlab':'upperLevel','Local slab or shed height must be above the floor.');
   if(Number.isFinite(slab)){
-    if((f.height??0)+(f.sill??0)>slab+1e-6)warn('height','Top exceeds the '+mm(slab)+' slab height.');
+    if(f.kind==='WallCutout'&&(f.height??0)+(f.topDrop??0)>slab+1e-6)
+      warn('topDrop','Cutout height plus top drop exceeds the '+mm(slab)+' slab height.');
+    else if((f.height??0)+(f.sill??0)>slab+1e-6)warn('height','Top exceeds the '+mm(slab)+' slab height.');
     if(f.kind==='AC'){
       if(bottom!=null&&bottom>slab+1e-6)warn('drop','AC bottom exceeds the '+mm(slab)+' slab height. Check the height reference.');
     }else if(bottom!=null&&bottom+(f.depth??0)>slab+1e-6)warn('drop','Top exceeds the '+mm(slab)+' slab height. Check depth and reference.');
@@ -120,7 +122,7 @@ export function reviewRoom(walls, objects, details) {
       items.push({text:featureName(f)+' · '+problem+(recorded?' Intentional extension · '+recorded:''),
         target:'object',index,field,blocking:!recorded,canRecord:crosses,recorded:!!recorded});
     }
-    if(missing.length) items.push({...(['Beam','SunkenSlab'].includes(f.kind)&&missing.some(m=>m.field==='drop')?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
+    if(missing.length) items.push({...(f.kind==='WallCutout'||['Beam','SunkenSlab'].includes(f.kind)&&missing.some(m=>m.field==='drop')?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
   }
   return items;
 }
@@ -130,12 +132,12 @@ export function roomFile(roomName, actions) {
   // independent check readings. Only use the older format for compatible rooms.
   const enhanced=actions.some(a=>a.outline || a.curveMethod || a.checks?.length ||
     a.offsetX!=null || a.underside!=null || a.localSlab!=null);
-  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.kind==='SunkenSlab'||a.heightReading?.from==='sunken')?11:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
+  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.kind==='WallCutout')?12:actions.some(a=>a.kind==='SunkenSlab'||a.heightReading?.from==='sunken')?11:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
 }
 
 export function openRoomFile(text) {
   const file=JSON.parse(text);
-  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10,11].includes(file.version)||file.units!=='mm')
+  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10,11,12].includes(file.version)||file.units!=='mm')
     throw Error('Choose a Field Studio room file in millimetres.');
   if(typeof file.roomName!=='string'||!file.roomName.trim()||file.roomName.length>64||/[\u0000-\u001f]/.test(file.roomName))
     throw Error('The room file has an invalid name.');
@@ -156,7 +158,7 @@ export function surveyRevision(walls,objects,details){
 
 export function sharedOpenings(objects,wall){
   return JSON.stringify(objects.filter(o=>o.wall===wall&&gapTypes.has(o.kind))
-    .map(o=>[o.kind,o.run,o.span,o.height,o.sill]).sort((a,b)=>a[1]-b[1]));
+    .map(o=>[o.kind,o.run,o.span,o.height,o.sill,...(o.kind==='WallCutout'?[o.topDrop]:[])]).sort((a,b)=>a[1]-b[1]));
 }
 
 export function surveyChecks(walls,objects,details){
@@ -227,7 +229,7 @@ export function surveyGuide(walls,objects,checks){
       const prompt={
         drop:object.kind==='AC'?'Floor to bottom of AC':'Height or drop to the bottom',
         height:gapTypes.has(object.kind)?'Clear opening height':'Height above floor',
-        sill:'Floor to window sill',depth:'Vertical depth',width:'Fixture diameter',
+        topDrop:'Slab to top of cutout',sill:'Floor to window sill',depth:'Vertical depth',width:'Fixture diameter',
         approximate:'Check size and position on site',position:'Confirm measured position',
         offset:'Confirm gap from wall',bend:'Check bend size',ceilingRole:'Choose how to use this ceiling'
       }[field]||label;

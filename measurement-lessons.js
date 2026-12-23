@@ -130,6 +130,9 @@ export function lessonFor({id='',label='',object='',ref='',shape='',surface='',n
     if(duct)return shape==='round'?'round':'ductWidth';
     return /pipe|conduit/.test(o)?'diameter':'width';
   }
+  if(id.endsWith('topDrop'))return 'spacing';
+  if(/cutout height/.test(s))return 'height';
+  if(/cutout/.test(o)&&/span|width/i.test(id))return 'width';
   if(id==='mm')return 'wall';
   if(id==='outletDepth')return /across/.test(s)?'ductWidth':'outlet';
   if(id==='gapMm'||id==='beamGap')return /object|between|edge to edge/.test(s)?'spacing':'gap';
@@ -190,6 +193,9 @@ export function diagram(type){
     ink=dot(80,47,32,blue)+dot(80,47,25,'#fff');
     if(type==='wrap'){ink+='<circle cx="80" cy="47" r="35" stroke="#bc561a" stroke-width="4" stroke-dasharray="4 2"/>';axis=[80,12,132,12];}
     else axis=[48,47,112,47];
+  }else if(type==='cutoutTop'){
+    ink=slab+floor+box(32,13,96,70)+box(50,43,60,26,'#fff');
+    axis=[80,13,80,43];
   }else if(['opening','openHeight'].includes(type)){
     ink=floor+box(31,10,98,8)+box(31,18,8,65)+box(121,18,8,65);
     axis=type==='opening'?[39,54,121,54]:[80,83,80,18];

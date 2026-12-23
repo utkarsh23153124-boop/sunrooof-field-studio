@@ -156,12 +156,20 @@ export function installGuidance(){
     return lessonFor({id,label,object,ref,shape:form?.querySelector(route?'#routeSection':'#newShape')?.value,
       surface:form?.querySelector('#heightRef')?.value,name:input.name,path:form?.querySelector('#pipeMap')?'diagonal':''});
   }
+  // Reuse the existing edge-to-edge recording, with the two exact faces
+  // highlighted for this vertical clearance in both sizes of the guide.
+  function fieldLesson(){
+    if(topic==='spacing'&&field?.id.endsWith('topDrop'))return ['cutoutTop',
+      'Measure down from the slab to the top edge of the cutout. Enter 0 if they touch.',
+      'छत से कटआउट के ऊपरी किनारे तक सीधा नीचे नापें। अगर दोनों सटे हों तो 0 डालें।'];
+    return lessons[topic];
+  }
   function render(){
-    const [type,en,hi]=lessons[topic];
+    const [type,en,hi]=fieldLesson();
     const graphic=button('',()=>openHelp(topic),'lesson-picture');
     graphic.innerHTML=diagram(type);graphic.setAttribute('aria-label',t('Enlarge guide','बड़ा करके देखें'));
     const text=button('',()=>openHelp(topic),'lesson-copy');
-    const [shortEn,shortHi]=captions[topic]||[en,hi];
+    const [shortEn,shortHi]=type==='cutoutTop'?['Slab to top of cutout','छत से कटआउट के ऊपरी किनारे तक']:captions[topic]||[en,hi];
     text.append(el('span','guide-detail',t(en,hi)),el('span','guide-caption',t(shortEn,shortHi)));
     text.setAttribute('aria-label',t('Show steps. ','पूरा तरीका देखें। ')+t(en,hi));
     panel.replaceChildren(graphic,text,controls,status);panel.dataset.topic=topic;
@@ -216,7 +224,7 @@ export function installGuidance(){
         }
         viewer.append(el('strong','',name),group);
       }
-      const [type,en,hi]=lessons[topic],picture=el('div','lesson-big');
+      const [type,en,hi]=fieldLesson(),picture=el('div','lesson-big');
       picture.innerHTML=diagram(type);
       viewer.append(picture,el('p','',t(en,hi)),controls,status);
       playback();

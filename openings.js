@@ -1,22 +1,46 @@
 // Opening graphics are annotations. Never feed a door sweep into collision,
 // measurement, snapping, pricing or area calculations.
+export const openingKinds=new Set(['Door','Window','Opening','WallCutout']);
 export const doorStyles={
   auto:'Swing · schematic',start:'Start hinge · inward',end:'End hinge · inward',
   startOut:'Start hinge · outward',endOut:'End hinge · outward',
   double:'Double · inward',doubleOut:'Double · outward',sliding:'Sliding',plain:'Opening only'
 };
+// Until a drawing turns a corner, use the first wall-mounted object's
+// side to keep the extra wall line and opening symbols outside its face.
+export function wallWinding(walls,notes=[]){
+  const first=walls[0];
+  if(first&&!first.rise&&walls.every(w=>!w.rise&&Math.abs(w.angle-first.angle)%360<1e-8)){
+    for(const {feature:f} of notes){
+      if(f&&!openingKinds.has(f.kind)&&!f.outline&&!f.rotation&&f.width>0&&Math.abs(f.side)===1)return f.side;
+    }
+  }
+  return walls.reduce((sum,w)=>sum+w.start.x*w.end.y-w.start.y*w.end.x,0)<0?-1:1;
+}
 export function openingSymbols(walls,notes,spacing=55){
-  const inward=walls.reduce((sum,w)=>sum+w.start.x*w.end.y-w.start.y*w.end.x,0)<0?-1:1;
+  const inward=wallWinding(walls,notes);
   const paths=[];
   for(const {feature:f} of notes){
-    if(!f||!['Door','Window'].includes(f.kind))continue;
+    if(!f||!openingKinds.has(f.kind)||f.kind==='Opening')continue;
     const w=walls[f.wall];
     if(!w||w.rise||!(f.span>0))continue;
     const x=(w.end.x-w.start.x)/w.length,y=(w.end.y-w.start.y)/w.length;
     const at=(s,t=0)=>({x:w.start.x+x*(f.run+s)-y*t*inward,y:w.start.y+y*(f.run+s)+x*t*inward});
     const line=(a,b,bulge=0)=>paths.push({layer:f.kind,feature:f,points:[a,b],bulge,symbol:true});
-    const span=f.span,d=Math.min(spacing,span*.22);
+    const span=f.span,d=f.kind==='WallCutout'?spacing:Math.min(spacing,span*.22);
     for(const s of [0,span])line(at(s),at(s,-d));
+    if(f.kind==='WallCutout'){
+      // Hatch only the wall band. The measured length stays on the inside face.
+      const depth=d;
+      line(at(0),at(span));
+      line(at(0,-depth),at(span,-depth));
+      const count=Math.max(1,Math.min(120,Math.round(span/(depth*1.35))));
+      for(let i=0;i<count;i++){
+        const x=(i+.5)*span/count,step=Math.min(depth,span/count);
+        line(at(x-step/2),at(x+step/2,-depth));
+      }
+      continue;
+    }
     if(f.kind==='Window'){
       for(const k of [.26,.74])line(at(0,-k*d),at(span,-k*d));
       for(const s of [d*.44,span-d*.44])line(at(s),at(s,-d));
@@ -62,7 +86,7 @@ export function straightJoin(actions,walls){
     if(!b.derived&&(!!a.approximate!==!!b.approximate||!!a.sketched!==!!b.sketched))continue;
     if(a.derived||Math.abs((a.angle-b.angle)%360)>1e-9)continue;
     const attached=features.filter(f=>f.wall===i||f.wall===i+1);
-    if(attached.some(f=>!['Door','Window','Opening'].includes(f.kind)||f.fitWall))continue;
+    if(attached.some(f=>!openingKinds.has(f.kind)||f.fitWall))continue;
     return {index:i,length:a.length+b.length,parts:[a.length,b.length],closure:!!b.derived};
   }
 }

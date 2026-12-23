@@ -1,5 +1,6 @@
 import {ductLevel,faceGuides} from './guides.js';
 import {containsPoint,boundaryFit,arcExtrema,arcFootprintGap,curvedIntersections, radiusFromRise} from './curves.js';
+import {openingKinds} from './openings.js';
 import { writeCad } from './cad.js';
 
 // A ceiling or shed reading cannot substitute for a structural slab in drop calculations.
@@ -15,11 +16,11 @@ export function measuredHeight(ref,mm){
   return ref==='slab'?{slab:mm,overhead:null}:{slab:null,overhead:{ref,mm}};
 }
 export const origin = {x:0, y:0};
-export const gapTypes = new Set(['Door', 'Window', 'Opening']);
+export const gapTypes=openingKinds;
 // Source types remain stable across saved surveys, the planner and CAD layers.
 const groups = {
   Structure: {WallFace:'Separate wall face',Column:'Column', Beam:'Beam', SunkenSlab:'Sunken slab', Girder:'Girder', Lintel:'Lintel', Partition:'Partition', Wardrobe:'Wardrobe', Lift:'Lift shaft', Stair:'Stair opening'},
-  Openings: {Door:'Door', Window:'Window', Opening:'Open passage', SlidingTrack:'Sliding track'},
+  Openings: {Door:'Door', Window:'Window', WallCutout:'Wall cutout', Opening:'Open passage', SlidingTrack:'Sliding track'},
   Services: {Duct:'AC duct', AC:'AC unit', Grille:'AC grille', Pipe:'Pipe', ACPipe:'AC pipe', PlumbingPipe:'Plumbing pipe', FirePipe:'Fire pipe', WaterPipe:'Water pipe', Conduit:'Conduit', CableTray:'Cable tray', Sprinkler:'Sprinkler', Detector:'Smoke detector', Fan:'Fan point'},
   Ceiling: {Ceiling:'False ceiling / patta', Cove:'Light cove', Trapdoor:'Access hatch', Channel:'Roof channel', Pool:'Pool zone', Other:'Other obstacle'}
 };
@@ -33,6 +34,7 @@ export const fullHeightKinds=new Set(['Column','Wardrobe','Partition']);
 export const flushKinds=new Set(['AC','Grille','Ceiling','Trapdoor','Detector','Sprinkler']);
 export const routeKinds=new Set(['Duct',...pipeKinds,'CableTray','Cove','Channel']);
 export function optionalLevel(kind,key){
+  if(kind==='WallCutout')return false;
   return planOnlyKinds.has(kind)||['depth','upperLevel','localSlab','underside'].includes(key);
 }
 // Only an explicit link follows the room. A matching tape value is independent.
@@ -52,6 +54,7 @@ export function syncRoomLevel(f,details){
 export function verticalFields(kind) {
   if(kind==='SunkenSlab')return [['drop','Sunken slab drop']];
   if(kind==='WallFace')return [];
+  if(kind==='WallCutout')return [['height','Cutout height'],['topDrop','Slab to top of cutout']];
   if (gapTypes.has(kind)) return kind==='Window' ? [['height','Clear height'],['sill','Sill above floor']] : [['height','Clear height']];
   if (['Column','Partition','Wardrobe'].includes(kind)) return [['height','Height above floor']];
   if (['Lift','Stair','Pool'].includes(kind)) return [['depth','Vertical depth']];
@@ -79,6 +82,12 @@ export function acDrop(f,slab,objects=[]){
   return Math.max(0,base-bottom);
 }
 export function levels(f,slab,objects=[]) {
+  if(f.kind==='WallCutout'){
+    const lines=verticalFields(f.kind).map(([k,label])=>label+' '+(f[k]==null?'pending':f[k]+' mm'));
+    if([slab,f.height,f.topDrop].every(Number.isFinite))
+      lines.push('Floor to bottom '+Number((slab-f.height-f.topDrop).toFixed(3))+' mm');
+    return lines.join(' · ');
+  }
   const fields=verticalFields(f.kind);
   if(f.drop!=null && !fields.some(([k])=>k==='drop'))fields.push(['drop','Underside below slab']);
   const overhead=fields.some(([key])=>key==='drop');
@@ -167,6 +176,7 @@ export function sizeText(f) {
   if(f.outline)return f.outline.length+' outline corners';
   if(f.kind==='Sprinkler'&&f.sprinklers?.length)return 'Sprinkler centre';
   if(f.pointOnly)return 'Centre point · diameter unmeasured';
+  if(f.kind==='WallCutout')return 'Length along wall '+f.span+' mm';
   if (gapTypes.has(f.kind)) return 'Clear width '+f.span+' mm';
   if (roundKinds.has(f.kind)||f.shape==='round') return 'Ø '+f.width+' mm';
   if (pipeKinds.has(f.kind)||f.section==='round') return f.span+' mm run · Ø '+f.width+' mm';
@@ -597,7 +607,7 @@ export function geometry(steps, features, slab) {
     const openings=features.filter(f=>f.wall===w.index && gapTypes.has(f.kind)).sort((a,b)=>a.run-b.run);
     for (const f of openings) {
       if (f.run>cursor) paths.push({layer:'Wall',wallIndex:w.index,points:[along(w,cursor),along(w,f.run)]});
-      notes.push({p:along(w,f.run+f.span/2),feature:f,text:featureName(f)+' · '+sizeText(f)+' · W'+(w.index+1)+' start gap '+Number(f.run.toFixed(3))+' mm, end gap '+Number((w.length-f.run-f.span).toFixed(3))+' mm · '+(f.tapeReading?referenceText(f,walls,features)+' · ':'')+levels(f)});
+      notes.push({p:along(w,f.run+f.span/2),feature:f,text:featureName(f)+' · '+sizeText(f)+' · W'+(w.index+1)+' start gap '+Number(f.run.toFixed(3))+' mm, end gap '+Number((w.length-f.run-f.span).toFixed(3))+' mm · '+(f.tapeReading?referenceText(f,walls,features)+' · ':'')+levels(f,slab)});
       cursor=f.run+f.span;
     }
     if (cursor<w.length) paths.push({layer:'Wall',wallIndex:w.index,points:[along(w,cursor),w.end],bulge:2*w.rise/w.length});

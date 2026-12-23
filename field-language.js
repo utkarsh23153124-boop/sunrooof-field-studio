@@ -1,5 +1,17 @@
 // UI copy only. Keep unit symbols, field values, drawing IDs and stored survey data unchanged.
 const phrases=`
+Outdoor mode|धूप में साफ़ देखें
+Previous|पिछला
+Next|अगला
+Repeat|दोहराएँ
+Fix next|अगला नाप ठीक करें
+Speak|बोलें
+Wall centre|दीवार के बीच
+Flush with wall|दीवार से सटा
+Wall edge|दीवार का किनारा
+Between walls|दीवारों के बीच
+Aligned centres|बीच में
+Aligned edges|किनारे मिले
 Sunken slab|नीची स्लैब
 Main slab|मुख्य स्लैब
 Drop from main slab|मुख्य स्लैब से नीचे तक का नाप
@@ -217,6 +229,12 @@ Lift shaft|लिफ्ट की जगह
 Stair opening|सीढ़ी की जगह
 Door|दरवाज़ा
 Window|खिड़की
+Wall cutout|दीवार का कटआउट
+Length along wall|दीवार के साथ लंबाई
+Cutout height|कटआउट की ऊँचाई
+Cutout height plus top drop exceeds the room height.|कटआउट की ऊँचाई और ऊपर का गैप मिलाकर कमरे की ऊँचाई से ज़्यादा है।
+Top drop|ऊपर का गैप
+Slab to top of cutout|छत से कटआउट के ऊपरी किनारे तक
 Open passage|खुला रास्ता
 Sliding track|स्लाइडिंग पटरी
 AC duct|एसी डक्ट
@@ -300,6 +318,17 @@ Opening|खुली जगह
 Size|साइज़
 Left|बाएँ
 Right|दाएँ
+Left gap|बाईं दूरी
+Right gap|दाईं दूरी
+Top gap|ऊपर की दूरी
+Bottom gap|नीचे की दूरी
+At Left|बाएँ सटाएँ
+At Right|दाएँ सटाएँ
+At Up|ऊपर सटाएँ
+At Down|नीचे सटाएँ
+At Start|शुरू में सटाएँ
+At End|अंत में सटाएँ
+Corner|कोना
 Top|ऊपर
 Bottom|नीचे
 Up|ऊपर
@@ -564,6 +593,7 @@ export function hindi(text){
   const exact=labels.get(s);
   if(exact)return text.replace(s,exact);
   if(/^[−-]?[\d.]+(?: (?:mm|cm|m|ft|in)|′ [\d.]+″) calc\.$/.test(s))return text.replace('calc.','हिसाब से');
+  if(/^Centre on W[0-9]+$/.test(s))return text.replace(s,s.slice(10)+' के बीच में');
   if(s.includes(' · '))return text.split(' · ').map(hindi).join(' · ');
   for(const prefix of ['Wall length, corner to corner','Thickness, top to bottom','Floor to slab here, if different','Local floor to slab, if different','Tap the head centre on the plan.','Slide along the beam.','Slide along this pipe.']){
     if(s.startsWith(prefix+' '))return text.replace(s,labels.get(prefix)+hindi(s.slice(prefix.length)));

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 APP = Path(__file__).resolve().parent
 CLIPS = {'voice/'+f.name for f in (APP / 'voice').glob('*.m4a')}
-SHELL = {'guidance.css','guidance.js','measurement-lessons.js','field-language.js','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
+SHELL = {'guidance.css','guidance.js','measurement-lessons.js','field-language.js','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','spoken-run.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
          'manifest.webmanifest', 'field-180.png', 'field-192.png', 'field-512.png',
          'brand/wordmark.png', 'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
          'offline-worker.js', 'survey-storage.js','edit-history.js', 'dxf-template.js'}
