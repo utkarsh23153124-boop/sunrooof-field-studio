@@ -10,7 +10,7 @@ import {account,workspace as roomWorkspace,editRecord,receiptOnly} from './cloud
 import {viewBoxFor,panBy,screenScale,viewPose,changeView,screenAngle,roomAngle,viewTransform,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
-import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
+import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,measuredPath,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
 import {drawingOrder,wallDisplayLabel,sprinklerFrame,pipeByEdge,edgePipeSize,roomOutline,syncRoomLevel,optionalLevel,planOnlyKinds,fullHeightKinds,flushKinds,routeKinds,equalGaps,slabAreas,resizeArea,nearestFace,faceLookup,wallEquivalent,routeStop,nearbyEnds,routeChain,snapPlacement,beamId,previewBeamId,commitBeamIds,roomHeight,measuredHeight,heightReferences,acDrop,tapeStillFits,savedBeamAxis,beamSpan,wallDirection,formatLength,parseLength,units,routePoint,routeLength,rebuildRoutes,shiftFootprint,closestFacePoint,resolvedDuct,bottomHeight,readingLabel,gapMovement,setWallGap,columnSplit,runKinds,obstacleClearances,repeatFeature,outlineBounds,outlineKinds,checkDistance,referenceText, checkStraightBoundary, closingWall, clearanceMm, wallsFor, geometry, distance, origin, gapTypes, addFeature, exportDxf, catalogue, featureName, levels, sizeText, verticalFields, roundKinds, pipeKinds, footprint, along} from './model.js';
 import {surveyGuide,surveyRevision,sharedOpenings,surveyChecks,frontPaths,appendFronts,boundaryKey,crossingKey,objectWarnings,roomDetails, roomFile, openRoomFile} from './handoff.js';
@@ -30,7 +30,7 @@ $('measureUnit').value=measureUnit;
 const unitName=()=>measureUnit==='ft-in'?'ft + in':measureUnit;
 const measure=mm=>formatLength(mm,measureUnit);
 const liveMeasure=mm=>measure(measureUnit==='mm'&&Math.abs(mm)>=1?Number(mm.toFixed(1)):mm);
-const snapTargets=()=>features().filter(o=>visibleLayer(o.kind));
+const snapTargets=()=>features().filter(o=>visibleLayer(o.kind)&&!ink?.existing?.items.has(o.uid));
 const measureLabel=text=>text.replace(/\bmm\b/g,unitName());
 const distanceInput=text=>clearanceMm(text,measureUnit);
 const prefilled=new WeakMap();
@@ -384,6 +384,7 @@ function showLayers(){
 }
 const getScene=()=>geometry(steps(),features(),roomDetails(actions).slab);
 function displayedScene(){
+  if(ink?.existing)return geometry(steps(),features().filter(f=>!ink.existing.items.has(f.uid)),roomDetails(actions).slab);
   if(!placement || !lastValid)return getScene();
   const objects=features().filter(f=>f!==placement.original);
   return geometry(steps(),[...objects,lastValid],roomDetails(actions).slab);
@@ -845,7 +846,7 @@ function draw(){
       svg('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'transparent','stroke-linecap':'round','stroke-width':20,'vector-effect':'non-scaling-stroke',...target});
       for(const pt of [a,b])svg('circle',{cx:pt.x,cy:pt.y,class:'jamb',r:fs*.17,fill:'#18746a',...target});
     }
-    if(selected || placement || pickingRun || (!printView && !$('showSizes').checked && n.feature))continue;
+    if(selected || placement || pickingRun || (!printView && (ink||!$('showSizes').checked) && n.feature))continue;
     if(n.wallIndex!=null&&closedPlan&&!walls[n.wallIndex].rise&&
        wallDimension(n,walls[n.wallIndex],winding,scale,labelSize,labelBoxes,editableLabels))continue;
     if(callout&&closedPlan&&n.wallIndex!=null&&!walls[n.wallIndex].rise){
@@ -971,6 +972,12 @@ function draw(){
   $('anotherBeam').hidden=actual?.kind!=='Beam'||!!placement;
   $('objectActions').hidden=!actual||!!pickingRun||!!tool;
   $('nextSection').hidden=!actual?.route;
+  const extendible=!!actual?.route&&!ink&&!changedPlacement()&&!!measuredPath(features(),actual,walls);
+  $('continuePipe').hidden=$('morePipe').hidden=!extendible;
+  if(!extendible||$('morePipe').dataset.uid!==actual.uid){
+    $('morePipe').dataset.uid=extendible?actual.uid:'';
+    $('morePipe').setAttribute('aria-expanded','false');
+  }
   $('editShape').hidden=!actual||!!changedPlacement();
   $('editShape').textContent=actual?.outline||actual?.kind==='WallFace'?'Edit shape':'Edit details';
   $('copySize').hidden=!actual||!!changedPlacement()||!!actual.outline||actual.kind==='WallFace'||!!actual.stairs;
@@ -1090,7 +1097,7 @@ function draw(){
           savePosition(saved,{...saved,positionSource:'measured offsets'});
         }));
       }
-      if(saved&&(!placement||simple))panel.append(choiceButton(saved.approximate?'Check size and position':'Edit position',()=>openTappedFeature(saved)));
+      if(saved&&!extendible&&(!placement||simple))panel.append(choiceButton(saved.approximate?'Check size and position':'Edit position',()=>openTappedFeature(saved)));
       panel.hidden=!panel.childElementCount;
     }
     $('guideObject').append(badge);
@@ -4431,7 +4438,8 @@ document.addEventListener('keydown',e=>{
     else if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())&&!e.target.closest('input,textarea,select,[contenteditable="true"]')){
       e.preventDefault();travelInk(e.shiftKey||e.key.toLowerCase()==='y');return;
     }
-    else if(e.key==='Enter'&&board.contains(document.activeElement)&&!ink.edit){e.preventDefault();$('inkDone').click();}
+    // A repeated Enter after confirming a length must never finish the route.
+    else if(e.key==='Enter'&&board.contains(document.activeElement))e.preventDefault();
     if(e.code!=='Space'||e.target.closest('input,button'))return;
   }
   if(document.querySelector('dialog[open]')||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
@@ -4756,6 +4764,10 @@ function beginPress(e){
     if(mouse)board.setPointerCapture(e.pointerId);
     draw();return;
   }
+  if(hitTarget.closest('text[data-route-label]')){
+    const under=document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.matches('#board path[data-object]'));
+    if(under)hitTarget=under;
+  }
   const clickedObject=hitTarget.closest('[data-object]')?.dataset.object;
   const canMove=tool||!placement||clickedObject==='draft'||(placement.original&&features()[Number(clickedObject)]===placement.original);
   if(placement&&!canMove&&changedPlacement()&&!mouse&&clickedObject==null){
@@ -4772,9 +4784,10 @@ function beginPress(e){
   const objectId=hitTarget.closest('[data-object]')?.dataset.object;
   if(!placement && objectId!=null && !(mouse&&preferredMode==='wall'&&board.dataset.mode==='wall')){
     const f=features()[Number(objectId)];
-    if(f?.route&&hitTarget.closest('[data-route-label]')){openTappedFeature(f);return;}
+    const measured=f?.route&&measuredPath(features(),f,wallsFor(steps()));
+    if(f?.route&&!measured&&hitTarget.closest('[data-route-label]')){openTappedFeature(f);return;}
     if(f?.outline||f?.kind==='WallFace'){
-      const editFeature=!mouse||inspected===f?f:null;
+      const editFeature=(!mouse&&!measured)||inspected===f?f:null;
       inspected=f;draw();
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,tapOnly:true,editFeature};
       if(mouse)board.setPointerCapture(e.pointerId);
@@ -6662,11 +6675,11 @@ function clearRouteDraft(){
 function rememberRoute(){
   ink.draftSaved=false;
   $('saved').textContent='Unsaved route';
-  if(!ink.legs.length){clearRouteDraft();return;}
+  if(ink.legs.length===(ink.existing?.legs.length??0)){clearRouteDraft();return;}
   if(unsaved||!ink.anchor.offsets.every(o=>Number.isFinite(o.gap)))return;
   try{
     const {defaults,width,sketching,snapshot,history}=ink;
-    const draft={defaults,width,sketching,snapshot,base:JSON.parse(savedRaw).actions};
+    const draft={defaults,width,sketching,snapshot,extend:ink.existing?.root.uid,base:JSON.parse(savedRaw).actions};
     // A zero gap on the negative side has a different centre offset.
     const encode=()=>JSON.stringify(draft,(k,v)=>k==='gap'&&Object.is(v,-0)?'-0':v);
     const undo={past:history.past,future:history.future};
@@ -6700,6 +6713,10 @@ function offerRouteDraft(){
       try{
         if(!currentCopy())throw Error();
         startInk(defaults.kind,width,defaults,defaults.section==='round',defaults.approximate);
+        if(draft.extend){
+          ink.existing=measuredPath(features(),features().find(o=>o.uid===draft.extend),ink.walls);
+          if(!ink.existing)throw Error();
+        }
         const restored=structuredClone(snapshot);
         restored.anchor.w=ink.walls[restored.anchor.w.index];
         Object.assign(ink,restored,{snapshot,sketching:draft.sketching});
@@ -6707,7 +6724,7 @@ function offerRouteDraft(){
         if(Array.isArray(draft.undo?.past)&&Array.isArray(draft.undo?.future)){
           ink.history.past=draft.undo.past;ink.history.future=draft.undo.future;
         }else{
-          for(let i=Math.max(0,ink.legs.length-100);i<ink.legs.length;i++)
+          for(let i=Math.max(ink.existing?.legs.length??0,ink.legs.length-100);i<ink.legs.length;i++)
             ink.history.push(i?{...snapshot,legs:ink.legs.slice(0,i)}:{legs:[]});
         }
         showInkStart();refreshInk();draw();
@@ -6731,11 +6748,32 @@ function startInk(kind,width,vertical,round,approximate){
   ink={history:new EditHistory(),defaults,width,walls:wallsFor(steps()),legs:[],locked,sketching};
   document.body.classList.add('drawing-route');
   $('inkDock').hidden=false;
+  $('inkDetails').open=false;
   $('inkStart').open=false;
   $('inkName').textContent=catalogue[kind].label+' · '+(pipeKinds.has(kind)||round?'Ø ':'')+measure(width);
   refreshInk(false);
   queueMicrotask(()=>{board.focus({preventScroll:true});surface.scrollIntoView({block:'start'});});
 }
+$('morePipe').onclick=()=>{
+  const button=$('morePipe');
+  button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+};
+$('continuePipe').onclick=()=>{
+  const path=measuredPath(features(),activeObject(),wallsFor(steps()));
+  if(!path||changedPlacement())return;
+  const {root,end,legs}=path,{start,width}=root.route;
+  const {heightReading,drop,localSlab,slabArea,depth}=end;
+  resetPlacement();
+  startInk(root.kind,width,{heightReading,drop,localSlab,slabArea,depth},end.section==='round',end.approximate);
+  ink.existing=path;
+  ink.sketching=false;
+  const w=ink.walls[root.wall];
+  ink.anchor={w,offsets:[start.x,start.y].map(gap=>({gap,pad:0,set:true}))};
+  ink.start=along(w,start.x,start.y);
+  ink.legs=legs.slice();
+  ink.snapshot=null;
+  refreshInk(false);draw();
+};
 function leaveInk(discard=true){
   if(discard)clearRouteDraft();
   ink.locked.forEach(el=>el.inert=false);
@@ -6746,7 +6784,7 @@ function leaveInk(discard=true){
   board.focus({preventScroll:true});
 }
 function cancelInk(){
-  if(!ink.legs.length){leaveInk();draw();return;}
+  if(ink.legs.length===(ink.existing?.legs.length??0)){leaveInk();draw();return;}
   const dialog=$('pendingEdit');
   $('pendingText').textContent='Keep the '+catalogue[ink.defaults.kind].label+' route in this room?';
   $('pendingStay').onclick=()=>dialog.close();
@@ -6791,7 +6829,7 @@ function showInkStart(){
   });
 }
 function inkChain(legs,anchor=ink.anchor){
-  const contacts=[anchor.contact,legs.at(-1)?.contact].filter(Boolean);
+  const contacts=[anchor.contact,...legs.map(l=>l.contact)].filter(Boolean);
   const base=inheritServiceHeight(inkBase(anchor),contacts);
   if(contacts.some(o=>o.approximate))base.approximate=true;
   const last=legs.at(-1);
@@ -6800,7 +6838,13 @@ function inkChain(legs,anchor=ink.anchor){
     if(resolved?.contact!==last.contact)throw Error('This run no longer meets the selected object. Edit its length.');
     legs=[...legs.slice(0,-1),resolved];
   }
-  return drawnRoute(base,legs,ink.walls);
+  const chain=drawnRoute(base,legs,ink.walls);
+  if(!ink.existing)return chain;
+  return chain.map(item=>{
+    const original=ink.existing.items.get(item.uid);
+    return original?{...original,route:{...original.route,...item.route},outline:item.outline,
+      run:item.run,span:item.span,width:item.width}:item;
+  });
 }
 function inkTip(chain){
   const item=chain.at(-1),r=item.route,p=routePoint(r,routeLength(r));
@@ -6811,6 +6855,12 @@ function inkStroke(e,release){
   const swipe=distance(press.pt,end)*scale>=7;
   const endTolerance=wallSnapDistance(e);
   if(release){ink.press=null;ink.hover=null;}
+  // A new stroke can confirm the typed reading and choose the next heading
+  // in one gesture. Always start from the solved end, never the pointer.
+  if(release&&ink.edit?.index===ink.legs.length&&$('inkNumber').value.trim()&&
+    (swipe||press.index==null)){
+    if(!acceptInk())return;
+  }
   if(ink.edit){
     // A second tap can finish a short swipe. Never replace a typed distance.
     if(release&&endTolerance&&ink.edit.index===ink.legs.length&&!$('inkNumber').value.trim()){
@@ -6829,7 +6879,10 @@ function inkStroke(e,release){
     if(release)editInk(Number(press.index));
     return;
   }
-  if(ink.legs.at(-1)?.toWall||ink.legs.at(-1)?.contact)return;
+  if(ink.legs.at(-1)?.toWall){
+    if(release)inkWarning('Already at the wall. Undo to turn earlier.');
+    return;
+  }
   const first=!ink.legs.length,start=ink.start??press.pt;
   if(!ink.start&&!swipe){
     if(release){ink.start=start;refreshInk();}
@@ -6880,7 +6933,7 @@ function inkCandidate(value,toWall=false){
   return legs;
 }
 function editInk(index,leg=ink.legs[index]){
-  if(ink.edit)return;
+  if(ink.edit||index<(ink.existing?.legs.length??0))return;
   const creating=index===ink.legs.length;
   let initial='';
   if(!creating){
@@ -6888,18 +6941,15 @@ function editInk(index,leg=ink.legs[index]){
     catch(err){inkWarning(err.message);return;}
   }
   ink.edit={index,leg};
-  const prev=ink.legs[index-1],next=ink.legs[index+1];
-  const sides=(prev&&prev.angle!==leg.angle?1:0)+(next&&next.angle!==leg.angle?2:0);
-  const label=creating?(sides?'Edge to next edge or end':'Start to edge or end'):edgeLabel(sides);
-  $('inkLabel').textContent=inkArrow(leg.angle)+' '+label+' ('+unitName()+')';
-  $('inkApply').textContent=creating?'Add':'Update';
-  $('inkWall').hidden=!!next;
-  $('inkSame').hidden=!prev||!creating;
-  if(prev)$('inkSame').textContent='Same · '+measure(prev.value);
+  $('inkDetails').open=false;
+  $('inkLabel').replaceChildren(inkArrow(leg.angle)+' ',Object.assign(document.createElement('span'),{textContent:'Straight length'}),' ('+unitName()+')');
+  $('inkApply').textContent=creating?'Continue':'Update';
+  $('inkWall').hidden=!!ink.legs[index+1];
   const input=$('inkNumber');
   input.inputMode=['mm','cm','m'].includes(measureUnit)&&!$('fullKeyboard').checked?'decimal':'text';
   put(input,initial);
-  input.placeholder='Measured distance';
+  input.placeholder='Enter length';
+  input.enterKeyHint='next';
   refreshInk();
   input.focus();input.select();
 }
@@ -6922,14 +6972,18 @@ function finishInk(){
   if(ink.edit&&!acceptInk())return;
   if(!ink.legs.length)return;
   try{
-    const chain=inkChain(ink.legs),next=rebuildActions(actions.concat(chain));
+    const chain=inkChain(ink.legs);
+    const changed=new Map(chain.filter(f=>ink.existing?.items.has(f.uid)).map(f=>[f.uid,f]));
+    if(changed.size!==(ink.existing?.items.size??0))throw Error('Check the original pipe.');
+    const next=rebuildActions(actions.map(a=>changed.get(a.uid)??a).concat(chain.filter(f=>!changed.has(f.uid))));
     checkpoint(structuredClone(actions));actions=next;leaveInk(false);persist();
     if(!unsaved)clearRouteDraft();
   }catch(err){inkWarning(err.message);}
 }
 function refreshInk(store=true){
   $('inkEntry').hidden=!ink.edit;
-  $('inkDone').disabled=!ink.legs.length&&!ink.edit;
+  $('inkDone').hidden=!!ink.edit||ink.legs.length===(ink.existing?.legs.length??0);
+  $('inkDetails').hidden=!!ink.edit||!ink.legs.length;
   if(!ink.edit){
     const current=structuredClone({legs:ink.legs,anchor:ink.anchor,start:ink.start&&{x:ink.start.x,y:ink.start.y}});
     if(ink.snapshot&&JSON.stringify(current)!==JSON.stringify(ink.snapshot))ink.history.push(ink.snapshot);
@@ -6937,12 +6991,12 @@ function refreshInk(store=true){
   }
   $('inkUndo').disabled=!ink.edit&&!ink.history.past.length;
   $('inkRedo').disabled=!!ink.edit||!ink.history.future.length;
-  $('inkStart').hidden=!ink.anchor;
+  $('inkStart').hidden=!ink.anchor||!!ink.existing;
   $('inkLegs').replaceChildren();
   for(const [i,leg] of ink.legs.entries()){
     const b=choiceButton(inkArrow(leg.angle)+' '+(leg.toWall?'To wall':leg.contact?featureName(leg.contact):(leg.sketch?'≈ ':'')+liveMeasure(leg.value)),()=>editInk(i));
     if(ink.edit?.index===i)b.setAttribute('aria-current','step');
-    b.disabled=!!ink.edit;b.setAttribute('aria-label','Edit run '+(i+1)+' · '+b.textContent);
+    b.disabled=!!ink.edit||i<(ink.existing?.legs.length??0);b.setAttribute('aria-label','Edit run '+(i+1)+' · '+b.textContent);
     $('inkLegs').append(b);
   }
   const runs=$('inkLegs');
@@ -6986,10 +7040,11 @@ function paintInk(){
   }
   $('inkGaps').replaceChildren();
   $('inkHint').classList.remove('needs-check');
-  $('inkHint').textContent=ink.edit?'Enter the straight edge gap. Bends are automatic.':
+  $('inkHint').textContent=ink.edit?'Measure the straight part only. Bends are added for you.':
     ink.legs.at(-1)?.toWall?'End attached to wall. Tap Done to save.':
     !ink.start?'Drag from the start, or tap the start and then the end.':
-    ink.sketching?'Keep drawing · Tap an estimated length to measure it.':'Draw the next direction. Tap a distance to edit it.';
+    ink.sketching?'Keep drawing · Tap an estimated length to measure it.':
+    ink.legs.length?'Tap the next direction or tap a wall.':'Tap where this part ends.';
   if(ink.anchor){
     const {w,offsets}=ink.anchor;
     $('inkStart').querySelector('summary').textContent=(offsets.every(o=>o.set)?'Start':'Check start')+' · W'+(w.index+1)+' · '+
@@ -7005,7 +7060,7 @@ function paintInk(){
       const current=chain.find(o=>o.uid===legs[ink.edit?.index??legs.length-1].uid);
       const {gaps,fit}=obstacleClearances(ink.walls,features(),current);
       for(const g of gaps){
-        const edit=!ink.hover&&g.end&&current===chain.at(-1)&&g.side===['Right','Bottom','Left','Top'][legs.at(-1).angle/90];
+        const edit=!ink.hover&&g.end&&!ink.existing?.items.has(current.uid)&&current===chain.at(-1)&&g.side===['Right','Bottom','Left','Top'][legs.at(-1).angle/90];
         const cell=document.createElement(edit?'button':'span');
         if(edit){
           cell.type='button';cell.onclick=()=>openInkGap(g,legs,current);
@@ -7020,13 +7075,14 @@ function paintInk(){
         const side=['Right','Bottom','Left','Top'][legs.at(-1).angle/90];
         const wall=gaps.find(g=>g.side===side)?.wall;
         const name=wall==null?'wall':'W'+(wall+1);
-        $('inkHint').textContent=(ink.hover?'Release to attach to ':'Attached to ')+name+' · '+
-          measure(routeTapeLength(current.route))+(current.route.edgeSides?' from edge':' from start');
+        $('inkHint').replaceChildren(ink.hover?'Release to attach to ':'Attached to ',name+' · '+
+          liveMeasure(routeTapeLength(current.route)),ink.hover?'':' · ',
+          ink.hover?'':Object.assign(document.createElement('span'),{textContent:'Tap Done to save.'}));
       }
       else if(legs.at(-1).contact&&current===chain.at(-1)){
         $('inkHint').textContent=(ink.hover?'Release at ':'Fits to ')+featureName(legs.at(-1).contact)+' · '+liveMeasure(routeTapeLength(current.route));
       }
-      else if(sketch)$('inkHint').textContent='Sketch only · Enter the measured gap to confirm.';
+      else if(ink.hover&&!ink.sketching)$('inkHint').textContent='Release to enter length.';
       if(!ink.defaults.heightReading&&ink.defaults.drop==null&&current.heightReading)
         $('inkHint').textContent+=' · Same height · '+liveMeasure(current.heightReading.mm)+(current.heightReading.from==='floor'?' from floor':' drop');
       const paths=geometry(steps(),chain,roomDetails(actions).slab).paths;
@@ -7043,9 +7099,12 @@ function paintInk(){
   if(tip)mark('circle',{cx:tip.x,cy:tip.y,r:5/scale,fill:legs.at(-1)?.toWall||legs.at(-1)?.contact?'#147467':'#f9b736',stroke:'#513e1e','stroke-width':1/scale});
 }
 $('inkEntry').onsubmit=e=>{e.preventDefault();acceptInk();};
+$('inkDetails').ontoggle=()=>{
+  const runs=$('inkLegs');
+  if($('inkDetails').open){runs.scrollTop=runs.scrollHeight;runs.scrollLeft=runs.scrollWidth;}
+};
 $('inkNumber').oninput=()=>{if(ink.edit)ink.edit.typed=true;paintInk();};
 $('inkWall').onclick=()=>acceptInk(true);
-$('inkSame').onclick=()=>{const prev=ink.legs.at(-1);ink.edit.leg.sketch=!!prev.sketch;put($('inkNumber'),prev.value);acceptInk();};
 $('inkBack').onclick=cancelInkEntry;
 function travelInk(forward){
   if(ink.edit){if(!forward)cancelInkEntry();return;}

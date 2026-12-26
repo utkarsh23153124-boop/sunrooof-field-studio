@@ -384,6 +384,20 @@ Measure edge to wall|किनारे से दीवार नापें
 Measure height|ऊँचाई नापें
 Edit shape|आकार बदलें
 Continue / branch|आगे बढ़ाएँ या शाखा जोड़ें
+Continue drawing|यहीं से आगे बनाएँ
+More|और विकल्प
+Straight length|सीधे हिस्से की लंबाई
+Enter length|लंबाई डालें
+Continue|आगे बढ़ें
+Measurements|नाप देखें
+Measure the straight part only. Bends are added for you.|सिर्फ़ सीधा हिस्सा नापें। मोड़ अपने आप बनेंगे।
+Tap where this part ends.|जहाँ ये हिस्सा खत्म होता है, वहाँ टैप करें।
+Tap the next direction or tap a wall.|जिस तरफ़ आगे बढ़ाना है, वहाँ या दीवार पर टैप करें।
+Tap Done to save.|सेव करने के लिए पूरा करें दबाएँ।
+Already at the wall. Undo to turn earlier.|दीवार तक पहुँच गए हैं। पहले मोड़ने के लिए एक कदम पीछे जाएँ।
+Release to enter length.|लंबाई डालने के लिए छोड़ें।
+Attached to|जुड़ा है
+Release to attach to|जोड़ने के लिए छोड़ें
 Split at column…|कॉलम पर बाँटें…
 Size, height & position|नाप, ऊँचाई और जगह
 Cancel selection|चुनाव हटाएँ

@@ -541,7 +541,8 @@ export function obstacleClearances(walls,objects,f,original=f){
     return {start,end,length:distance(start,end)};
   });
   const fit=opening||f.kind==='WallFace'?null:boundaryFit(walls,profile);
-  const gaps=faceGuides([...walls,...extraFaces],profile);
+  const faces=[...walls,...extraFaces];
+  const gaps=faceGuides(faces,profile);
   // Match the 0.01 mm review precision without changing the actual geometry.
   // Small conversions at a flush wall can leave its ray pointing just past the face.
   const halfStep=0.005;
@@ -555,6 +556,23 @@ export function obstacleClearances(walls,objects,f,original=f){
       }
     }
     if(fit.outside<halfStep)fit.outside=0;
+  }
+  // A square pipe end stops at the nearer corner of a sloping wall.
+  // Use that same point for the guide, the editable gap and the saved plan.
+  if(f.route?.edgeTape&&!f.route.turn&&f.route.endWidth==null&&points.length===4){
+    const angle=w.angle+f.route.angle,quarter=Math.round(angle/90);
+    const side=['Right','Bottom','Left','Top'][(quarter%4+4)%4];
+    const g=gaps.find(g=>g.side===side),face=walls[g?.wall];
+    const axis=quarter%2?'y':'x';
+    if(face&&!face.rise&&Math.abs(angle-quarter*90)<1e-6&&
+       Math.abs(face.start[axis]-face.end[axis])>.001){
+      const corners=[points[1],points[2]].map(p=>faceGuides(faces,{points:[p]}).find(q=>q.side===side));
+      // A step or recess can put the two edges on different walls.
+      if(corners.every(c=>c?.wall===g.wall)){
+        const near=corners[0].mm<corners[1].mm?corners[0]:corners[1];
+        Object.assign(g,near,{mm:near.mm<halfStep?0:near.mm});
+      }
+    }
   }
   return {profile,gaps,fit};
 }
@@ -1013,7 +1031,7 @@ export function rebuildRoutes(objects,walls){
     }
     if(r.toWall===true&&walls){
       if(!walls[f.wall])throw Error('Select a reference wall for the route.');
-      r.length=remainingRun(walls,walls[f.wall],r);
+      r.length=remainingRun(walls,walls[f.wall],r,r.edgeTape===true);
       const prev=done.get(byId.get(r.parent))?.route;
       if(prev?.cornerBend&&r.station==null)r.cornerLength=r.length+prev.radius+r.width/2;
     }
@@ -1269,7 +1287,7 @@ export function drawnRoute(base,legs,walls){
     if(!i)continue;
     const delta=(leg.angle-legs[i-1].angle+360)%360;
     if(delta===180)throw Error('That goes back over the same run. Undo or turn to the side.');
-    if(delta)sections.push({uid:leg.uid+'-turn',turn:delta===90?1:-1,corner:true});
+    if(delta)sections.push({uid:leg.bendUid??leg.uid+'-turn',turn:delta===90?1:-1,corner:true});
     sections.push({uid:leg.uid,turn:0,value:leg.value,toWall:leg.toWall});
   }
   const chain=routeChain({...base,uid:first.uid,route:{...base.route,turn:0,angle:first.angle-wall.angle,
@@ -1278,6 +1296,49 @@ export function drawnRoute(base,legs,walls){
   const rough=new Set(legs.filter(l=>l.sketch&&!l.toWall).map(l=>l.uid));
   for(const item of chain)if(rough.has(item.uid))item.approximate=true;
   return chain;
+}
+
+// Reopen a single measured path using its original tape readings. Replaying
+// the angles lets the bend solver trim the old end and the new run together.
+export function measuredPath(objects,selected,walls){
+  if(!selected?.uid||!selected.route)return null;
+  const children=new Map(),byId=new Map();
+  for(const o of objects){
+    if(!o.route)continue;
+    byId.set(o.uid,o);
+    const id=o.route.parent;
+    if(id)children.set(id,children.has(id)?null:o);
+  }
+  let root=byId.get(selected.uid);
+  for(let i=0;root?.route.parent;i++){
+    if(i>=byId.size)return null;
+    root=byId.get(root.route.parent);
+  }
+  if(!root||!walls[root.wall])return null;
+  const legs=[],items=new Map();
+  let bendUid,last;
+  for(let item=root;item;item=children.get(item.uid)){
+    const r=item.route;
+    if(items.has(item.uid)||children.get(item.uid)===null||r.station!=null||r.endWidth!=null||
+       r.width!==root.route.width||r.toWall||item.sprinklers?.length||item.outlets?.length||
+       item.wall!==root.wall||item.kind!==root.kind||r.parent&&r.relativeAngle!==0)return null;
+    items.set(item.uid,item);
+    if(r.turn){
+      if(!r.autoBend||!r.cornerBend||!last||bendUid)return null;
+      bendUid=item.uid;
+      continue;
+    }
+    const degrees=walls[item.wall].angle+r.angle,quarter=Math.round(degrees/90);
+    const value=routeTapeLength(r);
+    if(!r.edgeTape||Math.abs(degrees-quarter*90)>1e-6||!positive(value))return null;
+    const angle=(quarter%4+4)%4*90;
+    if(last&&(last.angle!==angle)!==!!bendUid)return null;
+    last={angle,value,uid:item.uid,...(bendUid?{bendUid}:{})};
+    legs.push(last);
+    bendUid=null;
+  }
+  if(!last||bendUid||!items.has(selected.uid))return null;
+  return {root,items,legs,end:items.get(last.uid)};
 }
 
 // Never share a reading across branches, measured levels or slab changes.
@@ -1320,7 +1381,17 @@ export function snapDrawnEnd(base,legs,walls,pointer,tolerance){
     const p=routePoint(last.route,routeLength(last.route));
     const stop=along(walls[last.wall],p.x,p.y);
     const axis=leg.angle%180?'y':'x';
-    return Math.abs(pointer[axis]-stop[axis])<=tolerance?leg:null;
+    if(Math.abs(pointer[axis]-stop[axis])<=tolerance)return leg;
+    // At a slope the pointer can be on the wall at the centre of the pipe
+    // while the nearer corner of the square end touches the wall first.
+    const cross=axis==='x'?'y':'x',half=last.route.width/2;
+    if(Math.abs(pointer[cross]-stop[cross])>half+tolerance)return null;
+    return walls.some(w=>!w.rise&&Math.abs(w.start[axis]-w.end[axis])>.001&&
+      distance(closestFacePoint(w,pointer),pointer)<=tolerance&&
+      [-half,half].some(d=>{
+        const corner={...stop,[cross]:stop[cross]+d};
+        return distance(closestFacePoint(w,corner),corner)<1e-6;
+      }))?leg:null;
   }catch{
     // No flush face available. Let the user enter a measured run instead.
     return null;
@@ -1368,9 +1439,9 @@ export function routeChain(first,sections,walls) {
   return rebuildRoutes(chain,walls);
 }
 
-// Resolve only a square end against an uninterrupted face. Recesses or
-// oblique cuts must be measured explicitly. Distances are returned in mm.
-export function remainingRun(walls,host,r){
+// A drawn pipe can touch a sloping wall at its nearest edge. Other callers
+// still require a flush end. Never extend the far corner through the wall.
+export function remainingRun(walls,host,r,allowSlope=false){
   if(r.turn||r.endWidth!=null)throw Error('Use a constant-width straight section to reach a wall.');
   const start=along(host,r.start.x,r.start.y);
   const angle=((host.angle+r.angle)%360+360)%360;
@@ -1385,8 +1456,17 @@ export function remainingRun(walls,host,r){
   const target=faceGuides(walls,{points:[point]}).find(g=>g.side===['Right','Bottom','Left','Top'][dir]);
   const face=walls[target?.wall],far=target?.end;
   if(!face||!far||!(target.mm>0))throw Error('Check the start and direction inside the room.');
-  const length=(far[axis]-start[axis])*sign;
-  if(Math.abs(face.start[axis]-face.end[axis])>.001||!onFace(face,far,r.width)||!fitsRun(walls,start,far,r.width))
+  let stop=far;
+  if(Math.abs(face.start[axis]-face.end[axis])>.001){
+    const cross=vertical?'x':'y',span=face.end[cross]-face.start[cross];
+    if(!allowSlope||face.rise||Math.abs(span)<r.width-1e-6||
+       Math.min(Math.abs(far[cross]-face.start[cross]),Math.abs(far[cross]-face.end[cross]))<r.width/2-1e-6)
+      throw Error('This run meets a step or tilted face. Check the start and end.');
+    const slope=(face.end[axis]-face.start[axis])/span;
+    stop={...far,[axis]:far[axis]-sign*Math.abs(slope)*r.width/2};
+  }
+  const length=(stop[axis]-start[axis])*sign;
+  if(length<=.001||!onFace(face,far,r.width)||!fitsRun(walls,start,stop,r.width))
     throw Error('This run meets a step or tilted face. Check the start and end.');
   return length;
 }

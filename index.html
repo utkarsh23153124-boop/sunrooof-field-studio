@@ -68,6 +68,8 @@
 <button type="button" id="rotateView" aria-label="Rotate drawing clockwise 90 degrees" title="Rotate drawing 90°"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 10A8.5 8.5 0 1 0 19 17M20.5 4.5V10H15"/><path d="M9 9h6v6H9z"/></svg><span></span></button><button id="minus" aria-label="Zoom out">−</button><output id="zoomValue" aria-label="Plan zoom">100%</output><button id="fit" title="Fit drawing (0)">Fit</button><button id="plus" aria-label="Zoom in">＋</button></div></div>
       <output id="objectNotice" role="status" hidden></output>
       <nav id="quickTools" aria-label="Selected object tools" hidden>
+        <button id="continuePipe" type="button" hidden>Continue drawing</button>
+        <button id="morePipe" type="button" aria-expanded="false" hidden>More</button>
         <button id="cutRun" type="button" hidden>Cut / split</button>
         <button id="addHead" type="button" hidden>+ Sprinkler</button>
         <button id="addOutlet" type="button" hidden>+ Outlet</button>
@@ -85,17 +87,19 @@
       <aside id="dragLens" hidden aria-hidden="true"><svg><use/></svg></aside>
       <section id="inkDock" hidden aria-label="Draw service on plan">
         <div class="ink-head"><strong id="inkName"></strong><button id="inkUndo" aria-label="Undo last" title="Undo">↶</button><button id="inkRedo" aria-label="Redo last" title="Redo" disabled>↷</button><button id="inkCancel">Cancel</button><button class="primary" id="inkDone">Done</button></div>
-        <div class="dock-title" id="gapTitle">Wall gaps</div>
-        <div id="inkGaps"></div>
-        <div class="dock-title" id="lengthTitle">Run lengths</div>
-        <div id="inkLegs" aria-label="Edit distances"></div>
         <form id="inkEntry" hidden>
           <label><span id="inkLabel"></span><input id="inkNumber" type="text" autocomplete="off" data-length data-min-mm="0.01"></label>
           <button id="inkApply" class="primary">Add</button><button type="button" id="inkBack" aria-label="Cancel distance">×</button>
-          <div class="ink-choices"><button type="button" id="inkSame"></button><button type="button" id="inkWall">To wall</button></div>
+          <div class="ink-choices"><button type="button" id="inkWall">To wall</button></div>
         </form>
         <p id="inkHint" role="status"></p>
-        <details id="inkStart" hidden><summary></summary><div class="pair"></div></details>
+        <details id="inkDetails" hidden><summary>Measurements</summary>
+          <div class="dock-title" id="lengthTitle">Run lengths</div>
+          <div id="inkLegs" aria-label="Edit distances"></div>
+          <div class="dock-title">Wall gaps</div>
+          <div id="inkGaps"></div>
+          <details id="inkStart" hidden><summary></summary><div class="pair"></div></details>
+        </details>
       </section>
       <section id="liveGaps" hidden aria-label="Distances to wall faces">
         <section id="headDock" hidden aria-label="Sprinkler placement">
