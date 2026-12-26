@@ -1,6 +1,7 @@
 // Opening graphics are annotations. Never feed a door sweep into collision,
 // measurement, snapping, pricing or area calculations.
 export const openingKinds=new Set(['Door','Window','Opening','WallCutout']);
+export const paneStyles={plain:'Standard',sliding:'Sliding',panel:'Panel',french:'French'};
 export const doorStyles={
   auto:'Swing · schematic',start:'Start hinge · inward',end:'End hinge · inward',
   startOut:'Start hinge · outward',endOut:'End hinge · outward',
@@ -42,6 +43,22 @@ export function openingSymbols(walls,notes,spacing=55){
       continue;
     }
     if(f.kind==='Window'){
+      if(f.pane==='sliding'){
+        for(const [a,b,t] of [[0,.55,.26],[.45,1,.74]]){
+          line(at(a*span,-t*d),at(b*span,-t*d));
+          const end=a===0?b:a;
+          line(at(end*span,-(t-.22)*d),at(end*span,-(t+.22)*d));
+        }
+        continue;
+      }
+      if(f.pane==='panel'||f.pane==='french'){
+        for(const k of f.pane==='panel'?[1/3,2/3]:[.5])line(at(span*k),at(span*k,-d));
+        if(f.pane==='french')for(const dir of [1,-1]){
+          const hinge=dir===1?0:span;
+          line(at(hinge),at(hinge,span/2));
+          line(at(hinge,span/2),at(span/2),dir*inward*Math.tan(Math.PI/8));
+        }
+      }
       for(const k of [.26,.74])line(at(0,-k*d),at(span,-k*d));
       for(const s of [d*.44,span-d*.44])line(at(s),at(s,-d));
       continue;
@@ -105,4 +122,27 @@ export function joinWalls(actions,join){
     }else delete a.confirmed;
     return true;
   });
+}
+
+// The drawing still uses the precise geometry above. These are small picker icons.
+export function openingPalette(kind){
+  const options=kind==='Door'?
+    [['auto','Single','M3 26V3A23 23 0 0 1 26 26'],['double','Double','M3 24V12A12 12 0 0 1 15 24A12 12 0 0 1 27 12V24'],['sliding','Sliding','M2 12H18M12 18H28M4 8L8 5M4 8L8 11'],['plain','Doorless','M3 9V21M27 9V21M5 15H8M11 15H14M17 15H20M23 15H25']]:
+    [['plain','Standard','M3 10H27V20H3ZM3 15H27'],['sliding','Sliding','M2 12H18V15M12 15V18H28'],['panel','Panel','M2 9H28V21H2ZM11 9V21M19 9V21'],['french','French','M2 22V8H28V22ZM15 8V22M3 9L14 21M16 21L27 9']];
+  const group=document.createElement('div');
+  group.className='opening-palette';group.setAttribute('role','group');
+  group.setAttribute('aria-label',kind==='Door'?'Door symbol':'Window style');
+  group.dataset.style=options[0][0];
+  for(const [style,label,path] of options){
+    const b=document.createElement('button');
+    b.type='button';b.dataset.style=style;
+    b.setAttribute('aria-pressed',style===group.dataset.style);
+    b.innerHTML='<svg aria-hidden="true" width="31" height="31" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6"><path d="'+path+'"/></svg>'+label;
+    b.onclick=()=>{
+      group.dataset.style=style;
+      for(const other of group.children)other.setAttribute('aria-pressed',b===other);
+    };
+    group.append(b);
+  }
+  return group;
 }

@@ -1,0 +1,290 @@
+.dock-title {display:none}
+@media screen and (min-width:961px) and (min-height:500px) {
+  /* Size the drawing from the space left after the actual toolbars. */
+  body {height:100dvh;display:flex;flex-direction:column;min-height:0}
+  body>header.topbar {flex:none;min-height:38px;padding:3px 18px}
+  .topbar .brand svg {width:119px}
+  .topbar :is(#cloud,#guideSettings) {min-height:30px;padding:3px 12px;font-size:13px}
+  body>main {flex:1;min-height:0;width:100%;max-width:none;padding:0 14px 8px;display:flex;flex-direction:column}
+  main .heading {flex:none;padding:6px 4px;gap:14px;align-items:center}
+  .heading .survey-name {display:flex;align-items:center;gap:16px;min-width:0}
+  .survey-name>.section-label {display:none}
+  .heading .room-title {margin:0;min-width:0;gap:8px;flex-shrink:1}
+  .heading .room-picker {font-size:26px;line-height:1.25;min-width:0}
+  #roomNameDisplay {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:31vw}
+  .heading #siteSummary {margin:0;padding-left:14px;border-left:1px solid #dcded6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .heading #newRoom {width:28px;min-height:28px;height:28px;flex:none}
+  .heading .room-controls>:is(button,details>summary),.heading #planNow,.heading #closePlan,.heading #handoff {min-height:34px;padding:5px 15px;font-size:13px}
+  body.drawing-route .heading {opacity:1}
+  .drawing-route .heading .room-controls {display:none}
+  main .workspace {flex:1;min-height:0;margin:0;grid-template-columns:210px minmax(0,1fr);grid-template-rows:minmax(0,1fr);border-radius:13px}
+  body.drawing-route .workspace {grid-template-columns:minmax(0,1fr)}
+  body.focus-mode .workspace {padding:0;border:0}
+  .workspace .plan {display:flex;flex-direction:column;min-height:0;height:100%}
+  .workspace .plan>.canvas {flex:1;min-height:0;display:flex;flex-direction:row;align-items:stretch}
+  .workspace .plan .drawing-surface {flex:1;min-width:0;min-height:0;padding:0;position:relative}
+  body .workspace .drawing-surface #board {height:100%!important;width:100%;position:absolute;inset:0}
+  .plan .plan-head {padding:3px 10px;min-height:40px;gap:4px 8px}
+  .plan .plan-head button,.plan #sketchBar button {min-height:30px;padding-block:3px;font-size:13px}
+  .plan .plan-head #focusPlan {font-size:19px}
+  .plan #sketchBar {padding:3px 11px;min-height:36px}
+  .plan .plan-foot {padding:3px 10px}
+  .plan #status {padding:4px 10px;overflow:auto;max-height:54px}
+  .plan #status:empty,.plan #planGestures {display:none}
+  .workspace .plan>.plan-foot:has(#modeHint:empty) {display:none}
+  .plan:has(.inspector>:not([hidden])) .plan-foot {display:none}
+  .plan .zoom {bottom:10px;right:10px}
+  .plan .zoom button {min-height:36px}
+  /* All primary drawing tools fit as pairs. */
+  .workspace .tools {min-height:0;display:flex;flex-direction:column;padding:0 9px 9px;gap:6px}
+  .workspace .tools h2 {font-size:14px;padding:11px 14px;margin:0 -9px}
+  .tools #primaryTools {flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  .tools .tool-group+.tool-group {margin-top:6px}
+  .tools .tool-group h3 {padding:6px 4px}
+  .tools :is(#boundaryTools,#objectTools) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .tools #objectTools .tool,.tools #boundaryTools button,.tools #routeTool {display:flex;align-items:center;justify-content:flex-start;gap:4px;padding:4px 3px;margin:0;font-size:12px;line-height:1.16;min-height:36px;background:#fff;border:1px solid #e4e5de;border-radius:8px;text-align:left;min-width:0;overflow-wrap:anywhere}
+  .tools #boundaryTools :is(#separateFace,#frontView) {justify-content:center;text-align:center}
+  .tools #separateFace::before {display:none}
+  .tools .tool b {flex:0 0 20px;width:20px;height:20px}
+  .tools #routeTool {margin-top:4px;justify-content:center;width:100%}
+  .tools #primaryTools button:not(:disabled):hover {background:#ebf4ef;border-color:#92b5ab}
+  .tools #primaryTools button.current {background:#fff1ba;border-color:#dab944}
+  .tools #more {margin:0;min-height:36px;padding:6px 10px;font-size:13px}
+  .workspace .plan .canvas>.inspector,.workspace #inkDock:not([hidden]) {flex:none;order:2;width:clamp(336px,28vw,406px);min-width:0;height:100%;overflow:auto;border:0;border-left:1px solid #d9dfda;background:white;overscroll-behavior:contain;scrollbar-width:thin}
+  .inspector:not(:has(>:not([hidden]))) {display:none}
+  /* Pipe and duct editor. Keep the drawing and Done on-screen together. */
+  .workspace #inkDock:not([hidden]) {display:flex;flex-direction:column;padding:0 16px 14px;gap:11px}
+  #inkDock>* {flex:none}
+  #inkDock .ink-head {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;padding:14px 0 11px;border-bottom:1px solid #e2e6e1;position:sticky;top:0;z-index:3;background:white}
+  #inkDock .ink-head strong {font-size:17px;line-height:1.25;color:#163f37;letter-spacing:-.03em}
+  #inkDock button {min-height:36px;padding:6px 10px;font-size:13px;border-radius:9px}
+  #inkDock :is(#inkUndo,#inkRedo) {width:36px;font-size:17px}
+  #inkDock .ink-head :is(#inkCancel,#inkDone) {display:none}
+  #inkDock .dock-title {display:block;margin:0;font-size:12px;font-weight:650;color:#56665f}
+  #inkDock .dock-title:has(+ :empty),#inkDock :is(#inkLegs,#inkGaps):empty {display:none}
+  #inkDock #inkGaps {order:0;gap:6px;margin-top:-5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #inkDock #inkGaps>* {padding:8px 11px;background:#f1f6f2;color:#174e42;font-size:16px;line-height:1.25;font-weight:650;text-align:left;border-radius:10px;border:1px solid transparent}
+  #inkDock #inkGaps>button {background:#e4f4ec;border-color:#9bbfb1}
+  #inkDock #inkGaps>button::after {content:'✎';float:right;font-size:13px}
+  #inkDock #inkGaps small {font-size:12px;font-weight:500;margin-bottom:2px}
+  #inkDock #inkLegs {display:grid;position:relative;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:-5px 0 0;max-height:124px;overflow:auto;scrollbar-width:thin;counter-reset:leg}
+  #inkDock #inkLegs button {display:flex;align-items:center;gap:7px;min-width:0;counter-increment:leg;padding:5px 7px;color:#173e34;background:#fff;text-align:left;overflow-wrap:anywhere}
+  #inkLegs button:before {content:counter(leg);font-size:11px;font-weight:600;padding:3px 5px;background:#e9efeb;border-radius:5px;color:#49605a}
+  #inkDock #inkLegs button:is(:hover,[aria-current]) {background:#e8f5ed;border-color:#3c8e79;opacity:1}
+  #inkDock #inkHint {padding:10px 11px;border-radius:9px;line-height:1.35;font-size:13px;margin:0;background:#eff5f1;color:#2d594d}
+  #inkDock #inkHint.needs-check {color:#983909;background:#fff3e6}
+  #inkDock #inkEntry {margin:0}
+  #inkDock #inkEntry input {min-height:38px;font-size:15px}
+  #inkDock #inkEntry .ink-choices button {flex:1}
+  #inkDock #inkStart {margin:0;font-size:13px;line-height:1.35}
+  #inkDock .route-actions {display:grid;grid-template-columns:1fr 1.6fr;gap:9px;position:sticky;bottom:-14px;z-index:3;margin:auto -16px -14px;padding:11px 16px;border-top:1px solid #dce3dd;background:white}
+  #inkDock .route-actions button {height:40px;font-size:14px}
+  /* Object editing */
+  .inspector #liveGaps:not([hidden]) {padding:12px;background:#fafbf9;grid-template-columns:minmax(0,1fr);gap:8px;align-content:start;border:0}
+  .inspector #liveGaps>* {grid-column:1;min-width:0;grid-row:auto}
+  .inspector #guideValues:has(.gap-cell) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .inspector #guideValues .gap-cell {padding:6px 9px}
+  .inspector #guideValues .gap-cell em {float:right}
+  .inspector #guideObject {order:-1}
+  .inspector .commit-tools {position:sticky;top:0;background:#fafbf9;z-index:2;display:flex;gap:6px}
+  .inspector .commit-tools button {flex:1;min-height:36px}
+  .inspector #tapSizes:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .inspector #tapSizes :is(input,select,button) {height:36px;min-height:36px;font-size:14px}
+  .inspector #quickTools {position:static;flex-wrap:wrap;box-shadow:none;padding:0;border:0}
+  .inspector #quickTools button {font-size:12px;min-height:32px;padding:4px 8px}
+  .inspector #place {padding:10px 12px}
+  .inspector #placementDetails>summary {display:list-item;font-size:13px;cursor:pointer}
+  .inspector #place label {font-size:12px;margin:5px 0}
+  .inspector #place :is(input,select) {font-size:14px;min-height:34px;margin:2px 0;padding:5px 7px}
+  .inspector #placeFields>.reading-tools {flex-basis:100%}
+  .inspector #placeTitle,.inspector:has(#saveOnPlan:not([hidden])) #place>.bar {display:none}
+  #placeError:empty {display:none}
+  /* Keep the measurement registers available without pushing the canvas down. */
+  main .registers {position:relative;margin:6px 0 0;gap:8px;flex:none}
+  main .registers>details {flex:1;max-height:42dvh;overflow:auto;border-radius:10px}
+  main .registers>details>summary {padding:7px 14px;font-size:13px;position:sticky;top:0;z-index:1;background:#fff}
+  .registers>details[open] {box-shadow:0 -4px 20px #1f392410}
+  main #options:empty {display:none}
+  body.planning main {height:auto;grid-template-rows:auto minmax(0,1fr);gap:0 10px}
+  body.planning .workspace {position:static;align-self:stretch;display:flex}
+  body.planning .workspace .plan {flex:1}
+  body.planning #options {overflow:auto;margin:0;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+  body.planning .workspace .drawing-surface #board {height:100%!important}
+  body:not(.planning) main #options:not(:empty) {max-height:36dvh;overflow:auto}
+}
+.tools .starters {display:none}
+.tools .starters h3 {font-size:10px;letter-spacing:.12em;text-transform:uppercase;padding:5px 4px;color:#474440}
+@media screen and (min-width:961px) and (min-height:500px) {
+  .workspace:has(#roomShapes:not([hidden])) .tools .starters {display:block}
+  .workspace:has(#roomShapes:not([hidden])) .tools .tool-group:has(#objectTools) {display:none}
+  #startShapes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  #startShapes button {display:grid;justify-items:center;gap:5px;padding:8px 0;font-size:11px;line-height:1.2;border-radius:9px}
+  .empty-plan #startHint h3 {font-size:22px;padding-right:34px}
+  .inspector #liveGaps .commit-tools {width:100%;justify-self:stretch;margin:0}
+  .inspector #liveGaps .commit-tools button {padding:4px 7px;font-size:14px}
+  .inspector #liveGaps #guideValues:has(.gap-cell) {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  .inspector #guideValues .gap-cell {padding:6px 3px;text-align:center;font-size:12px;overflow-wrap:anywhere}
+  .inspector #guideValues .gap-cell em {float:none;display:block}
+  #sheet:has(#roomMaker) {width:min(1220px,97vw);max-width:none;max-height:calc(100dvh - 18px);padding:14px 18px;overflow:hidden}
+  #sheet:has(#roomMaker) #form {display:flex;flex-direction:column;height:min(705px,calc(100dvh - 50px));gap:8px}
+  #sheet:has(#roomMaker) #form>.bar {position:static;padding:8px 0 0;margin:0}
+  #form:has(#roomMaker) #error {margin:0}
+  #form:has(#roomMaker) :is(#error,#entryHint):empty {display:none}
+  #form:has(#roomMaker) :is(#shapeUnit,.bar button) {min-height:36px;padding-block:5px}
+  #sheet #fields:has(#roomMaker) {display:grid;flex:1;min-height:0;overflow:auto;margin:0;grid-template-columns:clamp(330px,31vw,388px) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(auto,1fr);gap:8px 18px;scrollbar-width:thin}
+  #sheet #roomMaker {display:contents}
+  #roomMaker>:is(.shape-pick,.shape-row,.shape-status,.shape-sides),#fields:has(#roomMaker) .room-height-fields {grid-column:1;align-self:start}
+  #roomMaker .shape-toolbar {grid-column:2;grid-row:1;align-self:start;z-index:1;padding:10px 14px}
+  #roomMaker .shape-plan {grid-column:2;grid-row:1/-1;height:100%;min-height:0;padding:55px 12px 8px;background:radial-gradient(#d9e2dc 1px,transparent 1px) 0 0/18px 18px,#f7f9f6;border:1px solid #dde5df}
+  #roomMaker .shape-row :is(input,button),#fields:has(#roomMaker) .room-height-fields :is(input,select,button) {height:38px;min-height:38px;padding-block:3px}
+  #fields:has(#roomMaker) .room-height-fields {border-top:1px solid #dce5de;padding-top:8px}
+  #fields:has(#roomMaker) .room-height-fields label {margin:4px 0}
+  #roomMaker .shape-sides {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #roomMaker button:hover:not(:disabled) {border-color:#267960}
+}
+@media screen and (min-width:961px) and (min-height:500px) and (max-height:720px) {
+  .tools #objectTools .tool,.tools #boundaryTools button,.tools #routeTool {min-height:30px;padding-block:3px}
+  .tools .tool-group h3 {padding-block:3px}
+  .workspace #inkDock:not([hidden]) {gap:8px}
+  #inkDock #inkGaps>* {padding:6px 9px}
+  #inkDock .ink-head {padding:9px 0}
+  #inkDock #inkLegs button {min-height:32px}
+}
+@media screen and (min-width:961px) and (min-height:500px) {
+  body.planning #options:not(:empty) {align-self:stretch}
+  .workspace #inkDock:has(#inkEntry:not([hidden])) {gap:7px;scroll-padding-block:60px 75px}
+  #inkDock:has(#inkEntry:not([hidden])) #inkGaps {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  #inkDock:has(#inkEntry:not([hidden])) #inkGaps>* {padding:6px 2px;text-align:center;font-size:13px;overflow-wrap:anywhere}
+  #inkDock:has(#inkEntry:not([hidden])) #inkGaps>button::after {display:none}
+  #inkDock:has(#inkEntry:not([hidden])) #inkLegs {grid-template-columns:repeat(3,minmax(0,1fr));max-height:76px}
+  #inkDock:has(#inkEntry:not([hidden])) #inkLegs button {padding:3px;gap:3px;font-size:12px;min-height:32px}
+  #inkDock #inkEntry .ink-choices:not(:has(button:not([hidden]))) {display:none}
+  #inkDock .lesson {margin:0;padding:6px}
+  .inspector #liveGaps:not([hidden]) {padding:9px 10px;gap:6px}
+  .inspector #guideValues .gap-cell strong {font-size:14px}
+  .inspector #sideTools button,.inspector #objectActions button {min-height:30px;padding-block:4px}
+  .inspector #place {padding:5px 10px}
+  .inspector #guideLevel {line-height:1.25}
+}
+@media screen and (min-width:961px) and (min-height:500px) and (max-height:665px) {
+  .tools #boundaryTools button,.tools #objectTools .tool,.tools #routeTool {min-height:27px;font-size:11.5px}
+  .tools :is(#boundaryTools,#objectTools) {gap:2px}
+  .tools #primaryTools h3 {font-size:10px}
+  .workspace .tools h2 {padding-block:7px}
+  .workspace .tools {gap:3px;padding-bottom:4px}
+  #sheet #fields:has(#roomMaker) {row-gap:5px}
+  #roomMaker .shape-pick button {min-height:47px;font-size:12px}
+  #roomMaker .shape-pick svg {height:24px}
+  #roomMaker .shape-sides button {min-height:36px;padding-block:2px}
+  #inkDock:has(#inkEntry:not([hidden])) :is(#inkLegs,#lengthTitle) {display:none}
+  #inkDock #inkHint {padding:5px 8px}
+  #inkDock #inkStart summary {padding-block:4px;min-height:26px}
+  #inkDock .ink-head {padding-block:5px}
+  #inkDock .route-actions {padding-block:6px}
+  .inspector #liveGaps:not([hidden]) {gap:4px;padding-block:6px}
+  .inspector #tapSizes:not([hidden]) {gap:4px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .inspector #tapSizes button {grid-column:1/-1}
+  .inspector #tapSizes label {gap:2px}
+  .inspector #tapSizes :is(input,select,button),.inspector #liveGaps .commit-tools button {height:30px;min-height:30px}
+  .inspector #guideValues .gap-cell {padding:4px 2px}
+  .inspector #quickTools button {min-height:26px}
+  .plan:has(.inspector>:not([hidden])) #status {padding-block:2px}
+}
+#preview3d .orbit-buttons {flex-wrap:wrap;gap:5px}
+#preview3d .orbit-buttons button {padding:4px 9px;font-size:14px}
+@media screen and (min-width:961px) and (min-height:500px) {
+  #preview3d {width:min(1050px,95vw);max-height:97dvh;padding:14px 18px}
+  #preview3d .panelhead {padding:0}
+  #preview3d #orbitRoom {height:min(610px,calc(96dvh - 230px));margin-block:7px}
+  .plan .drawing-surface .zoom {bottom:5px;right:5px}
+  .plan .drawing-surface .zoom button {padding:2px 5px;min-width:32px;min-height:32px}
+  .plan .drawing-surface .zoom button svg {width:17px;height:17px}
+  .inspector #quickTools #cutRun,.inspector #quickTools #rotateFit {min-height:30px;padding-block:3px}
+}
+@media screen and (min-width:961px) and (min-height:500px) and (max-height:625px){
+  .inspector #tapSizes #tapAuto {min-height:26px;padding-block:2px}
+  .inspector #liveGaps:not([hidden]) {gap:3px}
+}
+@media screen and (max-width:760px) {
+  #preview3d .orbit-buttons {display:grid;grid-template-columns:44px 44px 1fr 1fr 44px 44px;gap:4px}
+  #preview3d .orbit-buttons button {font-size:13px;padding:3px;line-height:1.2}
+  #preview3d #orbitRoom {height:clamp(160px,calc(92dvh - 300px),460px)}
+  #preview3d .orbit-buttons :is(#orbitLeft,#orbitRight,#orbitIn,#orbitOut) {font-size:19px}
+}
+@media screen and (max-width:379px) {
+  #preview3d .orbit-buttons {grid-template-columns:repeat(4,1fr)}
+  #preview3d .orbit-buttons :is(#orbitTop,#orbitReset) {grid-row:2;grid-column:span 2}
+  #preview3d #orbitRoom {height:clamp(128px,calc(92dvh - 342px),408px)}
+}
+
+/* Keep the model and controls in the same viewport on phones and laptops. */
+#preview3d[open] {
+  display:flex;flex-direction:column;gap:9px;width:min(1220px,97vw);
+  height:min(900px,96dvh);max-height:96dvh;padding:14px 18px;
+  background:#fffefa;border:1px solid #dcded7;overflow:auto
+}
+#preview3d [hidden]{display:none!important}
+#preview3d .panelhead{padding:0;align-items:center;margin:0;min-height:44px}
+#preview3d #orbitTitle{font-size:clamp(23px,2vw,30px);margin:0}
+#preview3d #roomPreviewHeight{margin:-10px 0 0;font-size:13px}
+#preview3d .panelhead button{border:1px solid #d9ded8;border-radius:50%;padding:0}
+#roomStage{isolation:isolate;position:relative;flex:1;min-height:160px;border-radius:16px;overflow:hidden;background:radial-gradient(ellipse at 46% 42%,#fffefa,#edede7 82%,#e2e5e0);box-shadow:inset 0 0 0 1px #22382b0a}
+#preview3d #roomCanvas,#preview3d #orbitRoom{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;margin:0}
+#preview3d #roomCanvas:active{cursor:grabbing}
+#roomLoading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#42665a}
+#roomLayers{display:flex;flex-wrap:wrap;gap:6px;margin:-50px 54px 10px auto}
+#roomLayers button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:6px 12px;border-radius:30px;font-size:13px;color:#59675f;background:none;border:1px solid #d8ded8}
+#roomLayers button[aria-pressed=true]{background:#f0f5f1;color:#173e33;border-color:#bed1c7}
+#roomLayers button:before{content:'';height:10px;width:10px;background:var(--swatch,#c9b49e);border:1px solid #0001;border-radius:3px}
+#roomLayers button[aria-pressed=false]:before{background:transparent;border-color:#83978d}
+#roomLayers [data-room-layer=services]{--swatch:#438da0}
+#roomLayers [data-room-layer=structure]{--swatch:#6eaa87}
+#roomLayers [data-room-layer=product]{--swatch:#eab549}
+#preview3d .orbit-buttons{display:flex;align-items:stretch;justify-content:center;gap:6px}
+#preview3d .orbit-buttons button{font-weight:600;font-size:14px;line-height:1.1;padding:5px 13px;border-radius:12px;background:white;border:1px solid #d2d9d3}
+#preview3d .orbit-buttons #orbitReset{background:#174e43;color:white;border-color:#174e43}
+#preview3d .orbit-buttons :is(#orbitRight,#orbitLeft,#orbitIn,#orbitOut){font-size:21px;padding:4px}
+#preview3d .roomNotes,#preview3d p{font-size:12px;margin:0;line-height:1.35;text-align:center;color:#52635c}
+#preview3d .roomNotes{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 12px}
+#preview3d .roomNotes :is(#roomLevelHint,#roomDepthHint,#roomFallback){color:#885024}
+@media(max-width:800px){
+  #preview3d[open]{width:98vw;padding:10px;gap:6px}
+  #roomLayers{margin:1px auto;justify-content:center;gap:4px}
+  #roomLayers button{padding:5px 8px;gap:4px;font-size:12px}
+  #preview3d .orbit-buttons{display:grid;grid-template-columns:repeat(12,1fr);gap:4px}
+  #preview3d .orbit-buttons button{grid-column:span 3;min-height:40px;padding:3px;font-size:13px}
+  #preview3d .orbit-buttons :is(#orbitTop,#orbitBelow,#orbitReset){grid-column:span 4;grid-row:1}
+  #preview3d .orbit-buttons:has(#orbitBelow[hidden]) :is(#orbitTop,#orbitReset){grid-column:span 6}
+  #preview3d .roomNotes,#preview3d p{font-size:11px}
+}
+@media(max-height:510px) and (min-width:560px){
+  #preview3d[open]{padding:4px 9px;gap:4px}
+  #preview3d .roomHint{display:none}
+  #preview3d .orbit-buttons{display:flex}
+  #preview3d #roomPreviewHeight{margin:-8px 0 0}
+  #roomLayers{margin:-44px 50px 6px auto}
+}
+#preview3d .panelhead{border:0}
+#preview3d #orbitInside{position:absolute;left:10px;top:10px;background:#ffffffed;color:#163e36;border:1px solid #cad8d1;border-radius:22px;display:flex;align-items:center;gap:6px;padding:5px 12px;min-height:38px;font-size:13px;box-shadow:0 2px 6px #1d41380b}
+#preview3d #orbitInside svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+#preview3d #orbitInside[aria-pressed=true]{background:#174e43;color:#fff}
+#liveGaps #positionHelp:not([hidden]){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:9px;background:#e8f3ee;color:#153f36;border-radius:12px}
+#positionHelp strong{font-size:14px;flex:1 0 100%;line-height:1.35}
+#liveGaps #positionHelp button{padding:6px 12px;min-height:38px;flex:1;background:white;border:1px solid #c1d7cc;color:#155044;border-radius:9px;font-size:14px}
+#liveGaps #positionHelp button:first-of-type{background:#174e43;color:white;border-color:#174e43}
+#wallDistance{width:min(410px,96vw)}
+#wallDistanceHint{color:#415f55;line-height:1.4}
+#wallDistanceZero{width:100%;background:#e6f3ed;color:#154f40}
+#wallDistanceError{color:#962a18}
+#wallDistanceError:empty{display:none}
+@media(max-width:800px){
+  #liveGaps #positionHelp:not([hidden]){padding:6px 8px;gap:4px}
+  #liveGaps #positionHelp button{font-size:13px;min-height:40px;padding-inline:6px}
+}
+#liveGaps:has(#positionHelp:not([hidden])) .position-state.pending{display:none}
+.inspector #liveGaps #positionHelp:not([hidden]){order:-1}
+@media(max-width:760px){
+ .canvas #liveGaps:has(#positionHelp:not([hidden])) #positionHelp{grid-row:3}
+ .canvas #liveGaps:has(#positionHelp:not([hidden])) :is(#tapSizes,#quickTools,#guideLevel,#objectActions){grid-row:auto}
+ .canvas #liveGaps:has(#positionHelp:not([hidden])) #guideValues{grid-row:2}
+}

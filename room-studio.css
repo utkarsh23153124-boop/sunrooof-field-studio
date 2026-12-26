@@ -1,0 +1,140 @@
+#preview3d[open].theatre{width:100vw;height:100dvh;max-width:none;max-height:none;inset:0;border-radius:0;margin:0}
+#viewBody{display:flex;flex:1;gap:10px;min-height:165px;min-width:0}
+#preview3d #viewTools,#viewTools>div,#viewWalk,#sliceTools,.roomActions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#preview3d :is(#viewTools,#viewWalk,#sliceTools,#roomDetail) :is(select,button){
+  min-width:0;width:auto;height:38px;min-height:38px;padding:5px 11px;font-size:13px;border:1px solid #cedad4;
+  border-radius:10px;background:#fff;color:#1e4c42;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+#preview3d #viewTools button[aria-pressed=true],#preview3d #viewEdit,#preview3d #viewAttach{background:#164d40;color:white}
+#preview3d #viewTools>div{flex:1;min-width:0}
+#preview3d #viewItems{flex:1;max-width:310px}
+#preview3d #viewWide{font-size:19px;margin-left:auto}
+#preview3d #viewTools select{max-width:180px}
+#roomStage{min-width:0}
+#roomDetail{overflow:auto;overscroll-behavior:contain;width:280px;padding:12px;background:#f1f6f3;border-radius:14px;font-size:13px;color:#22483e}
+#roomDetail strong{display:inline-block;max-width:80%;padding:8px 0;font-size:15px}
+#preview3d #viewHide{float:right;font-size:20px}
+.roomValues{display:grid;gap:6px;clear:both;padding:7px 0 10px;font-variant-numeric:tabular-nums}
+#roomDetail em{color:#935111;font-style:normal}
+#preview3d #viewChecks{display:block;width:100%;margin:10px 0;font-size:12px;color:#147155}
+#preview3d #viewChecks[data-state=bad]{color:#ab2d23;border-color:#eac2bd}
+#preview3d #viewChecks[data-state=review]{color:#925319;border-color:#e4c28d}
+#roomDetail details{margin:8px 0}
+#roomDetail details span{display:inline-block;padding:4px 6px 0 0}
+#viewWalk{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:max-content;flex-wrap:nowrap}
+#preview3d #viewWalk button{min-width:40px;font-size:17px}
+#preview3d #viewWalk #lookUp{font-size:13px}
+#roomSlice{position:absolute;inset:0;width:100%;height:100%;background:#f7f8f5}
+#preview3d.cutting :is(.orbit-buttons,#orbitInside,#roomCanvas,#viewWalk,.roomHint){display:none}
+#sliceRange{flex:1;min-width:0;accent-color:#145244}
+#preview3d #roomLayers{margin:-51px 55px 8px auto}
+#preview3d #roomLayers button{flex-shrink:0}
+@media(max-width:880px){
+ #preview3d #roomLayers{margin:0 auto}
+ #preview3d #viewBody{flex-direction:column;gap:5px;min-height:150px}
+ #preview3d #viewBody:has(#roomDetail:not([hidden])){min-height:304px}
+ #preview3d #roomDetail{width:100%;box-sizing:border-box;padding:5px 10px;max-height:min(26dvh,184px)}
+ #preview3d #roomStage{min-height:142px}
+ #preview3d #viewTools{gap:4px}
+ #preview3d #viewTools>div{gap:4px}
+ #preview3d.presenting #viewTools>div{order:3;flex:1 0 100%}
+ #preview3d :is(#viewTools,#viewWalk,#roomDetail) :is(select,button){font-size:12px;padding:4px 7px}
+ #preview3d #viewWide{padding:0 6px}
+ #preview3d #viewItems{max-width:none}
+ #preview3d .roomValues{display:flex;flex-wrap:wrap;font-size:12px;gap:4px 10px}
+ #preview3d .roomHint{display:none}
+ #preview3d .orbit-buttons button{min-height:36px}
+ #preview3d .panelhead{min-height:36px}
+ #preview3d .panelhead button{min-width:38px;min-height:38px}
+ #preview3d #orbitTitle{font-size:20px}
+ #preview3d #roomPreviewHeight{font-size:12px}
+ #preview3d #viewWalk{gap:4px}
+}
+@media(max-width:440px){
+ #preview3d:not(.presenting) #viewTools>div{order:3;flex-basis:100%}
+ #preview3d #roomLayers{flex-wrap:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start;flex-shrink:0}
+ #preview3d #roomLayers button{padding:4px 6px;min-height:32px;font-size:11px}
+}
+@media(max-height:640px){
+ #preview3d[open]{gap:4px;padding:7px}
+ #preview3d .roomHint{display:none}
+ #preview3d .roomNotes{font-size:10px}
+ #preview3d .orbit-buttons{display:flex;flex-wrap:nowrap;gap:3px}
+ #preview3d .orbit-buttons button{min-width:26px;padding:2px 4px;font-size:11px;white-space:normal}
+ #preview3d .orbit-buttons :is(#orbitRight,#orbitLeft){display:none}
+}
+#preview3d #viewTools #viewItems{max-width:310px}
+#preview3d #roomStale{color:#9b5722}
+#roomDetail details summary{cursor:pointer}
+#preview3d :is(#viewTools,#roomDetail) button:disabled{opacity:.5}
+#viewWalk,#roomSlice{z-index:2}
+#preview3d #viewChecks{margin:5px 0}
+#preview3d.cutting #roomLayers{display:none}
+#preview3d.cutting .roomNotes{display:none}
+#preview3d #viewChecks{max-width:100%}
+@media(max-width:880px){
+ #preview3d #roomDetail .roomValues{gap:2px 9px;padding:4px 0}
+ #preview3d #roomDetail strong{padding:4px 0}
+ #preview3d #roomDetail #viewHide{height:24px;min-height:24px;min-width:32px}
+ #preview3d #roomDetail{max-height:190px}
+ #preview3d #viewBody:has(#roomDetail:not([hidden])){min-height:276px}
+ #preview3d:has(#roomDetail:not([hidden])) .roomNotes,#preview3d:has(#roomDetail:not([hidden])) #roomLayers{display:none}
+}
+@media(max-height:640px) and (max-width:880px){
+ #preview3d #roomDetail{max-height:154px}
+ #preview3d:has(#roomDetail:not([hidden])) #roomPreviewHeight{display:none}
+ #preview3d #viewBody:has(#roomDetail:not([hidden])){min-height:270px}
+ #preview3d #roomStage{min-height:124px}
+ #preview3d #roomDetail #viewChecks{height:30px;min-height:30px}
+}
+#viewIssue{clear:both;border-radius:8px;padding:7px 9px;line-height:1.4;background:#deefe6;color:#0b5b43;font-weight:600}
+#viewIssue[data-state=review]{background:#fff0d5;color:#824007}
+#viewIssue[data-state=bad]{background:#ffe7df;color:#9a2c1a}
+#preview3d #roomDetail:has(#viewIssue) #viewChecks{font-weight:400}
+#preview3d #roomDetail strong{overflow-wrap:anywhere}
+@media(max-width:880px){
+ #preview3d #roomDetail{max-height:min(215px,30dvh)}
+ #viewIssue{font-size:12px;padding:4px 6px}
+ #preview3d #roomDetail:has(#viewIssue) .roomActions{position:sticky;bottom:-5px;padding-block:4px;background:#f1f6f3}
+ #preview3d #viewBody:has(#roomDetail:not([hidden])) #roomStage{flex:1 1 auto}
+}
+/* Short landscape phones need the full width and a side-by-side inspector. */
+@media (orientation:landscape) and (max-height:540px) and (min-width:520px){
+ #preview3d[open]{width:100vw;max-width:none;height:100dvh;max-height:none;inset:0;margin:0;border-radius:0;gap:4px;
+   padding:5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+ #preview3d::before{display:none}
+ #preview3d #roomPreviewHeight{display:none}
+ #preview3d #roomLayers{position:absolute;left:38%;right:max(56px,calc(52px + env(safe-area-inset-right)));top:7px;margin:0;
+   justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;max-width:none}
+ #preview3d #roomLayers button{font-size:11px;min-height:32px;padding:4px 7px}
+ #preview3d #orbitTitle{font-size:18px}
+ #preview3d #viewTools{flex-wrap:nowrap;gap:4px}
+ #preview3d.presenting #viewTools>div{flex:1;order:0;flex-wrap:nowrap;overflow-x:auto;gap:4px}
+ #preview3d #viewTools>div>:is(button,select){flex-shrink:0;min-height:35px;height:35px;padding-inline:6px;font-size:12px}
+ #preview3d #viewTools #viewItems{flex:1}
+ #preview3d #viewBody,#preview3d #viewBody:has(#roomDetail:not([hidden])){min-height:128px;flex-direction:row}
+ #preview3d #roomDetail{max-height:none;width:min(34vw,280px);padding:4px 8px}
+ #preview3d #roomStage{min-height:120px}
+ #preview3d #viewWalk button{min-width:34px}
+ #preview3d .roomNotes{font-size:10px}
+}
+
+@media (orientation:landscape) and (max-height:540px) and (min-width:520px) and (max-width:775px){
+ #preview3d.presenting #roomLayers{display:none}
+ #preview3d.presenting #viewTools{flex-wrap:wrap}
+ #preview3d.presenting #viewTools>div{order:3;flex-basis:100%}
+ #preview3d.presenting #viewCompare{flex:1;min-width:80px}
+ #preview3d.presenting #viewTools>div>:is(button,select){font-size:11px;padding-inline:4px}
+ #preview3d.presenting #viewTools{margin-top:-42px;margin-left:0}
+ #preview3d.presenting #viewInspect{margin-left:39%}
+ #preview3d.presenting #viewWide{margin-right:46px}
+ #preview3d.presenting #orbitTitle{font-size:15px;max-width:36%}
+ #preview3d.presenting #viewTools{pointer-events:none}
+ #preview3d.presenting #viewTools>*{pointer-events:auto}
+}
+#preview3d #viewCorner{top:10px;right:10px}
+#preview3d #viewCloseUp{bottom:10px;left:10px}
+#preview3d :is(#viewCorner,#viewCloseUp){position:absolute;background:#fffffff2;color:#183f36;border-radius:22px;min-height:38px;font-size:13px;padding:6px 13px;border:1px solid #cad8d1;box-shadow:0 2px 6px #1d41380b}
+#preview3d #viewCorner:after{content:' ↻';font-size:16px}
+#preview3d.cutting :is(#viewCorner,#viewCloseUp){display:none}
+#preview3d #roomStage{background:radial-gradient(ellipse at 50% 43%,#fdfdfb 0%,#ecefec 70%,#e3e6e2 100%)}

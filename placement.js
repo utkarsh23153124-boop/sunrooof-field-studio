@@ -6,7 +6,7 @@ import {ductClearance,ductHeightConflict,faceGuides} from './guides.js';
 
 const eps=1e-6;
 export const beamClearance=50;
-const ductSideGap=152.4;
+export const ductSideGap=152.4;
 const corners=({x,y,w,h})=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
 const limits=points=>{
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);

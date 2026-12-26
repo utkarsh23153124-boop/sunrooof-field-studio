@@ -21,9 +21,14 @@ export function parseRun(text,unit='mm'){
   if(typeof text!=='string'||text.length>300)fail();
   let s=text.normalize('NFC').toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406))
     .replace(/[।.]\s*$/,'');
-  if(/[+@#~!-]|\d,\d/.test(s))fail();
-  s=s.replace(/,/g,' # ');
+  if(/[+@#~!-]/.test(s))fail();
+  s=s.replace(/[′’']/g,' ft ').replace(/[″”"]/g,' in ');
   for(const [pattern,value] of aliases)s=s.replace(pattern,' '+value+' ');
+  // Only accept a grouped integer when the unit is explicitly millimetres.
+  // A comma can also mean a decimal point or separate two measurements.
+  s=s.replace(/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?=\s*mm\b)/g,n=>n.replaceAll(',',''));
+  if(/\d,\d/.test(s))throw Error('Remove the comma and write the unit, like 1500 mm or 1.5 m.');
+  s=s.replace(/,/g,' # ');
   s=s.replace(/\b(?:add|place|please|a|the|at|of|away|and|with|is|side|lagao|par|pe|ki|ka|wali|ek|laga|do)\b/g,' ')
     .replace(/\s+/g,' ').trim();
   const matches=[...s.matchAll(/\b(?:(?:ac|fire) )?(?:pipe|duct)\b|\bbeam\b/g)];
@@ -34,7 +39,7 @@ export function parseRun(text,unit='mm'){
   if(!ref)fail();
   s=s.replace(ref[0],' ! ').replace(/\s+/g,' ').trim();
   const values=[];
-  s=s.replace(/\d+(?:\.\d+)?\s*(?:mm|cm|ft|in|m)?\b/g,v=>{
+  s=s.replace(/\d+(?:\.\d+)?\s*(?:ft\s*\d+(?:\.\d+)?\s*in|mm|cm|ft|in|m)?\b/g,v=>{
     values.push(parseLength(v,unit));return ' @ ';
   }).replace(/\s+/g,' ').trim();
   if(values.length!==3)fail();
@@ -142,7 +147,7 @@ export function installDictation($,unit,prepare){
     let preview;
     try{preview=prepare(field.value);}
     catch(err){
-      status.textContent=hi?(err.message.startsWith('Give each')?'हर नाप का नाम पहले बोलें। जैसे दूरी 500 मिमी, चौड़ाई 300 मिमी, ड्रॉप 250 मिमी।':err.message.includes('wall number')?'दीवार का नंबर बोलें, जैसे W2।':'दीवार, दूरी, चौड़ाई और ड्रॉप जाँचें। नाप अंकों में दें।'):err.message;
+      status.textContent=hi?(err.message.startsWith('Remove the comma')?'कॉमा हटाकर इकाई लिखें, जैसे 1500 mm या 1.5 m।':err.message.startsWith('Give each')?'हर नाप का नाम पहले बोलें। जैसे दूरी 500 मिमी, चौड़ाई 300 मिमी, ड्रॉप 250 मिमी।':err.message.includes('wall number')?'दीवार का नंबर बोलें, जैसे W2।':'दीवार, दूरी, चौड़ाई और ड्रॉप जाँचें। नाप अंकों में दें।'):err.message;
       return;
     }
     dialog.close();preview();

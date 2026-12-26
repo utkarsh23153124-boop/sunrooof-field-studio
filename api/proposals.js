@@ -17,6 +17,14 @@ const string=(s,n)=>{
   if(typeof s!=='string'||s.length>n)reject(400);
   return s.trim();
 };
+export function proposalImage(name,image,panorama){
+  const jpeg=(data,limit)=>typeof data==='string'&&data.length<=limit&&data.startsWith('data:image/jpeg;base64,/9j/')&&
+    /^[a-zA-Z0-9+/]+=*$/.test(data.slice(23));
+  if(!jpeg(image,1500000))reject(400,'Check the plan image.');
+  if(panorama===undefined)return {name,after:image};
+  if(!jpeg(panorama,720000))reject(400,'Check the 360° view.');
+  return {name,after:image,panorama};
+}
 export async function snapshot(body,account){
   const {rooms,remotes}=body;
   if(!Array.isArray(rooms)||!rooms.length||rooms.length>30||!Array.isArray(remotes)||remotes.length>20)reject(400);
@@ -35,24 +43,25 @@ export async function snapshot(body,account){
   // Read through the caller's account. No service or database admin key is used.
   for(let i=0;i<rooms.length;i+=4){
     const rows=await account.read('field_rooms',{select:'id,revision,mutation,document',id:'in.('+ids.slice(i,i+4).join(',')+')'});
-    for(const {name,floor,image,sync} of rooms.slice(i,i+4)){
+    for(const {name,floor,image,panorama,sync} of rooms.slice(i,i+4)){
       const r=rows.find(v=>v.id===sync.id);
       if(!r||sync.pending||r.revision!==sync.revision||r.mutation!==sync.mutation)
         reject(409,'A drawing changed. Sync and preview the quotation again.');
-      if(!string(name,100)||typeof image!=='string'||image.length>1500000||!image.startsWith('data:image/jpeg;base64,/9j/')||
-        !/^[a-zA-Z0-9+/]+=*$/.test(image.slice(23)))reject(400,'Check the room name and plan image.');
+      if(!string(name,100))reject(400,'Check the room name.');
       let groups;
       try{({groups}=savedLayout(r.document,{catalog,rules,engine,validateHandoff}));}
       catch{reject(409,'Check the saved layout in '+name+' and preview again.');}
       layouts.push({groups,name,floor:string(floor,32)});
-      images.push({name:planTitle([floor,name].filter(Boolean).join(' · '),groups),after:image});
+      images.push(proposalImage(planTitle([floor,name].filter(Boolean).join(' · '),groups),image,panorama));
     }
   }
   let offer;
   try{offer=calculateOffer(book,client,layouts,catalog,remotes);}catch{reject(400,'Check the prices and quantities.');}
   if(!isDeepStrictEqual(JSON.parse(JSON.stringify(offer.q)),body.expected))
     reject(409,'Prices or quantities changed. Preview the quotation again.');
-  return {client,images,...offer};
+  const result={client,images,...offer};
+  if(Buffer.byteLength(JSON.stringify(result))>4200000)reject(400,'Select fewer rooms or remove a 360° view.');
+  return result;
 }
 export function endpoint(store={get,put},authenticate=admin,build=snapshot){
   return async function proposals(req,res){

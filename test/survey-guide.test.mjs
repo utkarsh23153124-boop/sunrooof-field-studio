@@ -55,3 +55,9 @@ test('beam links, AC, bends, fixture diameter and wall offsets have independent 
   assert.ok(list.some(i=>i.index===2&&i.field==='width'));
   assert.equal(list.find(i=>i.index===3).field,'bend');
 });
+
+test('a fitted beam snapped to the wall asks for the gap once until confirmed',()=>{
+  const fitted={...beam,wall:2,run:0,span:5000,width:200,drop:620,gap:0,fitWall:true,positionSource:'placed on plan'};
+  assert.deepEqual(rows(guide([fitted])).map(i=>i.field),['offset']);
+  assert.equal(guide([{...fitted,positionSource:'wall extent',clearanceMeasured:true}]).pending,0);
+});

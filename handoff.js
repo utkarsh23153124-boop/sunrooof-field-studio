@@ -219,6 +219,7 @@ export function surveyGuide(walls,objects,checks){
     const context=featureName(object)+' · #'+(check.index+1)+' · W'+(object.wall+1);
     if(!check.missing){add(group,{...check,context});continue;}
     for(const {field,label} of check.missing){
+      if(field==='position'&&object.fitWall&&check.missing.some(m=>m.field==='offset'))continue;
       if(field==='height'&&object.roomLevel==='full'&&checks.some(c=>c.field==='heightRef'))continue;
       if(field==='position'&&check.missing.some(m=>m.field==='approximate'))continue;
       const run=field==='drop'&&runs.get(object);

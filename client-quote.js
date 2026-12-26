@@ -12,6 +12,16 @@ async function show(){
   const doc=new DOMParser().parseFromString(quotationDocument(client,q,master,images),'text/html');
   document.head.append(doc.querySelector('style'));
   status.replaceWith(doc.querySelector('main'));
+  document.querySelectorAll('main section.room').forEach((section,i)=>{
+    const image=images[i];
+    if(!image?.panorama)return;
+    const view=document.createElement('button');view.className='open-tour';view.textContent='Explore room in 360°';
+    view.onclick=async()=>{
+      try{const {openPanorama}=await import('./room-tour.js');openPanorama(image.panorama,image.name);}
+      catch{view.textContent='Could not open 360°. Tap to retry.';}
+    };
+    section.querySelector('h2').after(view);
+  });
   await Promise.all([...document.images].map(i=>i.decode()));
   button.onclick=()=>window.print();button.hidden=false;
 }

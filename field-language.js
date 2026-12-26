@@ -1,5 +1,196 @@
 // UI copy only. Keep unit symbols, field values, drawing IDs and stored survey data unchanged.
 const phrases=`
+Studio|स्टूडियो
+X-ray|आर-पार
+Walls|दीवारें
+Ivory|हल्का सफ़ेद
+Sand|रेतीला
+Mist|हल्का नीला
+Sage|हल्का हरा
+Oak panels|लकड़ी के पैनल
+Wallpaper|वॉलपेपर
+Curtains|पर्दे
+Sheers|हल्के पर्दे
+Hanging plants|लटकते पौधे
+Ivory pots|सफ़ेद गमले
+Clay pots|मिट्टी के गमले
+Preview only. Pots are not included in the quote.|गमले सिर्फ़ दिखाने के लिए हैं। इनका दाम कोटेशन में शामिल नहीं है।
+Light|रोशनी
+Brightness|चमक
+Morning|सुबह
+Afternoon|दोपहर
+Sunset|सूर्यास्त
+Night|रात
+Play tour|कमरा देखें
+Save video|वीडियो सेव करें
+Stop|रोकें
+Site photo|साइट की फ़ोटो
+Add 360° to quote|कोटेशन में 360° जोड़ें
+360° view added to the client link. Print uses the current image.|लिंक के लिए 360° जुड़ गया। प्रिंट में अभी का चित्र दिखेगा।
+Could not save 360°. Try a still image.|360° सेव नहीं हुआ। फ़ोटो सेव करके देखें।
+Drag the four dots to the ceiling corners. Use a photo showing the whole ceiling.|चारों बिंदुओं को छत के कोनों पर खींचें। ऐसी फ़ोटो लें जिसमें पूरी छत दिखे।
+Local only · Visual estimate. Check the plan for measurements.|सिर्फ़ इस डिवाइस पर। सही नाप के लिए ड्रॉइंग देखें।
+Choose a JPG or PNG photo.|JPG या PNG फ़ोटो चुनें।
+Recording unavailable. Try the tour.|रिकॉर्डिंग नहीं हो पा रही। कमरा देखें।
+Finishes and sunlight are illustrative.|रंग और धूप सिर्फ़ उदाहरण हैं।
+Enter width and length|चौड़ाई और लंबाई भरें
+Choose a shape|आकार चुनें
+Square, L, U and more|चौकोर, L, U और दूसरे आकार
+Files & quote|फ़ाइलें और कोटेशन
+Gaps|दूरी
+Back to design|डिज़ाइन पर लौटें
+Wall gap|दीवार से दूरी
+Confirm gaps|दूरी जाँचें
+Check details|नाप जाँचें
+Yes, no gap|हाँ, सटा है
+Yes, correct|हाँ, सही है
+Change gap|दूरी बदलें
+Enter gap|दूरी भरें
+Edit position|जगह बदलें
+Do the wall gaps match the site?|दीवारों से दूरी सही है?
+Yes, gaps match|हाँ, सही है
+The wall gaps match the site.|दीवारों से दूरी सही है।
+Check size and position|नाप और जगह जाँचें
+Save gap|दूरी सेव करें
+Touches wall · no gap|दीवार से सटा है
+Measure from the wall to the nearest edge.|दीवार से सबसे पास वाले किनारे तक नापें।
+Close-up|पास से देखें
+Corner view|कोने से देखें
+Check site|साइट जाँचें
+Show client|क्लाइंट को दिखाएँ
+Choose item|चीज़ चुनें
+to check|जाँचें
+Section|कटकर देखें
+Switch direction|दिशा बदलें
+Move section|कट की जगह
+Move the cut to see this item|इसे देखने के लिए कट खिसकाएँ
+Back to 3D|3D में लौटें
+Day|दिन
+Evening|शाम
+Lights on|लाइट चालू
+Lights off|लाइट बंद
+Oak|लकड़ी
+Marble|संगमरमर
+Tile|टाइल
+Open doors|दरवाज़े खोलें
+Close doors|दरवाज़े बंद करें
+Design|डिज़ाइन
+Compare|तुलना करें
+Selected design|चुना हुआ डिज़ाइन
+Before|पहले
+After|बाद में
+Before / After|पहले / बाद में
+Show controls|बटन दिखाएँ
+Exit walk|बाहर आएँ
+Look ahead|सामने देखें
+Full screen|पूरी स्क्रीन
+Save image|फ़ोटो सेव करें
+Add to quote|कोटेशन में जोड़ें
+Remove from quote|कोटेशन से हटाएँ
+Look up|ऊपर देखें
+Edit measurement|नाप बदलें
+Show in plan|नक्शे में देखें
+Clearances|खाली जगह
+Review the saved design in SUNROOOF before showing it in 3D.|3D में देखने से पहले SUNROOOF में सेव किया हुआ डिज़ाइन जाँचें।
+Measure bottom height|फ़र्श से नीचे के किनारे तक नापें
+Measure height|ऊँचाई नापें
+Fixture depth unknown|फ़िटिंग की मोटाई का नाप बाकी है
+Depth unknown|मोटाई का नाप बाकी है
+Local slab height|यहाँ फ़र्श से छत तक
+Recorded floor to bottom|दर्ज माप, फ़र्श से नीचे के किनारे तक
+Recorded drop|दर्ज माप, छत से नीचे तक
+Check height references|ऊँचाई कहाँ से नापी थी, जाँचें
+Check height|ऊँचाई जाँचें
+Check opening measurements|खुली जगह का नाप जाँचें
+Curved opening · check plan|गोल दीवार की खुली जगह नक्शे में देखें
+Plan only|सिर्फ़ नक्शे में
+Possible overlap|टकराव हो सकता है
+Overlap|टकराव
+Vertical gap|ऊपर-नीचे का अंतर
+Check vertical clearance|ऊपर-नीचे की जगह जाँचें
+Side gap|साइड की जगह
+Proposed top gap|ऊपर की प्रस्तावित जगह
+Sprinkler review|स्प्रिंकलर जाँचें
+Under-beam placement off|बीम के नीचे लगाने का विकल्प बंद है
+Below minimum height|तय ऊँचाई से कम
+Confirm finished height|लगने के बाद की ऊँचाई जाँचें
+Catalogue drop|कैटलॉग के अनुसार ड्रॉप
+Proposed top|ऊपरी किनारे की प्रस्तावित ऊँचाई
+Proposed finished height|लगने के बाद की अनुमानित ऊँचाई
+Estimated|अनुमानित
+Floor to pipe bottom|फ़र्श से पाइप के नीचे तक
+Floor to top|फ़र्श से ऊपर के किनारे तक
+Floor to bottom|फ़र्श से नीचे के किनारे तक
+Slab to bottom|छत से नीचे के किनारे तक
+Diameter|व्यास
+Run length|लंबाई
+Drop from slab|छत से नीचे तक
+
+Inside|अंदर से
+Ceiling view|नीचे से देखें
+Building 3D view…|कमरा तैयार हो रहा है…
+Unfinished edits are not shown.|अधूरे बदलाव नहीं दिखेंगे।
+Finishes, fittings and wall thickness are illustrative.|रंग, फिटिंग और दीवार की मोटाई सिर्फ़ दिखाने के लिए हैं।
+Finished ceiling preview|तैयार छत का नमूना
+Indicative SUNROOOF height.|SUNROOOF की ऊँचाई अनुमानित है।
+Thin shapes show items with unknown depth.|जिनकी मोटाई नहीं मापी गई है, उन्हें पतला दिखाया गया है।
+Basic view. Some details and SUNROOOF are unavailable.|साधारण दृश्य में कुछ चीज़ें और SUNROOOF नहीं दिखते।
+Run lengths|हर हिस्से की लंबाई
+Wall gaps|दीवारों से दूरी
+Create from scratch|आकार चुनकर बनाएँ
+Room shapes|कमरे का आकार
+Square|चौकोर
+Rectangle|आयत
+L shape|L आकार
+Bay|बाहर निकला
+U shape|U आकार
+Step|सीढ़ीनुमा
+Open side|दीवार हटाएँ
+Restore wall|दीवार वापस लाएँ
+Sample lengths · tap a side to measure|ये नमूने के नाप हैं। सही नाप डालने के लिए दीवार चुनें।
+All sides measured or calculated|सभी नाप मिल गए हैं
+Tap a length or drag a wall|नाप पर टैप करें या दीवार खींचें
+That would cross another wall. Change the outside length first.|दीवारें टकराएँगी। पहले बाहर की लंबाई बदलें।
+Enter a positive length.|शून्य से बड़ी लंबाई डालें।
+The room stays closed. Check the other sides that change.|कमरा बंद रहेगा। बाकी दीवारों के बदले हुए नाप जाँचें।
+Opening type|दीवार में क्या है?
+Window style|खिड़की का प्रकार
+Standard|साधारण
+Sliding|सरकने वाली
+Panel|पैनल
+French|फ्रेंच
+Single|एक पल्ला
+Double|दो पल्ले
+Doorless|बिना पल्ले
+How to place Partition|अंदर की दीवार कैसे बनाएँ
+Top view|ऊपर से
+Zoom out|छोटा करें
+Zoom in|बड़ा करें
+Drag to turn or tilt. Pinch or scroll to zoom.|घुमाने या झुकाने के लिए खींचें। बड़ा या छोटा करने के लिए दो उँगलियाँ चलाएँ या स्क्रॉल करें।
+Some items are not shown in 3D. Check the plan.|कुछ चीज़ें 3D में नहीं दिखतीं। नक्शा देखें।
+Save & view 3D|सेव करके 3D देखें
+Draw a room first to see it in 3D.|3D देखने के लिए पहले कमरे का नक्शा बनाएँ।
+Join the last wall to the first corner to see the room in 3D.|3D देखने के लिए आखिरी दीवार को पहले कोने से जोड़ें।
+Finish picking a point before entering the room height.|कमरे की ऊँचाई भरने से पहले नक्शे पर जगह चुनें।
+Room preview only. Unfinished edits and SUNROOOF placements are not shown.|यह सिर्फ़ कमरे का 3D है। अधूरे बदलाव और SUNROOOF इसमें नहीं दिखते।
+3D room preview|कमरा 3D में देखें
+Drag to rotate|घुमाने के लिए खींचें
+Reset view|पहले जैसा देखें
+Includes estimated sizes.|कुछ नाप अंदाज़े से हैं।
+Drag to rotate. Front walls fade so you can see inside.|घुमाने के लिए खींचें। अंदर देखने के लिए सामने की दीवारें हल्की दिखेंगी।
+Structure only. Some items or heights are missing. Check the plan.|यह सिर्फ़ ढाँचा है। कुछ चीज़ें या ऊँचाई नहीं दिख रही हैं। ड्रॉइंग ज़रूर देखें।
+Rotate left|बाईं ओर घुमाएँ
+Rotate right|दाईं ओर घुमाएँ
+Sketch|स्केच
+Draft saved|ड्राफ़्ट सेव हो गया
+Move over the plan or touch it to see distances.|दूरी देखने के लिए ड्रॉइंग पर टैप करें।
+Slab to bottom|छत से नीचे तक
+wall gaps|दीवार से दूरी
+Calculated|हिसाब से
+Continue drawing?|ड्रॉइंग जारी रखें?
+Only added runs are saved. Tap Done to add the route to the room.|जो हिस्से जोड़ चुके हैं, वे सुरक्षित हैं। पूरी लाइन कमरे में रखने के लिए हो गया दबाएँ।
+Resume|आगे बनाएँ
+Route draft could not be saved. Finish before leaving.|लाइन सेव नहीं हुई। बाहर जाने से पहले इसे पूरा करें।
 Outdoor mode|धूप में साफ़ देखें
 Previous|पिछला
 Next|अगला
@@ -157,6 +348,25 @@ Size & type|साइज़ और किस्म
 Flip side|दूसरी ओर
 Centre|बीच में
 Copy|कॉपी
+This section is already in the room.|यह हिस्सा कमरे में पहले से है।
+The connection moved. Undo the change before pasting this section.|जोड़ की जगह बदल गई है। पेस्ट करने से पहले बदलाव वापस लें।
+Paste|पेस्ट करें
+Copied. Paste in this room.|कॉपी हो गया। इसी कमरे में पेस्ट करें।
+Area copied. Paste in this room.|जगह कॉपी हो गई। इसी कमरे में पेस्ट करें।
+Cut. Paste in this room.|कट हो गया। इसी कमरे में पेस्ट करें।
+Restored at the original position.|चीज़ वापस उसी जगह रख दी है।
+The room changed after Cut. Undo the changes to restore the object.|कट करने के बाद कमरे में बदलाव हुआ है। चीज़ वापस रखने के लिए पहले बदलाव वापस लें।
+Copy added. Check its position.|कॉपी जुड़ गई। उसकी जगह जाँच लें।
+Deleted. Undo to restore.|हटा दिया। वापस लाने के लिए Undo दबाएँ।
+No room for this fitting on the selected section.|इस हिस्से पर फिटिंग के लिए जगह नहीं है।
+No space for this copy. Move the original or choose a smaller size.|जगह नहीं है। पहले वाली चीज़ खिसकाएँ या छोटा साइज़ चुनें।
+No room for another area of this size.|इतनी बड़ी जगह फिर से नहीं बन सकती।
+No clear space found for this SUNROOOF. Try another size.|इस SUNROOOF के लिए जगह नहीं मिली। दूसरा साइज़ चुनें।
+The walls changed. Copy the object again.|दीवारें बदल गई हैं। फिर से कॉपी करें।
+Show this layer before pasting.|पेस्ट करने से पहले यह लेयर चालू करें।
+Remove connected sections or height links first.|पहले जुड़े हिस्से या उनसे जुड़ी ऊँचाई हटाएँ।
+Check the saved layout before editing.|बदलने से पहले सेव किया हुआ डिज़ाइन जाँचें।
+Choose the same design family before pasting.|पहले वही डिज़ाइन चुनें, फिर पेस्ट करें।
 Walls|दीवारें
 Save object|सेव करें
 Save draft|ड्राफ्ट रखें
@@ -594,6 +804,11 @@ export function hindi(text){
   if(exact)return text.replace(s,exact);
   if(/^[−-]?[\d.]+(?: (?:mm|cm|m|ft|in)|′ [\d.]+″) calc\.$/.test(s))return text.replace('calc.','हिसाब से');
   if(/^Centre on W[0-9]+$/.test(s))return text.replace(s,s.slice(10)+' के बीच में');
+  const place=s.match(/^Tap (the plan|a wall) to place (.+?)(?= · |\.$)(.*)$/);
+  if(place){
+    const item=place[2][0].toUpperCase()+place[2].slice(1);
+    return text.replace(s,hindi(item)+' लगाने के लिए '+(place[1]==='a wall'?'दीवार':'ड्रॉइंग')+' पर टैप करें'+place[3]);
+  }
   if(s.includes(' · '))return text.split(' · ').map(hindi).join(' · ');
   for(const prefix of ['Wall length, corner to corner','Thickness, top to bottom','Floor to slab here, if different','Local floor to slab, if different','Tap the head centre on the plan.','Slide along the beam.','Slide along this pipe.']){
     if(s.startsWith(prefix+' '))return text.replace(s,labels.get(prefix)+hindi(s.slice(prefix.length)));

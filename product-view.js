@@ -69,19 +69,34 @@ export function productView({panels,classicalConsoles},{classicalGrid,classicalG
     group.setAttribute('pointer-events','none');
     group.setAttribute('data-products','');
     add(group,'defs',{}).innerHTML=`
-      <linearGradient id="product-glow" x1=".15" y1="0" x2=".85" y2="1">
-        <stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fffaef"/><stop offset="1" stop-color="#f2e0bd"/>
-      </linearGradient>`;
-    const paths=[];
+      <linearGradient id="product-glow" x1=".1" y1="0" x2=".85" y2="1">
+        <stop offset="0" stop-color="#e8e7df"/><stop offset=".22" stop-color="#fffdf8"/>
+        <stop offset=".62" stop-color="#fffcf4"/><stop offset="1" stop-color="#f2e1c1"/>
+      </linearGradient>
+      <linearGradient id="product-reveal">
+        <stop offset="0" stop-color="#3f2b19" stop-opacity=".28"/><stop offset=".05" stop-color="#735e43" stop-opacity="0"/>
+        <stop offset=".95" stop-color="#735e43" stop-opacity="0"/><stop offset="1" stop-color="#3f2b19" stop-opacity=".22"/>
+      </linearGradient>
+      <pattern id="product-flutes" width="14" height="14" patternUnits="userSpaceOnUse">
+        <path d="M1 0V14" stroke="#705740" stroke-width="3" opacity=".17"/>
+      </pattern>
+      <pattern id="product-flutes-h" width="14" height="14" patternUnits="userSpaceOnUse">
+        <path d="M0 1H14" stroke="#705740" stroke-width="3" opacity=".17"/>
+      </pattern>`;
+    const paths=[],panels3d=[];
     const path=(pts,closed=false)=>paths.push({layer:'Sunrooof',closed,points:pts.map(([x,y])=>frame.world({x,y}))});
     for(const u of units){
       const colour=catalog.designs.find(d=>d.code===u.family).colours.find(c=>c.code===u.finish);
       const finish=colour.swatch,edge=`color-mix(in srgb, ${finish} 55%, #000)`;
       const g=add(group,'g',{'aria-label':u.code+' · '+colour.name+' · '+u.consoles+' panels','data-family':u.family});
       const {bays,frames,glass,bars,lines}=details(u);
+      const drop=catalog.designs.find(d=>d.code===u.family).installationDrop;
+      panels3d.push({unit:{...u},finish,drop,bays,frames,glass,bars,lines});
       add(g,'rect',{...box(u),fill:'#30291e',opacity:.17,transform:'translate(12 24)',rx:8});
       add(g,'rect',{...box(u),fill:finish,stroke:edge,'stroke-width':1.2,'vector-effect':'non-scaling-stroke','data-unit':u.code,'data-colour':u.finish});
       for(const q of glass)add(g,'rect',{...box(q),fill:'url(#product-glow)',stroke:edge,'stroke-width':.55,'vector-effect':'non-scaling-stroke','data-panel':''});
+      for(const q of glass)add(g,'rect',{...box(q),fill:'url(#product-reveal)'});
+      if(u.family==='MI')add(g,'path',{d:glass.map(rectPath).join(''),fill:u.rotated?'url(#product-flutes-h)':'url(#product-flutes)'});
       for(const f of frames){
         if(f.kind==='fluting')line(g,{d:rectPath(f.outer)+rectPath(f.inner),stroke:edge,'stroke-width':.45,opacity:.4,'data-detail':'MI'});
         else moulding(g,f.outer,f.inner,edge,f.kind);
@@ -91,7 +106,7 @@ export function productView({panels,classicalConsoles},{classicalGrid,classicalG
       for(const r of [...bays,...frames.filter(f=>f.kind==='fluting').map(f=>f.outer),...frames.filter(f=>f.kind!=='perimeter'||bays.length>1).map(f=>f.inner)])path(corners(r),true);
       for(const l of lines)path([l.from,l.to]);
     }
-    return {group,paths};
+    return {group,paths,panels3d,origin,angle:frame.angle};
   }
   return drawing;
 }
@@ -210,6 +225,10 @@ export function gapInspector(ctx){
       if(shown)return showReadings(shown.units,shown.index,shown.level,shown.invalid);
     }
     if(state.alignment){state.alignment.paint();return;}
+    if(state.deselected&&!state.editing){
+      board.querySelector('[data-layout-gaps]')?.remove();
+      return;
+    }
     if(shown)paintDimensions(board,frame,shown.u,shown.data,shown.invalid,measure,editable&&!state.picking?edit:null);
   };
   return showReadings;
@@ -234,7 +253,7 @@ export function gapInspector(ctx){
     if(units.length>1){
       const select=el('select');select.setAttribute('aria-label','Show gaps for portion');
       units.forEach((v,i)=>select.add(new Option('Portion '+(i+1)+' · '+v.code,String(i))));
-      select.disabled=!!state.editing;select.value=String(index);select.onchange=()=>state.focusUnit(Number(select.value));header.append(select);
+      select.disabled=!!state.editing;select.value=String(index);select.onchange=()=>{state.selectTarget();state.focusUnit(Number(select.value));};header.append(select);
     }
     cells.replaceChildren();
     const wallRefs=geometry.alignmentReferences(frame,units,index,'walls');
@@ -334,6 +353,23 @@ function holdPanel(panel){
   return ()=>{panel.style.minHeight=prior;};
 }
 
+// The size picker and clipboard must respect the same clearances.
+export function findProductSpace(frame,params,base,u,accept){
+  const x0=params.wallGap,y0=params.wallGap;
+  const xs=[u.x,x0,frame.room.L-x0-u.w],ys=[u.y,y0,frame.room.W-y0-u.h];
+  for(const o of [...base,...frame.obstacles].slice(0,12)){
+    const gap=o.code?params.portionGap:Math.max(params.obstacleGap,o.gap||0);
+    xs.push(o.x-u.w-gap,o.x+o.w+gap);ys.push(o.y-u.h-gap,o.y+o.h+gap);
+  }
+  let tries=0;
+  for(const x of new Set(xs))for(const y of new Set(ys)){
+    if(x<x0-1e-6||y<y0-1e-6||x+u.w>frame.room.L-x0+1e-6||y+u.h>frame.room.W-y0+1e-6)continue;
+    if(++tries>64)return;
+    const candidate={...u,x,y};
+    if(accept(candidate))return candidate;
+  }
+}
+
 export function manualEditor(ctx){
   const {state,panel,frame,catalog,engine,geometry,params,underBeams,minimum,slab,measure,parse,
     settings,showProduct,showGaps,board}=ctx;
@@ -360,7 +396,7 @@ export function manualEditor(ctx){
   const validate=()=>geometry.checkExact(working,list,params,slab,design(list[0].family).installationDrop,minimum);
   const save=()=>{
     if(check.issues.length)return;
-    state.redo({[state.adjusted?'adjusted':'manual']:list,active:index,editing:null,family:list[0].family});
+    state.redo({[state.adjusted?'adjusted':'manual']:list,active:index,editing:null,family:list[0].family,selectedByUser:true});
   };
   const undo=()=>state.redo({editing:null,active:Math.max(0,Math.min(index,base.length-1))});
   const pending=new EditHistory();
@@ -451,7 +487,7 @@ export function manualEditor(ctx){
     const i=list.findIndex(u=>hit(u,p));
     if(!editing&&i<0)return false;
     const release=holdPanel(panel);
-    if(!editing)state.focusUnit(i);
+    if(!editing){state.selectTarget();state.focusUnit(i);}
     const u=list[index],inside=hit(u,p);
     press={id,p,inside,release,prior:editing?u:null,dx:inside?p.x-u.x:u.w/2,dy:inside?p.y-u.y:u.h/2};
     state.productPress=press;
@@ -492,22 +528,10 @@ export function manualEditor(ctx){
       const u=geometry.exactProduct(catalog,engine,spec,{x:frame.room.L/2,y:frame.room.W/2});
       index=list.length;list.push(u);
       picker.remove();controls.hidden=false;
-      // Try the centre, then clear strips alongside measured objects and
-      // existing portions. Leave the exact size visible if none fit.
-      const x0=params.wallGap,y0=params.wallGap;
-      const xs=[u.x,x0,frame.room.L-x0-u.w],ys=[u.y,y0,frame.room.W-y0-u.h];
-      for(const o of [...base,...frame.obstacles].slice(0,12)){
-        const gap=o.code?params.portionGap:Math.max(params.obstacleGap,o.gap||0);
-        xs.push(o.x-u.w-gap,o.x+o.w+gap);ys.push(o.y-u.h-gap,o.y+o.h+gap);
-      }
-      let tries=0;
-      search:for(const x of xs)for(const y of ys){
-        if(x<x0-1e-6||y<y0-1e-6||x+u.w>frame.room.L-x0+1e-6||y+u.h>frame.room.W-y0+1e-6)continue;
-        if(++tries>32)break search;
-        list[index]={...u,x,y};
-        if(!validate().issues.length)break search;
-        list[index]=u;
-      }
+      list[index]=findProductSpace(frame,params,base,u,candidate=>{
+        list[index]=candidate;
+        return !validate().issues.length;
+      })||u;
       edit();
     }});
     return;

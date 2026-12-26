@@ -53,7 +53,7 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
     state.recordDesign();
     marks.index=Math.max(0,index);
     if(!next.length)clearSaved?.();
-    redo({regions:next,picking:!next.length,billing:next.length>1?state.billing:'',active:0},undefined,false);
+    redo({regions:next,selectedByUser:next.length>=regions.length,picking:!next.length,billing:next.length>1?state.billing:'',active:0},undefined,false);
   };
   const tools=words('div','');tools.className='area-tools';
   panel.append(tools);
@@ -124,6 +124,7 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
     else details.open=false;
   };
   state.selectMark=(index,focus=true)=>{
+    if(focus&&index>=0)state.selectTarget();
     if(index===marks.index||index<0)return;
     marks.index=index;sync();paint();
     if(focus&&state.units){

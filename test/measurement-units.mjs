@@ -17,3 +17,13 @@ test('display conversion preserves signed values and carries a rounded 12 inches
     for(const mm of [-965.7,0,0.125,2500])assert.ok(Math.abs(parseLength(formatLength(mm,unit,8))-mm)<1e-5);
   }
 });
+
+test('manual Hindi measurements accept the same digits as dictation',()=>{
+  for(const [input,expected] of [['३००',300],['२५० मिमी',250],['१२.५ सेमी',125],
+    ['२ मीटर',2000],['१ फीट ६ इंच',457.2],['२ १/२ in',63.5],['१०० mm',100]]){
+    assert.equal(parseLength(input),expected,input);
+  }
+  assert.equal(parseLength('२.५','m'),2500);
+  assert.throws(()=>clearanceMm('−३ मिमी'));
+  assert.throws(()=>parseLength('१२/० इंच'));
+});

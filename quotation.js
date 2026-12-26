@@ -60,13 +60,35 @@ export function calculateOffer(book,client,rooms,catalog,remotes){
     {...config,gst:client.tax==='included',freight:client.freight?{mode:'manual',amount:client.freight}:undefined});
   return {q,master:{steps:master.steps,terms:master.terms,scope:master.scope}};
 }
+// Compose one bounded image per room for both print and the existing link
+// format. Preserve the entire measured plan alongside the selected illustration.
+export async function illustratedPlan(src,rendered){
+  if(!rendered)return src;
+  const [plan,view]=await Promise.all([src,rendered].map(async url=>{
+    const img=new Image();img.src=url;await img.decode();return img;
+  }));
+  const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=960;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,1400,960);
+  const fit=(img,x,y,w,h)=>{
+    const scale=Math.min(w/img.width,h/img.height);
+    const a=img.width*scale,b=img.height*scale;
+    ctx.drawImage(img,x+(w-a)/2,y+(h-b)/2,a,b);
+  };
+  if(view.width>view.height*1.3){
+    fit(plan,0,0,1400,500);fit(view,0,510,1400,450);
+  }else{
+    fit(plan,0,0,770,960);fit(view,780,0,620,960);
+  }
+  return canvas.toDataURL('image/jpeg',.92);
+}
 async function jpeg(src){
+  if(src.startsWith('data:image/jpeg;base64,'))return src;
   const image=new Image();image.src=src;await image.decode();
   const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=960;
   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,1400,960);ctx.drawImage(image,0,0);
   return canvas.toDataURL('image/jpeg',.91);
 }
-export function openQuotation({groups,catalog,room,site,scene,product,scenePath,validate,exportVersion,signIn,loadRates,
+export function openQuotation({groups,catalog,room,site,scene,product,rendered,scenePath,validate,exportVersion,signIn,loadRates,
   extras=[],readExtra,currentSync,links,linkStore,verifyRooms}){
   const dialog=document.createElement('dialog');
   dialog.id='proposal';dialog.setAttribute('aria-labelledby','quoteTitle');
@@ -156,7 +178,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
   function calculate(){
     checkAll();
     const client=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
-    const rooms=[{name:client.room,floor:client.floor,groups,plan:()=>({scene,product})},
+    const rooms=[{name:client.room,floor:client.floor,groups,plan:()=>({scene,product,rendered})},
       ...[...selected.values()].map(r=>({...r,floor:r.floor.value.trim()}))];
     if(rooms.length>30)throw Error('Select up to 30 rooms for one quotation.');
     const remotes=remoteLines.filter(([,input])=>input.valueAsNumber>0).map(([p,i])=>[p,i.valueAsNumber]);
@@ -309,8 +331,8 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
         for(const image of images)plans.push(await jpeg(image.after));
         const refs=[currentSync(),...checkAll()];version?.validate();
         if(refs.some(r=>!r?.id||r.pending))throw Error('Sync the selected rooms first.');
-        Object.assign(data,{client,remotes,expected:q,rooms:rooms.map(({name,floor},i)=>({name,floor,sync:refs[i],image:plans[i]}))});
-        if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Plans are too large for one link. Select fewer rooms.');
+        Object.assign(data,{client,remotes,expected:q,rooms:rooms.map(({name,floor},i)=>({name,floor,sync:refs[i],image:plans[i],panorama:images[i].panorama}))});
+        if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Link too large. Remove a 360° view or select fewer rooms.');
       }
       const result=await links(data);
       const next=action==='disable'?null:{...result,date:offer.client.date,name:offer.client.name};
@@ -340,10 +362,14 @@ export function openQuotation({groups,catalog,room,site,scene,product,scenePath,
       if(verifyRooms)await verifyRooms(checkAll());
       checkAll();version?.validate();
       if(!dialog.open)return;
-      const images=rooms.map(r=>{
-        const {scene,product}=r.plan();
-        return {name:planTitle([r.floor,r.name].filter(Boolean).join(' · '),r.groups),after:proposalPlan(scene,product,scenePath)};
-      });
+      const images=[];
+      for(const r of rooms){
+        const {scene,product,rendered}=r.plan();
+        const after=await illustratedPlan(proposalPlan(scene,product,scenePath),rendered?.url??rendered);
+        if(!dialog.open)return;
+        images.push({name:planTitle([r.floor,r.name].filter(Boolean).join(' · '),r.groups),after,panorama:rendered?.panorama});
+      }
+      checkAll();version?.validate();
       client.date=new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});
       const html=quotationDocument(client,q,master,images);
       offer={client,remotes,rooms,images,q};

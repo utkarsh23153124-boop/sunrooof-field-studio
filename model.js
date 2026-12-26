@@ -286,7 +286,9 @@ function amount(s){
   return (fraction?Number(whole):0)+n/d;
 }
 export function parseLength(input,unit='mm'){
-  let s=String(input).trim().toLowerCase().replace(/[′’]/g,"'").replace(/[″”]/g,'"').replace(/−/g,'-');
+  let s=String(input).trim().toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406))
+    .replace(/मिमी|मिली\s*मीटर/g,'mm').replace(/सेंटी\s*मीटर|सेमी/g,'cm').replace(/मीटर/g,'m')
+    .replace(/फीट|फ़ीट|फुट/g,'ft').replace(/इंच/g,'in').replace(/[′’]/g,"'").replace(/[″”]/g,'"').replace(/−/g,'-');
   const fractions={'½':'1/2','¼':'1/4','¾':'3/4','⅛':'1/8','⅜':'3/8','⅝':'5/8','⅞':'7/8'};
   s=s.replace(/[½¼¾⅛⅜⅝⅞]/g,c=>' '+fractions[c]).trim();
   const sign=s[0]==='-'?-1:1;
@@ -600,6 +602,20 @@ export function referenceText(f,walls,objects) {
   const angle=f.rotation?' · rotation '+f.rotation+'°':'';
   return wall+' · start '+run+' mm · offset '+mm(f.gap)+' mm '+side+' of wall direction'+angle;
 }
+function pathCentre(points){
+  const opposite=points[2]||points[1];
+  return {x:(points[0].x+opposite.x)/2,y:(points[0].y+opposite.y)/2};
+}
+export function featurePath(w,f){
+  const points=footprint(w,f);
+  const path={layer:f.kind,points,closed:f.kind!=='WallFace',feature:f,...((roundKinds.has(f.kind)||f.shape==='round')?{center:pathCentre(points),radius:f.width/2}:{})};
+  if(f.outline?.some(p=>p.rise)){
+    const edges=outlineEdges(points,f);
+    path.bulges=edges.map(e=>2*e.rise/e.length);
+    path.extrema=edges.flatMap(arcExtrema);
+  }
+  return path;
+}
 export function geometry(steps, features, slab) {
   const walls=wallsFor(steps), paths=[], notes=[];
   for (const w of walls) {
@@ -614,15 +630,8 @@ export function geometry(steps, features, slab) {
     notes.push({wallIndex:w.index,p:along(w,w.length/2,w.rise),text:'W'+(w.index+1)+(w.approximate?' ≈ ':' · ')+Number(w.length.toFixed(2))+(w.derived||w.alignFirst?' calculated':'')+(w.rise?' chord, rise '+Number(w.rise.toFixed(2))+', R '+Number(radiusFromRise(w.length,w.rise).toFixed(2))+(w.curveMethod==='radius'?' measured':' calculated'):'')+' mm'});
   }
   for (const f of features.filter(f=>!gapTypes.has(f.kind))) {
-    const w=walls[f.wall], points=footprint(w,f);
-    const opposite=points[2]||points[1];
-    const center={x:(points[0].x+opposite.x)/2,y:(points[0].y+opposite.y)/2};
-    const path={layer:f.kind,points,closed:f.kind!=='WallFace',feature:f,...((roundKinds.has(f.kind)||f.shape==='round')?{center,radius:f.width/2}:{})};
-    if(f.outline?.some(p=>p.rise)){
-      const edges=outlineEdges(points,f);
-      path.bulges=edges.map(e=>2*e.rise/e.length);
-      path.extrema=edges.flatMap(arcExtrema);
-    }
+    const w=walls[f.wall],path=featurePath(w,f),{points}=path;
+    const center=path.center??pathCentre(points);
     if(f.kind!=='Sprinkler'||!f.sprinklers?.length)paths.push(path);
     for(const [headIndex,head] of (f.sprinklers||[]).entries()){
       const mark=sprinklerMark(walls,f,head);

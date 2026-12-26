@@ -72,6 +72,24 @@ export function decodeDraft(raw) {
   return {actions, history: usable};
 }
 
+// Allocate distinct display names without changing existing room IDs or files.
+export function roomNames(rooms){
+  const canonical=name=>name.trim().normalize('NFC').replace(/\s+/g,' ').toLowerCase();
+  const reserved=new Set(rooms.map(r=>canonical(r.name))),seen=new Set(),counts=new Map();
+  return rooms.map(({name})=>{
+    const base=canonical(name);
+    if(!seen.has(base)){seen.add(base);return name;}
+    let count=counts.get(base)||1,candidate;
+    do{
+      const suffix=' ('+(++count)+')';
+      const stem=name.trim().slice(0,64-suffix.length).replace(/[\uD800-\uDBFF]$/,'').trimEnd();
+      candidate=stem+suffix;
+    }while(reserved.has(canonical(candidate)));
+    counts.set(base,count);
+    reserved.add(canonical(candidate));
+    return candidate;
+  });
+}
 export function readRooms(raw, firstKey) {
   if (raw === null) return {rooms: [{key: firstKey, name: 'Room 1'}], current: firstKey};
   const index = JSON.parse(raw);

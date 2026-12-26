@@ -6,7 +6,15 @@ body{margin:0;font:16px system-ui;color:#163e35}
 nav{padding:10px 4vw;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ddd;background:white;position:sticky;top:0;z-index:1}
 button{border:0;background:#194c3e;color:white;padding:13px;font-weight:bold;border-radius:10px;cursor:pointer}
 #status{padding:30px;text-align:center}
-@media print{nav{display:none}}
+.quote-tour{width:min(1024px,96vw);padding:16px;border:0;border-radius:16px;background:#f5f8f6;color:#163e35;box-sizing:border-box}
+.quote-tour::backdrop{background:#071e19bf}
+.quote-tour>div:not(.tour-stage){display:flex;align-items:center;gap:8px;justify-content:center;margin:8px 0}
+.quote-tour strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quote-tour button{white-space:nowrap;padding:11px}
+.tour-stage{height:clamp(160px,65dvh,710px);overflow:hidden;position:relative;background:#efece7;touch-action:none;cursor:grab;border-radius:12px}
+.tour-cube{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
+.tour-cube>div{position:absolute;left:-500px;top:-500px;width:1000px;height:1000px;background-size:300% 200%;backface-visibility:hidden}
+@media print{nav,.open-tour,.quote-tour{display:none!important}}
 </style>
 <script type="module" src="/client-quote.js"></script></head>
 <body><nav><strong>Quotation</strong><button hidden>Print / Save PDF</button></nav><p id="status" role="status">Opening quotation…</p></body></html>

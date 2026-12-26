@@ -78,3 +78,22 @@ test('ambiguous or conflicting measurements cannot silently move a run',()=>{
   assert.throws(()=>parseRun('Beam 300 width 500 from right wall 450 gap 250 drop'));
   assert.deepEqual(parseRun('beam 30 cm width 0.5 m from right wall drop 250 mm'),sample);
 });
+
+test('a feet and inches reading is one distance even next to a wall or a size',()=>{
+  for(const text of [
+    'Beam right wall gap 1 ft 6 in width 1 ft drop 10 in',
+    'Beam right wall gap 1 foot 6 inches width 1 ft drop 10 inches',
+    'Beam 1′ width 1′ 6″ from right wall drop 10″',
+    'बीम दाईं दीवार दूरी १ फीट ६ इंच चौड़ाई १ फुट ड्रॉप १० इंच'
+  ]){
+    assert.deepEqual(parseRun(text),{...sample,gap:457.2,width:304.8,drop:254},text);
+  }
+  assert.deepEqual(parseRun('pipe W2 gap 1ft6in diameter 10 cm drop 1 ft 0.5 in'),
+    {kind:'Pipe',wall:1,gap:457.2,width:100,drop:317.5});
+});
+test('accept explicit grouped millimetres without silently guessing a decimal comma',()=>{
+  assert.deepEqual(parseRun('Beam, right wall, gap 1,500 mm, width 300 mm, drop 250 mm'),{...sample,gap:1500});
+  for(const gap of ['1,500','1,500 m','0,500 mm','1,23 mm','12,34,567 mm']){
+    assert.throws(()=>parseRun('Beam right wall gap '+gap+' width 300 drop 250'),/comma/);
+  }
+});
