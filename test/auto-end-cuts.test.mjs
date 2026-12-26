@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitRunFaces,fitBeamToWalls,splitRun,crossingCut,runPiece,footprint,geometry,wallsFor,addFeature,setWallGap,
+import {beamDragSnap,fitRunFaces,fitBeamToWalls,splitRun,crossingCut,runPiece,footprint,geometry,wallsFor,addFeature,setWallGap,
   outletBox,ductFrame,sprinklerMark,obstacleClearances} from '../model.js';
 import {rectangleWalls} from '../curves.js';
 import {roomFile,openRoomFile} from '../handoff.js';
@@ -32,6 +32,51 @@ for(const kind of ['Beam','FirePipe','ACPipe','Duct','Pipe']){
   });
 }
 const box=wallsFor(rectangleWalls(5000,5000));
+
+// Sloping W4 in the Sunroom recording. W1 and W3 are vertical end stops.
+const sunroom=wallsFor([90,0,270,0].map((angle,i)=>({
+  angle,length:[5000,8000,6000,0][i],rise:0,derived:i===3
+})));
+const beam={...raw,wall:1,side:-1,span:8000,width:300,drop:640,gap:2350};
+test('Dragging across a sloping wall keeps both ends on the side walls',()=>{
+  for(const y of [160,100,-100,-350,-550,-729]){
+    const snap=beamDragSnap(sunroom,beam,{x:5000,y},20);
+    assert.equal(snap.wall,3);
+    const f=fitRunFaces(sunroom,{...beam,...snap},snap.station);
+    near(f.span,Math.hypot(8000,1000));
+    const [a,b,c,d]=footprint(sunroom[3],f);
+    near(a.x,8000);near(d.x,8000);near(b.x,0);near(c.x,0);
+    const {gaps,fit}=obstacleClearances(sunroom,[],f);
+    assert.equal(fit.outside,0);
+    for(const [i,wall] of [0,2].entries()){
+      near(gaps[i].mm,0);assert.equal(gaps[i].wall,wall);
+    }
+    if(y<=-350){
+      near(f.gap,0);near(a.y,-1000);near(b.y,0);
+      const back=beamDragSnap(sunroom,f,{x:4000,y:4920},20);
+      assert.equal(back.wall,1);near(back.gap,0);
+      near(fitRunFaces(sunroom,{...f,...back},back.station).span,8000);
+    }
+  }
+});
+test('Fixed lengths snap without trimming or projecting through the side walls',()=>{
+  for(const span of [8000,4200]){
+    const f={...beam,span,fitWall:false};
+    const snap=beamDragSnap(sunroom,f,{x:4000,y:-500},16);
+    assert.equal(snap.wall,3);near(snap.gap,0);
+    const next=addFeature(sunroom,[],{...f,...snap});
+    near(next.span,span);assert.equal(next.fitWall,false);
+    assert.equal(obstacleClearances(sunroom,[],next).fit.outside,0);
+  }
+});
+test('No automatic turn at end walls, in open rooms, mid-room or with snap disabled',()=>{
+  const target={x:4000,y:-350};
+  assert.equal(beamDragSnap(sunroom,beam,target,0),null);
+  assert.equal(beamDragSnap(sunroom.slice(0,3),beam,target,100),null);
+  assert.equal(beamDragSnap(sunroom,beam,{x:7999,y:1250},150),null);
+  assert.equal(beamDragSnap(box,raw,{x:100,y:4950},100),null);
+  assert.equal(beamDragSnap(sunroom,{...beam,kind:'ACPipe'},target,100),null);
+});
 test('Trim a crossing and keep anchored fittings without moving or duplicating them',()=>{
   const pipe={...raw,kind:'FirePipe',sprinklers:[700,900].map((station,i)=>({type:'pendent',fromEnd:!!i,station,branch:0,facing:1,offset:0,level:2700,checked:true}))};
   for(const kind of ['Beam','Column','Duct']){

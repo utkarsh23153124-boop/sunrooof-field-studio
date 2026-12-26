@@ -9,6 +9,7 @@ import {wallWinding,openingSymbols,openingPalette,paneStyles,doorStyles,straight
 import {account,workspace as roomWorkspace,editRecord,receiptOnly} from './cloud-store.js';
 import {viewBoxFor,panBy,screenScale,viewPose,changeView,screenAngle,roomAngle,viewTransform,labelTransform,viewSide,viewOrder} from './plan-view.js';
 import {rotatePlacement,fitBeamAxis,placeFixedRun,reconnectCut,fitRunFaces,runPiece,splitRun,crossingCut,measuredBeamDrop,requireBeamDrop,fitBeamToWalls,classicalOnly,headNames,sprinklerMark,sprinklerText,straightFrame,validateSprinklers,sprinklerIssue,ductFrame,outletBox,outletIssue,validateOutlets} from './model.js';
+import {beamDragSnap} from './model.js';
 import {faceGuides,ductLevel,commonDuctPlane} from './guides.js';
 import {edgeLabel,edgeAllowance,routeTapeLength,startFaceOffsets,startFromEdge,drawnRoute,measuredPath,snapServiceEnd,snapSiteRun,inheritServiceHeight,editableSurveyGap,editSurveyGap,serviceStart,alignServiceStroke,dragDimensions} from './model.js';
 import {arcExtrema,radiusFromRise,riseFromRadius,rectangleWalls} from './curves.js';
@@ -4805,6 +4806,10 @@ function beginPress(e){
       }
     }
     move={id:e.pointerId,from:pt,anchor,dragTransform,screenX:e.clientX,screenY:e.clientY};
+    if(lastValid?.kind==='Beam'&&!placement.sideLocked&&!placement.trimmed&&!placement.reverse&&!lastValid.rotation){
+      move.beam={source:lastValid,w:placement.w,side:placement.side,turned:placement.turned,
+        station:placement.station,orient:$('orient')?.value};
+    }
     if(mouse)board.setPointerCapture(e.pointerId);return;
   }
   if(inspected){inspected=null;draw();}
@@ -4955,6 +4960,19 @@ function handleMove(e){
     if(placement.gap){
       const w=nearestWall(pt);
       if(w.index!==placement.w.index){placement.w=w;placement.anchor=pt;move.anchor=pt;move.from=pt;}
+    }
+    if(move.beam){
+      const {source,w,side,turned,station,orient}=move.beam;
+      const walls=wallsFor(steps()),snap=beamDragSnap(walls,source,placement.anchor,wallSnapDistance(e));
+      if(snap){
+        Object.assign(placement,{w:walls[snap.wall],side:snap.side,station:snap.station,
+          turned:true,aligned:{run:snap.run,gap:snap.gap}});
+        if($('orient'))$('orient').value='wall';
+        refreshPlacement();return;
+      }
+      // Pulling back or holding Alt in the same gesture restores the original axis.
+      Object.assign(placement,{w,side,turned,station});
+      if($('orient'))$('orient').value=orient;
     }
     if($('mode')?.value==='full'){
       // A transverse drag must not swivel the beam onto an end wall.

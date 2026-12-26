@@ -543,6 +543,22 @@ export function obstacleClearances(walls,objects,f,original=f){
   const fit=opening||f.kind==='WallFace'?null:boundaryFit(walls,profile);
   const faces=[...walls,...extraFaces];
   const gaps=faceGuides(faces,profile);
+  // On a sloping beam the horizontal/vertical centre ray can exit through
+  // the long edge, partway down the span. Measure from each actual end.
+  if(f.kind==='Beam'&&!f.outline&&!f.rotation&&f.span>f.width&&!fit?.outside){
+    const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+    const a=mid(points[0],points[3]),b=mid(points[1],points[2]);
+    const dx=b.x-a.x,dy=b.y-a.y;
+    if(Math.min(Math.abs(dx),Math.abs(dy))>1e-6){
+      const axis=Math.abs(dx)>=Math.abs(dy)?'x':'y';
+      const sides=axis==='x'?['Left','Right']:['Top','Bottom'];
+      const ends=a[axis]<b[axis]?[a,b]:[b,a];
+      for(const [i,side] of sides.entries()){
+        const index=gaps.findIndex(g=>g.side===side);
+        if(index>=0)gaps[index]=faceGuides(faces,{points:[ends[i]]}).find(g=>g.side===side);
+      }
+    }
+  }
   // Match the 0.01 mm review precision without changing the actual geometry.
   // Small conversions at a flush wall can leave its ray pointing just past the face.
   const halfStep=0.005;
@@ -2010,6 +2026,54 @@ export function fitRunFaces(walls,f,station=f.run+f.span/2){
   }
   // Do not keep a previous end profile after the beam crosses a step.
   throw Error('This width crosses a corner or curved face. Move it or choose a fixed length.');
+}
+
+// Test the leading corner of the original beam before fitting the ends.
+// Otherwise an oblique side wall becomes an end stop and the span collapses.
+export function beamDragSnap(walls,f,anchor,tolerance){
+  const host=walls[f.wall];
+  if(!(tolerance>0)||f.kind!=='Beam'||f.outline||f.rotation||host?.rise||!host||
+     f.sprinklers?.length||f.outlets?.length||(!f.fitWall&&f.mitres?.some(Boolean))||
+     walls.length<3||distance(walls[0].start,walls.at(-1).end)>1e-6)return null;
+  const frame=straightFrame(walls,f);
+  if(!frame)return null;
+  // Full runs move across the bay, independent of where the user grabbed them.
+  const center=f.fitWall?frame.at(frame.L/2,frame.project(anchor).y):anchor;
+  const start=frame.at(frame.L/2,frame.W/2);
+  const side=walls.reduce((s,w)=>s+w.start.x*w.end.y-w.start.y*w.end.x,0)<0?-1:1;
+  let best=null,nearest=Infinity;
+  for(const w of walls){
+    if(w.rise||w===host)continue;
+    const angle=(host.angle-w.angle)*Math.PI/180,sin=Math.abs(Math.sin(angle));
+    if(sin<1e-7||sin>0.5+1e-7)continue; // Leave parallel walls and end walls alone.
+    const ux=(w.end.x-w.start.x)/w.length,uy=(w.end.y-w.start.y)/w.length;
+    const depth=p=>side*((p.y-w.start.y)*ux-(p.x-w.start.x)*uy);
+    const d=depth(center),station=(center.x-w.start.x)*ux+(center.y-w.start.y)*uy;
+    const reach=(frame.L*sin+frame.W*Math.abs(Math.cos(angle)))/2;
+    if(station<0||station>w.length||d>=depth(start)||d>reach+tolerance||
+       d < -reach-tolerance||Math.abs(d)>=nearest)continue;
+    // A long square-ended beam can fit flush but not at an intermediate
+    // offset on the slope. Keep its typed span and seat it directly.
+    const gap=!f.fitWall||d<=frame.W/2+tolerance?0:Math.round(d-frame.W/2);
+    try{
+      const bay=fitRunFaces(walls,{...f,wall:w.index,side,gap,fitWall:true,run:0,span:w.length},station);
+      if(!bay.mitres)continue;
+      if(f.fitWall){
+        // Ignore short returns and recesses which cannot support the original run.
+        if(bay.span+1e-6<frame.L*Math.abs(Math.cos(angle)))continue;
+        best={wall:w.index,side,station,run:bay.run,gap};
+      }else{
+        const lo=Math.max(0,bay.run+Math.abs(bay.mitres[0]));
+        const hi=Math.min(w.length,bay.run+bay.span-Math.abs(bay.mitres[1]))-frame.L;
+        if(hi<lo-1e-6)continue;
+        const run=Math.max(lo,Math.min(hi,station-frame.L/2));
+        if(boundaryFit(walls,{points:footprint(w,{...f,wall:w.index,run,gap,side})}).outside)continue;
+        best={wall:w.index,side,station,run,gap};
+      }
+      nearest=Math.abs(d);
+    }catch{ /* No full-width bay at this corner. Keep the current axis. */ }
+  }
+  return best;
 }
 
 // Re-reference an auto-fit run to a perpendicular wall through the same bay.
