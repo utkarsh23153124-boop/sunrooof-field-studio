@@ -254,9 +254,35 @@ export function plasterRuns(walls){
   return parts;
 }
 
+// At a re-entrant corner the square end of each wall can sit exactly on
+// the neighbouring plaster. Join the backs on the angle bisector instead.
+// The measured room boundary is the front face and stays fixed.
+const wallDepth=120;
+export function wallMitre(a,b,c,wind){
+  const u=distance(a,b),v=distance(b,c);
+  if(!u||!v)return 0;
+  const ax=(b.x-a.x)/u,ay=(b.y-a.y)/u,bx=(c.x-b.x)/v,by=(c.y-b.y)/v;
+  const turn=wind*(ax*by-ay*bx);
+  if(turn>=-1e-8)return 0;
+  return -wallDepth*turn/Math.max(1e-8,1+ax*bx+ay*by);
+}
+function mitreBack(geometry,width,left,right){
+  if(!left&&!right)return geometry;
+  // Keep a narrow jamb or a short return from folding inside out.
+  const scale=Math.min(.999/(left+right),1/width);
+  const {position}=geometry.attributes;
+  for(let i=0;i<position.count;i++){
+    if(position.getZ(i)>0)continue;
+    const x=position.getX(i);
+    position.setX(i,x+(x<0?left:-right)*scale);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 // The plaster map darkens the perimeter. Sample it in whole-wall coordinates
 // so a lintel, a sill and their neighbours meet at the same shade and scale.
-export function wallPlasterGeometry(from,to,bottom,top,length,height){
+export function wallPlasterGeometry(from,to,bottom,top,length,height,left=0,right=0){
   const geometry=new T.BoxGeometry();
   const {position,uv}=geometry.attributes;
   for(let i=0;i<position.count;i++){
@@ -264,11 +290,13 @@ export function wallPlasterGeometry(from,to,bottom,top,length,height){
     const y=position.getY(i)<0?bottom:top;
     uv.setXY(i,x/length,y/height);
   }
-  return geometry;
+  return mitreBack(geometry,to-from,left,right);
 }
 
 function buildShell(draw,layers,walls,objects,h){
-  const {box,local,prism}=draw,wind=wallWinding(walls),sides=[],floor=[];
+  const {box,local,prism}=draw,wind=wallWinding(walls),sides=[];
+  const runs=plasterRuns(walls),floor=runs.flatMap(({pts})=>pts.slice(0,-1));
+  const mitres=floor.map((p,i)=>wallMitre(floor.at(i-1),p,floor[(i+1)%floor.length],wind));
   const base=group(layers.base);
   const finish=new T.MeshStandardMaterial({color:'#faf7f4',map:draw.map('plaster',plasterMap),roughness:.9});
   layers.plaster=finish;
@@ -280,14 +308,14 @@ function buildShell(draw,layers,walls,objects,h){
     ctx.fillStyle=shadow;ctx.fillRect(0,0,n,n);
   }));
   const shade=new T.MeshBasicMaterial({map:contact,transparent:true,depthWrite:false});
-  for(const {wall,pts,run,offset:startOffset} of plasterRuns(walls)){
+  for(const {wall,pts,run,offset:startOffset} of runs){
     let offset=startOffset;
-    floor.push(...pts.slice(0,-1));
     const gaps=objects.filter(o=>gapTypes.has(o.kind)&&o.wall===wall.index).sort((a,b)=>a.run-b.run);
     for(let i=1;i<pts.length;i++){
       const a=pts[i-1],b=pts[i],len=distance(a,b),g=local(layers.walls,a,b);
       g.scale.z=wind;g.userData.item=layers.model.items[wall.index];
       const nx=wind*(b.y-a.y)/len,nz=-wind*(b.x-a.x)/len;
+      const left=mitres[sides.length],right=mitres[(sides.length+1)%floor.length];
       sides.push({g,nx,nz,score:gaps.length});
       const strip=local(base,a,b);strip.scale.z=wind;
       box(strip,len/2,-72,-60,len+2,144,120,'#d2c4b4');
@@ -301,11 +329,15 @@ function buildShell(draw,layers,walls,objects,h){
       const solid=(from,to,bottom,top)=>{
         const x=(from+to)/2,w=to-from;
         if(w<.01||top-bottom<.01)return;
-        const piece=box(g,x,(top+bottom)/2,-60,w,top-bottom,120,finish);
-        // Keep the shared unit cube untouched for uncut straight walls.
-        if(w<run.length||bottom>0||top<h)
-          piece.geometry=wallPlasterGeometry(offset+from,offset+to,bottom,top,run.length,h);
-        if(top===h)box(g,x,h-3,-60,w,7,122,'#b9ad9b');
+        const l=from===0?left:0,r=to===len?right:0;
+        const piece=box(g,x,(top+bottom)/2,-wallDepth/2,w,top-bottom,wallDepth,finish);
+        // Never reshape the shared unit cube. Leave opening edges square.
+        if(l||r||w<run.length||bottom>0||top<h)
+          piece.geometry=wallPlasterGeometry(offset+from,offset+to,bottom,top,run.length,h,l,r);
+        if(top===h){
+          const cap=box(g,x,h-3,-wallDepth/2,w,7,wallDepth+2,'#b9ad9b');
+          if(l||r)cap.geometry=mitreBack(new T.BoxGeometry(),w,l,r);
+        }
         if(bottom===0){
           skirting(from,to,0,92,16,trim);
           skirting(from,to,92,98,19,'#bcad97');
@@ -349,7 +381,7 @@ function buildShell(draw,layers,walls,objects,h){
     const prev=sides[(i+sides.length-1)%sides.length],p=floor[i];
     const dot=s.nx*prev.nx+s.nz*prev.nz;
     if(wind*(prev.nx*s.nz-prev.nz*s.nx)<.0001||dot<-.92)return;
-    const offset=(x,y)=>({x:p.x+120*x,y:p.y+120*y});
+    const offset=(x,y)=>({x:p.x+wallDepth*x,y:p.y+wallDepth*y});
     const pts=[p,offset(prev.nx,prev.nz),offset((prev.nx+s.nx)/(1+dot),(prev.nz+s.nz)/(1+dot)),offset(s.nx,s.nz)];
     prism(base,pts,-144,0,'#d2c4b4');
     const corner=group(layers.walls);

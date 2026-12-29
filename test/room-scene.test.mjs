@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openingView,plasterRuns,wallPlasterGeometry,windowProfile} from '../room-scene.js';
+import {openingView,plasterRuns,wallMitre,wallPlasterGeometry,windowProfile} from '../room-scene.js';
 import {pipeAxis} from '../room-preview.js';
 import {distance,footprint,routeFootprint} from '../model.js';
 
@@ -44,6 +44,42 @@ test('3D plaster is continuous above doors and on both sides of a window sill',(
       const y=lo+(position.getY(i)+.5)*(hi-lo);
       assert.ok(Math.abs(uv.getX(i)*wall-x)<.001);
       assert.ok(Math.abs(uv.getY(i)*slab-y)<.001);
+    }
+    geo.dispose();
+  }
+});
+
+test('notched walls meet behind the room face with either plan winding',()=>{
+  const a={x:2500,y:-3000},b={x:2500,y:0},c={x:0,y:0};
+  assert.equal(wallMitre(a,b,c,-1),120);
+  assert.equal(wallMitre(c,b,a,1),120);
+  assert.equal(wallMitre(a,b,c,1),0);
+  assert.equal(wallMitre(a,b,{x:2500,y:90},-1),0);
+  const angled=wallMitre(a,b,{x:2400,y:100},-1);
+  assert.ok(Math.abs(angled-120*Math.tan(Math.PI/8))<1e-6);
+});
+
+test('wall returns cannot cover adjacent plaster or shift the opening and its UVs',()=>{
+  for(const [width,left,right] of [[1000,120,0],[3000,0,120],[50,120,120],[15,0,120]]){
+    const geo=wallPlasterGeometry(500,500+width,0,6000,4000,6000,left,right);
+    const {position,uv,normal}=geo.attributes;
+    const back=new Set();
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i);
+      if(position.getZ(i)>0){
+        assert.equal(Math.abs(x),.5);
+        assert.ok(Math.abs(uv.getX(i)*4000-500-(x+.5)*width)<.001);
+      }else back.add(x);
+      assert.ok(Number.isFinite(normal.getX(i)));
+    }
+    const [start,end]=[...back].sort((a,b)=>a-b);
+    assert.equal(back.size,2);
+    assert.ok(start<end);
+    assert.equal(start>-.5,left>0);
+    assert.equal(end<.5,right>0);
+    if(width>left+right){
+      assert.ok(Math.abs((start+.5)*width-left)<.001);
+      assert.ok(Math.abs((.5-end)*width-right)<.001);
     }
     geo.dispose();
   }
