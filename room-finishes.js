@@ -1,25 +1,7 @@
 // Local CC0 samples with procedural fallbacks. Keep these decorative maps out of survey geometry.
 import * as T from './vendor/three/three.js';
 
-// Keep decoded sources across previews, but give each scene its own GPU maps.
-// Only use same-origin assets. A missing sample falls back to the drawn finish.
-const samples=new Map(),pending=new Map();
-export async function prepareFinishes(objects){
-  const names=['oak_wood_planks','white_plaster_02','white_oak_veneer','interior_tiles','Marble001'];
-  if(objects.some(o=>o.kind==='Window'))names.push('sunny_vondelpark','rough_linen');
-  const loading=names.map(name=>{
-    if(samples.has(name)||!Image.prototype.decode)return;
-    if(!pending.has(name)){
-      const img=new Image();
-      img.src=new URL('finishes/'+name+'.webp',import.meta.url).href;
-      pending.set(name,img.decode().then(()=>samples.set(name,img),()=>{}).finally(()=>pending.delete(name)));
-    }
-    return pending.get(name);
-  });
-  let timeout;
-  await Promise.race([Promise.all(loading),new Promise(resolve=>{timeout=setTimeout(resolve,1500);})]);
-  clearTimeout(timeout);
-}
+import {samples} from './room-samples.js';
 function sample(name){
   const map=new T.CanvasTexture(samples.get(name));
   map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
@@ -64,8 +46,11 @@ function wash(ctx,x,y,w,h,from,to){
 export function timber(planks=false){
   if(planks&&samples.has('oak_wood_planks')){
     const map=texture(1024,(ctx,n)=>{
+      ctx.save();
+      ctx.filter='saturate(44%) brightness(104%)';
       ctx.drawImage(samples.get('oak_wood_planks'),0,0,n,n);
-      ctx.fillStyle='#fff4df38';ctx.fillRect(0,0,n,n);
+      ctx.restore();
+      ctx.fillStyle='#e0d8ce42';ctx.fillRect(0,0,n,n);
     });
     map.wrapS=map.wrapT=T.RepeatWrapping;map.repeat.set(1/1200,1/1200);return map;
   }
@@ -169,14 +154,18 @@ export function daylightDirection(windows){
 // to the long edge and are softened by mipmaps in distant views.
 export function lightMap(mode,pattern){
   const map=texture(512,(c,n)=>{
-    const sky=c.createRadialGradient(n*.43,n*.45,0,n*.5,n*.5,n*.73);
+    const sky=c.createRadialGradient(n*.36,n*.34,0,n*.48,n*.48,n*.74);
     const colours=mode==='off'?['#a6a6a1','#898b88','#616461']:
-      mode==='golden'?['#fffdf0','#ffdf9f','#ffac61']:['#fffef9','#f4faff','#c3dff4'];
+      mode==='golden'?['#fffef3','#ffe4b3','#ed9954']:['#fffffd','#ecf7ff','#a3cbea'];
     colours.forEach((colour,i)=>sky.addColorStop([0,.59,1][i],colour));
     c.fillStyle=sky;c.fillRect(0,0,n,n);
     if(mode!=='off'){
       // Diffusion is strongest down the middle of the opal pane.
-      wash(c,0,0,0,n,mode==='day'?'#81b4ed22':'#f699462a','#ffffff00');
+      wash(c,0,0,0,n,mode==='day'?'#81b4ed33':'#f6994633','#ffffff00');
+      // Soft opal scatter across the lit face with a warmer trailing edge.
+      const bloom=c.createRadialGradient(.36*n,.63*n,0,.36*n,.63*n,.52*n);
+      bloom.addColorStop(0,'#fffef5b0');bloom.addColorStop(1,'#fffef500');
+      c.fillStyle=bloom;c.fillRect(0,0,n,n);
       grain(c,n,4);
     }
     if(pattern!=='plain'){
@@ -189,9 +178,9 @@ export function lightMap(mode,pattern){
       c.restore();
     }
     for(const x of [0,n]){
-      const edge=(x?-1:1)*38;
-      wash(c,x,0,edge,0,'#7d573441','#80573400');
-      wash(c,0,x,0,edge*.56,'#7d573441','#80573400');
+      const edge=(x?-1:1)*48;
+      wash(c,x,0,edge,0,mode==='day'?'#46688942':'#80573440','#80573400');
+      wash(c,0,x,0,edge*.56,mode==='day'?'#46688942':'#80573440','#80573400');
     }
   });
   map.anisotropy=4;return map;
@@ -244,8 +233,8 @@ export function ceilingMap(floor,panels,light=false){
     // each real outline, without a second offset plane in the room.
     if(light){
       ctx.fillStyle='#fff';
-      for(const blur of [Math.min(150,850*n/span),Math.min(40,180*n/span)]){
-        ctx.shadowColor=blur>40?'#ffffffba':'#ffffff72';ctx.shadowBlur=blur;
+      for(const blur of [Math.min(150,1050*n/span),Math.min(40,225*n/span)]){
+        ctx.shadowColor=blur>40?'#ffffffcc':'#ffffff72';ctx.shadowBlur=blur;
         for(const {points} of panels){trace(points);ctx.fill();}
       }
       return;

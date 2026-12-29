@@ -1,3 +1,5 @@
+import {recordDaylight} from './room-tour.js';
+import {hours,timeStrip} from './daylight.js';
 import {sitePhoto} from './room-photo.js';
 import {slice,wallDistances} from './room-inspect.js';
 import {hindi} from './field-language.js';
@@ -114,17 +116,43 @@ export function controls(dialog,model,api,opts,bind){
   xray.setAttribute('aria-pressed','false');
   const floor=options(styles,'viewFloor',[['oak','Oak'],['marble','Marble'],['tile','Tile']],v=>api.floor(v));
   floor.setAttribute('aria-label',tr('Floor'));
-  const day=button(styles,'viewDay','Day',()=>setTime(api.day?'night':'day'));
+
   const lights=button(styles,'viewLights','Lights on',()=>{api.fade(!api.lights);lights.textContent=tr(api.lights?'Lights on':'Lights off');});
   lights.hidden=!model.design;
   const compare=options(styles,'viewCompare',[['0','Design'],['-1','Before'],...(opts.alternatives||[]).map((o,i)=>[String(i+1),(i+1)+' · '+o.label])],v=>api.variant(+v));
   compare.hidden=!model.design;compare.setAttribute('aria-label',tr('Compare'));
-  const doors=button(styles,'viewDoors','Open doors',()=>{api.doors=!api.doors;doors.textContent=tr(api.doors?'Close doors':'Open doors');api.swing();});
-  doors.hidden=!inventory.some(a=>a.kind==='Door'&&a.f.swing!=='plain');
+  function swing(){
+    api.doors=!api.doors;
+    for(const button of [doors,siteDoors]){
+      button.textContent=tr(api.doors?'Close doors':'Open doors');
+      button.setAttribute('aria-pressed',String(api.doors));
+    }
+    api.swing();
+  }
+  const doors=button(styles,'viewDoors','Open doors',swing);
+  const siteDoors=button(inspectBar,'siteDoors','Open doors',swing);
+  doors.hidden=siteDoors.hidden=!api.hasDoors;
   const image=button(styles,'viewImage','Save image',()=>api.capture(false));
-  const quote=button(styles,'viewAttach','Add to quote',()=>{
+  async function preparePreview(render){
+    strip.pause();
+    const wait=text('dialog','');
+    wait.className='day-progress';
+    const label=text('strong',tr('Preparing client preview…'));
+    wait.append(label);button(wait,'cancelDay','Cancel',()=>wait.close());
+    dialog.append(wait);wait.showModal();
+    try{
+      return await render((n,count)=>{
+        label.textContent=tr('Preparing client preview…')+' '+n+' / '+count;
+        return wait.open&&dialog.open;
+      },wait);
+    }finally{wait.close();wait.remove();}
+  }
+  const attach=withTour=>preparePreview(progress=>api.capture(true,withTour,progress));
+  const quote=button(styles,'viewAttach','Add to quote',async()=>{
     if(opts.attached){opts.attach(null);opts.attached=false;}
-    else if(api.capture(true))opts.attached=true;
+    else try{if(await attach())opts.attached=true;}
+    catch{toggleStudio(true);message.textContent=tr('Could not save the preview. Try again.');}
+
     quote.textContent=tr(opts.attached?'Remove from quote':'Add to quote');
   });
   quote.hidden=!opts.attach||!model.design;
@@ -145,17 +173,16 @@ export function controls(dialog,model,api,opts,bind){
     api.curtains=value==='on';api.update();
   });
   const pots=field('Hanging plants');
-  options(pots,'viewPlanters',[['ivory','Ivory pots'],['clay','Clay pots'],['none','None']],v=>{
+  options(pots,'viewPlanters',[['coir','Coir basket'],['ivory','Ivory pots'],['clay','Clay pots'],['none','None']],v=>{
     api.planterFinish=v;api.update();
   });
   const potNote=text('small',tr('Preview only. Pots are not included in the quote.'));
   studio.append(potNote);
-  const clock=options(field('Light'),'viewTime',[['morning','Morning'],['day','Afternoon'],['sunset','Sunset'],['night','Night']],setTime);
-  function setTime(t){
-    api.time=clock.value=t;api.day=t==='day'||t==='morning';api.update();
-    day.textContent=tr(({morning:'Morning',day:'Day',sunset:'Sunset',night:'Evening'})[t]);
-  }
-  clock.value='day';
+  const strip=timeStrip(i=>{
+    if(api.compare&&+range.value>60){range.value='42';slide();}
+    api.setTime(hours[i][0],true);
+  },1,tr);
+  $('viewBody').after(strip.row);
   if(model.design){
     const label=field('Brightness'),range=document.createElement('input'),value=text('output','100%');
     Object.assign(range,{id:'viewBrightness',type:'range',min:5,max:100,value:100,step:5});
@@ -169,6 +196,7 @@ export function controls(dialog,model,api,opts,bind){
   const stop=button(stage,'tourStop','Stop',()=>api.stop());
   stop.hidden=true;
   function play(record){
+    strip.pause();
     toggleStudio(false);
     dialog.classList.add('touring');stop.hidden=false;
     const finish=()=>{dialog.classList.remove('touring');stop.hidden=true;};
@@ -178,6 +206,15 @@ export function controls(dialog,model,api,opts,bind){
   const tour=button(tools,'playTour','Play tour',()=>play(false));
   const video=button(tools,'saveTour','Save video',()=>play(true));
   tour.hidden=video.hidden=!api.hasCorners;
+  const dayVideo=button(tools,'saveDay','Save daylight video',async()=>{
+    try{
+      await preparePreview(async(progress,wait)=>{
+        const data=await api.daylightFrames(progress);
+        if(data&&wait.open)await recordDaylight(data.frames,wait,tr);
+      });
+    }catch{message.textContent=tr('Recording unavailable. Try the tour.');}
+  });
+  dayVideo.hidden=!model.design;
   const file=document.createElement('input');
   file.type='file';file.accept='image/jpeg,image/png,image/webp,image/heic';file.hidden=true;file.id='roomPhoto';
   studio.append(file);
@@ -189,9 +226,9 @@ export function controls(dialog,model,api,opts,bind){
     try{sitePhoto(file.files[0],api.ceilingStamp(),tr);}
     catch{toggleStudio(true);message.textContent=tr('Choose a JPG or PNG photo.');}
   };
-  const add360=button(tools,'view360','Add 360° to quote',()=>{
+  const add360=button(tools,'view360','Add 360° to quote',async()=>{
     try{
-      if(api.capture(true,true)){
+      if(await attach(true)){
         opts.attached=true;quote.textContent=tr('Remove from quote');
         message.textContent=tr('360° view added to the client link. Print uses the current image.');
       }
@@ -203,6 +240,12 @@ export function controls(dialog,model,api,opts,bind){
     if(!studio.hidden){ev.preventDefault();toggleStudio(false);}
     else if(!stop.hidden){ev.preventDefault();api.stop();}
   });
+  const more=button(bar,'viewWalkMore','More',()=>{
+    more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+  });
+  styles.id='clientTools';
+  more.setAttribute('aria-controls',styles.id);
+  more.setAttribute('aria-expanded','false');
   const wide=button(bar,'viewWide','⛶',()=>{
     dialog.classList.toggle('theatre');
     if(present){
@@ -244,16 +287,21 @@ export function controls(dialog,model,api,opts,bind){
     api.compare=on?before:null;wipe.hidden=!on;
     split.setAttribute('aria-pressed',String(on));
     split.textContent=tr(on?'Done':'Before / After');
-    if(on){range.value='50';slide();range.focus({preventScroll:true});}
+    if(on){range.value='42';slide();range.focus({preventScroll:true});}
     else{before.width=before.height=1;}
     image.disabled=on;quote.disabled=on;
     api.redraw();
   }
   const walk=$('viewWalk');walk.replaceChildren();
-  for(const [label,dx,dy] of [['←',-1,0],['↑',0,1],['↓',0,-1],['→',1,0]]){
-    const b=button(walk,'walk'+walk.childElementCount,label,()=>api.walk(dx,dy));
-    b.setAttribute('aria-label',tr(dx<0?'Move left':dx>0?'Move right':dy>0?'Forward':'Back'));
-  }
+  const stick=text('div','');stick.id='walkStick';
+  stick.setAttribute('role','group');stick.setAttribute('aria-label',tr('Drag to walk'));
+  stick.append(text('i',''));
+  for(let i=0;i<4;i++)stick.append(text('b',''));
+  const tip=text('span',tr('Drag to walk · Swipe to look'));
+  tip.id='walkTip';
+  walk.append(stick,tip);
+  const viewHint=dialog.querySelector('.roomHint'),defaultHint=viewHint.textContent;
+  const walkHint=tr(matchMedia('(pointer: coarse)').matches?'Drag the circle to walk. Swipe to look around.':'Use WASD or arrow keys to walk. Drag to look around.');
   const look=button(walk,'lookUp','Look up',()=>api.lookUp());
   const slider=$('sliceRange');
   function paint(){if(cut&&item)section(svg,model,item,axis,at,measure,choose,check);}
@@ -337,6 +385,7 @@ export function controls(dialog,model,api,opts,bind){
     if(api.compare)comparison(false);
     toggleStudio(false);
     if(value){api.xray=false;xray.setAttribute('aria-pressed','false');choose(null);}
+    strip.pause();strip.row.hidden=!value;
     present=value;
     styles.hidden=!present;inspectBar.hidden=present;
     inspect.setAttribute('aria-pressed',String(!present));show.setAttribute('aria-pressed',String(present));
@@ -365,19 +414,24 @@ export function controls(dialog,model,api,opts,bind){
     potNote.hidden=pots.hidden||api.planterFinish==='none';
     tour.disabled=video.disabled=!!api.compare;
     photo.disabled=!primary||!!api.compare;
-    add360.disabled=!eligible||!!api.compare;
+    dayVideo.disabled=add360.disabled=!eligible||!!api.compare;
+    look.classList.toggle('ahead',lookingUp);
     const lookLabel=tr(lookingUp?'Look ahead':'Look up');
     if(look.textContent!==lookLabel)look.textContent=lookLabel;
     split.hidden=!present||!hasProduct||inside||cut;
     if(split.hidden&&api.compare)comparison(false);
-    const walkText=tr(inside?'Exit walk':'Inside');
+    const walkText=tr(inside?'Exit walk':'Walk');
+    const help=inside?walkHint:defaultHint;
+    if(viewHint.textContent!==help)viewHint.textContent=help;
     const walkLabel=$('orbitInside').querySelector('span');
     if(walkLabel.textContent!==walkText)walkLabel.textContent=walkText;
     closeUp.hidden=!api.closeUp||!primary||inside||cut;
+    if((!inside||cut||!present)&&more.getAttribute('aria-expanded')==='true')more.setAttribute('aria-expanded','false');
     walk.hidden=!inside||cut;quote.disabled=!eligible||!!api.compare;image.disabled=cut||!!api.compare;
   },dispose(){
+    strip.dispose();
     for(const n of [bar,walk,detail,svg]){n.replaceChildren();n.toggleAttribute('hidden',true);}
-    $('orbitInside').querySelector('span').textContent=tr('Inside');
+    $('orbitInside').querySelector('span').textContent=tr('Walk');viewHint.textContent=defaultHint;
     api.compare=null;wipe.remove();split.remove();restore.remove();dialog.classList.remove('showcase');
     marker.remove();studio.remove();stop.remove();dialog.classList.remove('touring');
     corner.remove();closeUp.remove();$('sliceTools').hidden=true;slider.oninput=$('sliceAxis').onclick=null;

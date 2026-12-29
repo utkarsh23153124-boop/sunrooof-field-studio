@@ -26,13 +26,19 @@ export function editRecord(data,base,uid){
   if(data.post)record.post=data.post;
   if(data.timeline)record.timeline=data.timeline;
   if(uid)record.sync={id:base?.id||crypto.randomUUID(),revision:base?.revision||0,
-    mutation:crypto.randomUUID(),pending:true};
+    mutation:crypto.randomUUID(),pending:true,...(base?.mediaSource?{mediaSource:base.mediaSource}:{})};
   return JSON.stringify(record);
+}
+// Keep the transfer intent in the same local write as the new room ID.
+export function forkRecord(record,uid){
+  return editRecord(record,{mediaSource:record.sync.id},uid);
 }
 export function acknowledge(local,sent,remote){
   if(!local?.sync||local.sync.id!==sent.id||remote.mutation!==sent.mutation||
     local.sync.revision!==sent.revision||remote.revision!==sent.revision+1)return null;
-  return {...local,sync:{...local.sync,revision:remote.revision,pending:local.sync.mutation!==sent.mutation}};
+  const sync={...local.sync,revision:remote.revision,pending:local.sync.mutation!==sent.mutation};
+  delete sync.mediaSource;
+  return {...local,sync};
 }
 // Only adopt a server receipt when the exact edit and its contents are unchanged.
 // A real edit in another tab must still trip the application's stale-write guard.

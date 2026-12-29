@@ -55,7 +55,8 @@ test('alignment follows a tilted reference and does not project through a recess
 test('floor reading supplies clearance, optional thickness stays distinct from a drop',()=>{
   for(const kind of ['Beam','Duct','Girder','Grille','Other']){
     const f={...item,kind,positionSource:'measured offsets',heightReading:{from:'floor',mm:2600}};
-    assert.equal(reviewRoom(walls,[f],{slab:3000}).length,0);
+    const checks=reviewRoom(walls,[f],{slab:3000});
+    assert.deepEqual(checks.flatMap(c=>c.missing.map(m=>m.field)),kind==='Duct'?['depth']:[]);
     assert.match(levels(f,3000),/drop below slab 400 mm/);
     assert.doesNotMatch(levels(f,null),/depth unmeasured|400 mm/);
     assert.equal(reviewRoom(walls,[{...f,depth:410}],{slab:3000})[0].blocking,true);

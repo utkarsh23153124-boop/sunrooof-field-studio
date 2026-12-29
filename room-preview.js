@@ -1,6 +1,6 @@
 // Read-only orthographic cutaway. Coordinates never go back to the survey.
-import {along,bottomHeight,gapTypes,pipeKinds,routePoint,routeLength} from './model.js';
-import {segmentPoints} from './footprints.js';
+import {along,bottomHeight,pipeHeightIssue,gapTypes,pipeKinds,routePoint,routeLength,serviceDiameter} from './model.js';
+import {segmentPoints,shape} from './footprints.js';
 export {segmentPoints};
 import {wallWinding} from './openings.js';
 
@@ -19,7 +19,7 @@ export function pipeAxis(wall,path){
     return along(wall,point.x,point.y);
   });
 }
-export function roomMesh(scene,objects,h){
+export function roomMesh(scene,objects,h,columnParts){
   const walls=scene.walls,faces=[],floor=[],omitted=new Set(),winding=wallWinding(walls);
   const point=(p,z)=>[p.x,p.y,z];
   function panel(a,b,lo,hi,color,wall=false){
@@ -54,6 +54,13 @@ export function roomMesh(scene,objects,h){
     }
     panel(cursor,w.end,0,h,color,true);
   }
+  const beams=[];
+  if(columnParts)for(const p of scene.paths){
+    const f=p.feature;
+    if(!['Beam','Girder'].includes(f?.kind)||p.bulges?.some(Boolean)||p.headIndex!=null)continue;
+    const lo=bottomHeight(f,scene.slab,objects),hi=f.localSlab??f.upperLevel??h;
+    if(lo>0&&hi>lo&&hi<=h)beams.push({...shape(p.points),lo,hi});
+  }
   for(const p of scene.paths){
     const f=p.feature;
     if(!f||gapTypes.has(f.kind))continue;
@@ -62,8 +69,8 @@ export function roomMesh(scene,objects,h){
       const bottom=bottomHeight(f,scene.slab,objects);
       // The two end faces of a measured straight run define the cylinder.
       // No inferred height or invented fittings for an unmeasured bend.
-      const pts=p.points,diam=f.width;
-      if(!Number.isFinite(bottom)||bottom<0||!(diam>0)||bottom+diam>h||
+      const pts=p.points,diam=serviceDiameter(f);
+      if(pipeHeightIssue(f,scene.slab,objects)||!(diam>0)||bottom+diam>h||
         pts.length!==4||p.bulges?.some(Boolean)||f.mitres?.some(Boolean)||
         [0,1].some(i=>Math.abs(Math.hypot(pts[i].x-pts[3-i].x,pts[i].y-pts[3-i].y)-diam)>.01)){
         omitted.add(f);continue;
@@ -83,7 +90,7 @@ export function roomMesh(scene,objects,h){
     }
     let lo=0,hi=h,color='#707b77';
     if(['Beam','Girder','SunkenSlab'].includes(f.kind)){
-      lo=bottomHeight(f,scene.slab,objects);
+      lo=bottomHeight(f,scene.slab,objects);hi=f.localSlab??f.upperLevel??h;
       color=f.kind==='SunkenSlab'?'#b0a694':'#72ac90';
     }else if(['Column','Partition'].includes(f.kind))hi=f.height??(f.roomLevel==='full'?h:null);
     else{omitted.add(f);continue;}
@@ -91,8 +98,12 @@ export function roomMesh(scene,objects,h){
       omitted.add(f);continue;
     }
     const poly=p.radius?Array.from({length:24},(_,i)=>({x:p.center.x+p.radius*Math.cos(i*Math.PI/12),y:p.center.y+p.radius*Math.sin(i*Math.PI/12)})):p.points;
-    for(let j=0;j<poly.length;j++)panel(poly[j],poly[(j+1)%poly.length],lo,hi,color);
-    faces.push({pts:poly.map(v=>point(v,hi)),color:f.kind==='Column'?'#424944':'#b2ccbf'});
+    const parts=f.kind==='Column'&&beams.length?columnParts({...shape(poly),lo,hi},beams):null;
+    for(const part of parts??[{points:poly,lo,hi}]){
+      const pts=part.points;
+      for(let j=0;j<pts.length;j++)panel(pts[j],pts[(j+1)%pts.length],part.lo,part.hi,color);
+      if(part.hi===hi)faces.push({pts:pts.map(v=>point(v,hi)),color:f.kind==='Column'?'#424944':'#b2ccbf'});
+    }
   }
   return {faces,floor,winding,omitted:omitted.size,h};
 }
@@ -162,6 +173,11 @@ export function orbitPreview(dialog,mesh){
 // A single live renderer. Closing while the module is loading must not
 // install controls in a later room or leave a WebGL context behind.
 let dispose, revision=0;
+// Fetch samples alongside the renderer, without allocating a WebGL context.
+export function preparePreviewRoom(objects){
+  return Promise.all([import('./room-scene.js'),import('./room-joints.js'),
+    import('./room-samples.js').then(m=>m.prepareFinishes(objects))]);
+}
 export async function startPreview(dialog,scene,objects,h,design,options={}){
   dispose?.();
   const ticket=++revision;
@@ -171,18 +187,19 @@ export async function startPreview(dialog,scene,objects,h,design,options={}){
   for(const id of ['roomLayers','roomCanvas','orbitInside','orbitBelow','orbitRoom','roomOmitted','roomFinish','roomLevelHint','roomDepthHint','roomFallback'])show(id,false);
   show('roomLoading',true);
   dialog.onclose=()=>{if(!dialog.open){revision++;dispose?.();dispose=null;}};
+  let columnParts;
   const fallback=()=>{
     if(!current())return;
     dispose?.();dispose=null;
     for(const id of ['roomLayers','roomCanvas','orbitInside','orbitBelow','roomLoading','roomFinish','roomLevelHint','roomDepthHint'])show(id,false);
-    const mesh=roomMesh(scene,objects,h);
+    const mesh=roomMesh(scene,objects,h,columnParts);
     show('roomFallback',true);show('orbitRoom',true);show('roomOmitted',!!mesh.omitted);
     orbitPreview(dialog,mesh);
     dispose=dialog.onclose;
   };
   try{
-    const {mountRoom,prepareFinishes}=await import('./room-scene.js');
-    await prepareFinishes(objects);
+    const [{mountRoom},joints]=await preparePreviewRoom(objects);
+    columnParts=joints.columnParts;
     if(!current())return;
     // A disposed WebGL canvas cannot be reused immediately on iOS.
     const canvas=el('roomCanvas').cloneNode(false);

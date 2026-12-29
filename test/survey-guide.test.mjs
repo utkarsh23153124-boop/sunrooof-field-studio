@@ -14,13 +14,13 @@ const rows=g=>g.sections.flatMap(s=>s.items);
 test('each missing measurement has a destination even with repeated names on the same wall',()=>{
   const objects=[beam,window,{...beam,run:1800,depth:200}];
   const start=guide(objects);
-  assert.equal(start.pending,2);
-  assert.equal(start.blocking,0);
-  assert.equal(start.sections.length,1);
-  assert.deepEqual(rows(start).filter(i=>i.index===1).map(i=>i.field),[]);
+  assert.equal(start.pending,4);
+  assert.equal(start.blocking,4);
+  assert.equal(start.sections.length,2);
+  assert.deepEqual(rows(start).filter(i=>i.index===1).map(i=>i.field),['height','sill']);
   assert.deepEqual(rows(start).filter(i=>i.index===2).map(i=>i.field),['drop']);
   assert.match(rows(start).find(i=>i.index===2).context,/#3 · W2/);
-  assert.equal(guide([beam,{...window,sill:0},objects[2]]).pending,2);
+  assert.equal(guide([beam,{...window,sill:0},objects[2]]).pending,3);
 });
 
 test('editing a height or object renews inventory confirmation without inventing readings',()=>{

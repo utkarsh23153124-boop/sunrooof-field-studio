@@ -89,3 +89,11 @@ test('Measurement prompts describe the tape method and the two ends in Hindi',()
   assert.equal(hindi('Tap both ends'),'दोनों सिरे चुनें');
   assert.equal(hindi('Wall length, corner to corner (mm)'),'एक कोने से दूसरे तक की लंबाई (mm)');
 });
+
+test('Hindi first steps, tool search and beam prompts retain units and required status',()=>{
+  assert.equal(hindi('Enter site measurements in ft + in.'),'नाप ft + in में भरें।');
+  assert.equal(hindi('Slab to bottom of beam · Required'),'पक्की छत से बीम के नीचे तक · ज़रूरी');
+  for(const label of ['Search objects','Fire','Measure one wall at a time','Enter distance','Click any wall or object to edit']){
+    assert.match(hindi(label),/[\u0900-\u097f]/,label);
+  }
+});

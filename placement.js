@@ -101,7 +101,7 @@ export function measuredFrame(steps,objects,details,reference){
         zones.push({...shape,bottom,confirmed:f.ceilingRole==='level'});continue;
       }
     }
-    labels.set(shape,label);
+    labels.set(shape,{label,index});
     obstacles.push(shape);
   }
   const ducts=objects.filter(f=>f.kind==='Duct');
@@ -116,8 +116,10 @@ export function measuredFrame(steps,objects,details,reference){
   // give a different search priority to a column because it was added first.
   obstacles.sort((a,b)=>b.w*b.h-a.w*a.h||a.y-b.y||a.x-b.x||a.w-b.w||a.h-b.h||
     a.kind.localeCompare(b.kind)||(a.topLimit||0)-(b.topLimit||0));
-  const obstacleLabels=obstacles.map(o=>labels.get(o)??o.name);
-  return {room,slab:details.slab,obstacles,obstacleLabels,openings,zones,reviews:[...reviews],top,edges,world,local,angle,rectangle,anchor:local(reversed?ref.end:ref.start),reference:ref.index};
+  // Keep survey metadata separate from the sorted search geometry.
+  const obstacleLabels=obstacles.map(o=>labels.get(o)?.label??o.name);
+  const obstacleSources=obstacles.map(o=>labels.get(o)?.index);
+  return {room,slab:details.slab,obstacles,obstacleLabels,obstacleSources,openings,zones,reviews:[...reviews],top,edges,world,local,angle,rectangle,anchor:local(reversed?ref.end:ref.start),reference:ref.index};
 }
 function intersects(u,shape,gap=0){
   if(boxGap(u,shape)>=gap+eps)return false;
@@ -176,6 +178,52 @@ export function markBox(room,a,b,existing=[]){
   return r;
 }
 export const insideMark=(u,b)=>u.x>=b.x-eps&&u.y>=b.y-eps&&u.x+u.w<=b.x+b.w+eps&&u.y+u.h<=b.y+b.h+eps;
+// A manually placed frame has no surrounding search area. Use its exact
+// outline, so a new mark can occupy any free space between existing frames.
+export function placementAreas(regions,units){
+  return regions.length?regions:units.map(({x,y,w,h})=>({x,y,w,h}));
+}
+
+// Keep the old frames fixed, including their finish and orientation. A fit
+// for the new rectangle alone can still fail the combined clearance checks.
+export function extendPlacement(units,options,check){
+  const {family,finish}=units[0];
+  for(const option of options){
+    if(option.designCode!==family||!option.units.length||units.length+option.units.length>2000)continue;
+    const next=units.concat(option.units.map(u=>({...u,family,finish})));
+    if(!check(next).issues.length)return next;
+  }
+}
+
+// Replace only the frames in the resized area. Never let the optimiser
+// reshuffle other areas or change the selected design family or finish.
+export function refitMarkedArea(units,previous,options,check){
+  const first=units.findIndex(u=>insideMark(u,previous));
+  if(first<0)return;
+  const {family,finish}=units[first];
+  const kept=units.filter(u=>!insideMark(u,previous));
+  for(const option of options){
+    if(option.designCode!==family||!option.units.length||kept.length+option.units.length>2000)continue;
+    const fits=option.units.map(u=>({...u,family,finish}));
+    const next=[...kept.slice(0,first),...fits,...kept.slice(first)];
+    if(!check(next).issues.length)return next;
+  }
+}
+
+export function updateMarkedFrames(regions,next,units){
+  return units.flatMap(u=>{
+    const area=regions.find(r=>insideMark(u,r));
+    if(!area||next.includes(area))return [u];
+    // Mark editor replaces a single rectangle or removes one or more.
+    if(next.length<regions.length)return [];
+    const replacement=next[regions.indexOf(area)];
+    const x=u.x+replacement.x-area.x,y=u.y+replacement.y-area.y;
+    if(replacement.w===area.w&&replacement.h===area.h)return [{...u,x,y}];
+    if(insideMark(u,replacement))return [u];
+    return [{...u,x:Math.max(replacement.x,Math.min(u.x,replacement.x+replacement.w-u.w)),
+      y:Math.max(replacement.y,Math.min(u.y,replacement.y+replacement.h-u.h))}];
+  });
+}
 // Price each selected area before aggregating. Older handoffs carry
 // area names only. Separate IDs keep equal display names independent.
 const commercialKey=u=>u.areaId||u.area||'';
@@ -188,7 +236,7 @@ export function commercialGroups(units){
   }
   return [...groups.values()];
 }
-export function placementIssues(frame,units,params){
+export function placementIssues(frame,units,params,conflicts){
   const issues=[];
   const marks=frame.regions||[];
   if(marks.some(box=>!units.some(u=>insideMark(u,box))))issues.push('Every marked area needs a full product.');
@@ -197,10 +245,13 @@ export function placementIssues(frame,units,params){
     const name=u.code+' #'+(index+1);
     const fit=boundaryFit(frame.edges,{points:corners(u)});
     if(fit.outside||fit.mm+eps<params.wallGap)issues.push(name+' · '+(fit.outside?'outside the room':'too close to W'+(fit.wall+1)+' ('+Number(fit.mm.toFixed(2))+' mm)'));
-    for(const o of frame.obstacles){
+    for(const [i,o] of frame.obstacles.entries()){
       if(canCross(frame,o)&&intersects(u,o))continue;
       const gap=sideGap(o,params);
-      if(intersects(u,o,gap))issues.push(name+' · check '+o.name+' clearance ('+gap+' mm required)');
+      if(intersects(u,o,gap)){
+        issues.push(name+' · check '+o.name+' clearance ('+gap+' mm required)');
+        conflicts?.push({index,obstacle:o,gap,sourceIndex:frame.obstacleSources?.[i]});
+      }
     }
     for(const v of units.slice(0,index))if(boxGap(u,v)<params.portionGap-eps)
       issues.push(name+' · too close to '+v.code);
@@ -298,6 +349,12 @@ export function compareApproved(frame,source,offset,params){
   const base=source.units.map(u=>({...u,x:u.x+frame.anchor.x+offset.along,y:u.y+frame.anchor.y+offset.inset}));
   const conflicts=placementIssues(frame,base,params);
   if(!conflicts.length)return {units:base,conflicts,dx:0,dy:0};
+  return translateToFit(frame,base,params,conflicts,units=>!placementIssues(frame,units,params).length);
+}
+
+// Both approved and edited layouts use the same bounded position search.
+// The caller must verify the entire layout, including heights and area limits.
+function translateToFit(frame,base,params,conflicts,accept){
   const b=limits(base.flatMap(corners)),dx=frame.room.L-b.w-2*params.wallGap,dy=frame.room.W-b.h-2*params.wallGap;
   if(Math.min(dx,dy)<-eps)return {conflicts};
   const shifts=[];
@@ -324,11 +381,38 @@ export function compareApproved(frame,source,offset,params){
     const a=params.wallGap+x*dx-b.x,c=params.wallGap+y*dy-b.y;
     shifts.push({dx:a,dy:c},{dx:a,dy:0},{dx:0,dy:c});
   }
+  // An L-shaped obstruction can require a shift on both axes.
+  const xs=[...new Set(faces.map(m=>m.dx))].slice(0,8);
+  const ys=[...new Set(faces.map(m=>m.dy))].slice(0,8);
+  for(const dx of xs)for(const dy of ys)shifts.push({dx,dy});
+  const seen=new Set();
   for(const move of shifts.sort(byDistance)){
+    const key=move.dx+','+move.dy;
+    if(seen.has(key))continue;
+    seen.add(key);
     const units=base.map(u=>({...u,x:u.x+move.dx,y:u.y+move.dy}));
-    if(!placementIssues(frame,units,params).length)return {conflicts,units,...move};
+    if(accept(units))return {conflicts,units,...move};
   }
   return {conflicts};
+}
+
+export function suggestAdjustment(frame,units,params,indices,accept){
+  const all=units.map((_,i)=>i);
+  const affected=[...new Set(indices)];
+  // Keep unaffected frames fixed where possible. Fall back to translating
+  // the group as one, never to a different size, rotation or finish.
+  const groups=affected.length&&affected.length<all.length?[affected,all]:[all];
+  for(const group of groups){
+    let result;
+    translateToFit(frame,group.map(i=>units[i]),params,[],moved=>{
+      const next=units.slice();
+      group.forEach((i,k)=>next[i]=moved[k]);
+      if(!accept(next))return false;
+      result=next;
+      return true;
+    });
+    if(result)return result;
+  }
 }
 
 // Try existing arrangements first. Rotation is a rigid quarter-turn about
@@ -632,6 +716,23 @@ export function alignmentReferences(frame,units,index,source='nearest',objectRef
   }
   return refs;
 }
+// Keep both sets of references. Moving a frame relative to a beam and
+// moving it relative to the wall behind that beam are different edits.
+export function placementGuides(frame,units,index,objectRefs){
+  const box=units[index];
+  const wallRefs=alignmentReferences(frame,units,index,'walls');
+  const refs=alignmentReferences(frame,units,index,'nearest',objectRefs);
+  const nearest=alignmentGaps(box,refs);
+  const walls=alignmentGaps(box,wallRefs);
+  const dimensions=[];
+  for(const [i,wall] of walls.entries()){
+    const near=nearest[i];
+    const paired=near.end?.kind==='object'&&!!wall.end;
+    if(wall.end)dimensions.push({...wall,paired});
+    if(near.end?.kind==='object')dimensions.push({...near,paired});
+  }
+  return {wallRefs,refs,nearest,dimensions};
+}
 export function pickAlignmentPoint(frame,units,index,p,reach){
   let ref=null,best=reach;
   const offer=(q,label,kind)=>{
@@ -708,4 +809,23 @@ export function markedGapRange(frame,box,reading){
   const near=Math.abs(edges[side]-bounds[side]);
   const far=Math.abs(edges[side^1]-bounds[side^1]);
   return {min:Math.max(0,reading.mm-near),max:reading.mm+far};
+}
+
+// Both pickers resolve to real catalogue entries. Typed sizes are upper
+// bounds, never instructions to scale a console or ignore its finish.
+export function placementChoices(catalog,engine,{family,colours={},query='',width,length,grid,preferRotated=false}={}){
+  const rows=[];
+  for(const {family:code,size} of searchSizes(catalog,query)){
+    if(family&&family!==code||grid&&(grid.cols!==size.cols||grid.rows!==size.rows))continue;
+    const design=catalog.designs.find(d=>d.code===code);
+    const finish=colours[code]||design.colours[0].code;
+    const {colsSide:w,rowsSide:h}=engine.outerOf(size,finish);
+    const fits=(x,y)=>(width==null||x<=width+eps)&&(length==null||y<=length+eps);
+    const normal=fits(w,h),turned=fits(h,w);
+    if(!normal&&!turned)continue;
+    const rotated=!normal||preferRotated&&turned;
+    rows.push({design,size,spec:{family:code,code:size.code,finish,rotated},w:rotated?h:w,h:rotated?w:h});
+  }
+  if(!grid)rows.sort((a,b)=>b.w*b.h-a.w*a.h);
+  return rows;
 }

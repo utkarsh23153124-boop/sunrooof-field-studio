@@ -34,7 +34,7 @@ export const fullHeightKinds=new Set(['Column','Wardrobe','Partition']);
 export const flushKinds=new Set(['AC','Grille','Ceiling','Trapdoor','Detector','Sprinkler']);
 export const routeKinds=new Set(['Duct',...pipeKinds,'CableTray','Cove','Channel']);
 export function optionalLevel(kind,key){
-  if(kind==='WallCutout')return false;
+  if(gapTypes.has(kind))return false;
   return planOnlyKinds.has(kind)||['depth','upperLevel','localSlab','underside'].includes(key);
 }
 // Only an explicit link follows the room. A matching tape value is independent.
@@ -173,7 +173,7 @@ export function sizeText(f) {
     return 'Ø '+Number(diameter.toFixed(2))+' mm · run '+Number(length.toFixed(2))+' mm';
   }
   if(f.freeRun)return Number(Math.hypot(f.outline[1].x-f.outline[0].x,f.outline[1].y-f.outline[0].y).toFixed(1))+' × '+Number(Math.hypot(f.outline[3].x-f.outline[0].x,f.outline[3].y-f.outline[0].y).toFixed(1))+' mm';
-  if(f.outline)return f.outline.length+' outline corners';
+  if(f.outline)return f.outline.length+' outline corners'+(pipeKinds.has(f.kind)&&positive(f.pipeDiameter)?' · Ø '+f.pipeDiameter+' mm':'');
   if(f.kind==='Sprinkler'&&f.sprinklers?.length)return 'Sprinkler centre';
   if(f.pointOnly)return 'Centre point · diameter unmeasured';
   if(f.kind==='WallCutout')return 'Length along wall '+f.span+' mm';
@@ -931,6 +931,15 @@ export function edgeLabel(sides){
 }
 export function edgeAllowance(width,sides){
   return sides===3?width:sides?width/2:0;
+}
+// Project the facing edges onto the leg axis. The elbow tangent is not
+// the tape origin. A short auto bend can have a smaller radius on either end.
+export function routeTapePoints(chain,index){
+  const r=chain[index].route;
+  if(r.turn)throw Error('Choose a straight leg.');
+  const before=r.edgeSides&1?chain[index-1].route.radius:0;
+  const after=r.edgeSides&2?chain[index+1].route.radius:0;
+  return [routePoint(r,-before),routePoint(r,r.length+after)];
 }
 export function routeTapeLength(r){
   return (r.cornerLength??r.length)-edgeAllowance(r.width,r.edgeSides);
@@ -1966,6 +1975,83 @@ export function requireBeamDrop(f,slab,objects=[]){
     throw Error('Measure the main slab height and enter a positive drop smaller than that height.');
   if(f.kind==='Beam'&&measuredBeamDrop(f,slab,objects)==null)
     throw Error('Enter a positive beam drop below the slab. Check the room height and any floor reading.');
+}
+
+// Keep older room files readable. Apply this check at entry and save, not
+// while decoding a draft or constructing an incomplete drag preview.
+// Every overhead item needs a level. Structural drops have their own checks.
+const bottomKinds=new Set(Object.keys(catalogue).filter(kind=>
+  !['Beam','SunkenSlab'].includes(kind)&&verticalFields(kind).some(([key])=>key==='drop')));
+export const needsBottom=kind=>bottomKinds.has(kind);
+// The bounding box of a diagonal run is not its outside diameter.
+export function serviceDiameter(f){
+  if(f.route)return f.route.width;
+  if(f.edgePipe)return edgePipeSize(f).diameter;
+  if(f.freeRun)return distance(f.outline[0],f.outline[3]);
+  if(f.outline&&pipeKinds.has(f.kind))return f.pipeDiameter;
+  return f.width;
+}
+// A plausibility prompt, not a minimum installation height. A check is
+// tied to the resulting floor clearance, even when a parent level changes.
+export const lowPipeMm=1000;
+export function pipeHeightIssue(f,slab,objects=[]){
+  if(!pipeKinds.has(f.kind))return '';
+  const bottom=bottomHeight(f,slab,objects),base=f.localSlab??f.upperLevel??slab;
+  if(!Number.isFinite(bottom))return 'missing';
+  if(!positive(serviceDiameter(f))||bottom<=0||Number.isFinite(base)&&bottom+serviceDiameter(f)>base+1e-6||
+    Number.isFinite(f.underside)&&Math.abs(f.underside-bottom)>.005||
+    Number.isFinite(f.drop)&&Number.isFinite(base)&&Math.abs(base-bottom-f.drop)>.005)return 'invalid';
+  const checked=f.heightReading?.confirmedBottomMm;
+  return bottom<lowPipeMm&&!(Number.isFinite(checked)&&Math.abs(checked-bottom)<.005)?'low':'';
+}
+export function requireSiteMeasurements(f,slab,objects=[]){
+  if(f.kind==='Sprinkler'&&f.sprinklers?.length){
+    if(f.sprinklers.some(h=>!positive(h.level)||h.level>(f.localSlab??slab??Infinity)))
+      throw Error('Check the sprinkler height above the floor.');
+    return;
+  }
+  const reading=f.heightReading;
+  if(reading&&(!['floor','slab','beam','sunken'].includes(reading.from)||!Number.isFinite(reading.mm)||reading.mm<0))
+    throw Error('Check the height and where you measured from.');
+  if(f.kind==='Ceiling'&&!['level','exclude'].includes(f.ceilingRole))throw Error('Choose how to use this area.');
+  requireBeamDrop(f,slab,objects);
+  if(f.depth!=null&&!positive(f.depth))throw Error('Enter a positive thickness.');
+  if(f.kind==='Beam'&&f.depth!=null&&f.depth>measuredBeamDrop(f,slab,objects)+1e-6)
+    throw Error('Beam thickness exceeds the drop. Check both measurements.');
+  if(fullHeightKinds.has(f.kind)&&(!positive(f.height)||f.height>(f.localSlab??slab??Infinity)+1e-6))
+    throw Error('Enter the height from the floor to the top. Check the room height.');
+  if(gapTypes.has(f.kind)&&!(f.kind==='Opening'&&f.openSide)){
+    if(!positive(f.height))throw Error('Enter the opening height.');
+    if(f.kind==='Window'&&!(Number.isFinite(f.sill)&&f.sill>=0))
+      throw Error('Measure from the floor to the bottom of the window.');
+    if(f.kind==='WallCutout'&&!(Number.isFinite(f.topDrop)&&f.topDrop>=0))
+      throw Error('Enter the distance from the slab to the top of the cutout.');
+    const offset=f.kind==='Window'?f.sill:f.kind==='WallCutout'?f.topDrop:0;
+    if(Number.isFinite(slab)&&offset+f.height>slab+1e-6)
+      throw Error('The opening does not fit. Check its height and the room height.');
+  }
+  if(!needsBottom(f.kind))return;
+  const base=f.localSlab??f.upperLevel??slab,lo=bottomHeight(f,slab,objects);
+  const drop=f.heightReading?f.heightReading.from==='slab'?f.heightReading.mm:null:f.drop;
+  if(drop!=null&&!positive(drop))throw Error('Enter a positive drop from the slab.');
+  if(lo==null&&!positive(drop))throw Error('Enter the height from the floor or the drop from the slab.');
+  if(lo!=null&&!positive(lo))throw Error('The bottom must be above the floor. Check the height.');
+  const round=pipeKinds.has(f.kind)||f.kind==='Duct'&&f.section==='round';
+  const depth=round?serviceDiameter(f):f.kind==='AC'?0:f.depth;
+  if(round&&!positive(depth)||roundKinds.has(f.kind)&&!positive(f.width))throw Error('Enter the outside diameter.');
+  if(lo!=null&&(Number.isFinite(f.underside)&&Math.abs(f.underside-lo)>.005||
+    Number.isFinite(f.drop)&&Number.isFinite(base)&&Math.abs(base-lo-f.drop)>.005))
+    throw Error('The floor height and slab drop do not match.');
+  if(f.kind==='Duct'&&!positive(depth))throw Error('Enter the duct thickness from top to bottom.');
+  const space=Number.isFinite(base)&&lo!=null?base-lo:drop;
+  if(space!=null&&space+1e-6<(depth??0))throw Error('The top is above the slab. Check the height and thickness.');
+  if(pipeHeightIssue(f,slab,objects)==='invalid')throw Error('Check the pipe height and its reference.');
+}
+
+export function windowSill(slab,height,topGap){
+  if(!positive(slab)||!positive(height)||!Number.isFinite(topGap)||topGap<0||height+topGap>slab+1e-6)
+    throw Error('Check the window height and the gap above it.');
+  return Math.max(0,slab-height-topGap);
 }
 
 // A full-wall run is calculated. On a taper its square ends must clear both

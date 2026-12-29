@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loopEdges} from '../curves.js';
-import {alignmentBox,alignmentReferences,alignmentGaps,pickAlignmentPoint,alignProducts,alignUnder,alignWithOpening,markedGapRange,checkExact} from '../placement.js';
+import {alignmentBox,alignmentReferences,alignmentGaps,placementGuides,pickAlignmentPoint,alignProducts,alignUnder,alignWithOpening,markedGapRange,checkExact} from '../placement.js';
 
 function rect(x,y,w,h){
   const edges=loopEdges([{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]);
@@ -13,6 +13,33 @@ const mark={x:1171,y:2927,w:4031,h:1151};
 const room={edges:rect(0,0,6200,5000).edges,obstacles:[run],regions:[mark]};
 const original=[{code:'MI2C',x:1338.5,y:3055,w:3696,h:895}];
 const gaps=(u,refs)=>alignmentGaps(u,refs).map(g=>g.mm);
+
+test('a beam does not replace the right wall for display, editing or centring',()=>{
+  const beam={...rect(5150,0,300,5000),kind:'Beam',name:'Beam #1 on W2'};
+  const frame={...room,regions:[],obstacles:[beam]};
+  const units=[{x:2253.5,y:1252.5,w:1693,h:2495}];
+  const get=list=>placementGuides(frame,list,0);
+  const {dimensions,refs,wallRefs}=get(units);
+  assert.equal(dimensions.length,5);
+  assert.deepEqual(dimensions.filter(g=>g.paired).map(g=>[g.side,g.end.label,g.mm]),
+    [['Right','W2',2253.5],['Right','Beam #1',1203.5]]);
+  const moved=alignProducts(units,0,wallRefs,1,2700);
+  assert.equal(get(moved).nearest[1].mm,1650);
+  const changed=alignProducts(moved,0,get(moved).refs,1,1400);
+  assert.equal(gaps(changed[0],get(changed).wallRefs)[1],2450);
+  assert.deepEqual(alignProducts(changed,0,get(changed).wallRefs,'both'),units);
+  assert.equal(alignProducts(units,0,refs,'x')[0].x,1728.5);
+});
+
+test('only the closest obstacle and the room wall are paired on each obstructed side',()=>{
+  const obstacles=[run,{...rect(0,1500,6200,300),name:'Duct'}, {...rect(400,0,300,5000),name:'Column'}];
+  const {dimensions}=placementGuides({...room,obstacles},original,0);
+  assert.deepEqual(dimensions.filter(g=>g.paired).map(g=>[g.end.label,g.mm]),
+    [['W4',1338.5],['Column',638.5],['W1',3055],['Beam #1',805]]);
+  const free=placementGuides({...room,obstacles:[]},original,0);
+  assert.equal(free.dimensions.length,4);
+  assert.ok(free.dimensions.every(g=>!g.paired));
+});
 
 test('centre between the beam face and the opposite wall, or use room or mark alone',()=>{
   const refs=alignmentReferences(room,original,0);

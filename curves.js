@@ -218,3 +218,5 @@ export function boundaryFit(walls,profile){
   }
   return {mm,wall,outside:outside>tolerance?outside:0,beyond,closed};
 }
+
+export {hits as edgeIntersections};

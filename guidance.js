@@ -27,7 +27,7 @@ const key='field-guidance-v1';
 const measureFields='input[data-length],input.height-mm,#tapSizes input,#gapMm,#productGap,#edgeDistance,#beamGap,#nearGap,#farGap,#inkNumber,#options input[inputmode=decimal],.plan-setting input,.product-gap input,#deg,#rotation,#routeAngle';
 const skip='[data-guide],script,style,textarea,#rooms,#roomNameDisplay,#siteNotes,#frontPrint,#printReview,.open-room,.client-name,[data-user-text]';
 const byId=id=>document.getElementById(id);
-export function installGuidance(){
+export function installGuidance(attachUnits=()=>{}){
   let lang='en',mode='tap',rate=1;
   const rates=[0.85,1,1.15];
   try{
@@ -139,6 +139,7 @@ export function installGuidance(){
   }
 
   function lesson(input){
+    if(input.closest('#options .wall-fields'))return 'productGap';
     const form=input.closest('form,dialog'),id=input.id;
     // The shared route heading names both a duct and a pipe. Use the actual
     // service value, which also stays stable when the label is translated.
@@ -150,6 +151,8 @@ export function installGuidance(){
     if(id==='productGap')return input.dataset.reference==='object'||input.closest('dialog')?.querySelector('.gap-moving')?'productSpacing':'productGap';
     if(id==='gapMm'&&!byId('gapObject').hidden&&byId('gapObject').getAttribute('aria-pressed')==='true')return 'spacing';
     if(id==='edgeDistance')return 'spacing';
+    if(id==='startDistance'||input.dataset.corner)return 'offset';
+    if(id.endsWith('sill')&&['slab','ceiling'].includes(byId(id+'Ref')?.value))return 'spacing';
     if(id==='tap_pSpan'&&/window|door|opening/i.test(object))return 'opening';
     if(input.closest('#options')&&/minimum/i.test(aria))return 'finished';
     const ref=input.matches('.height-mm')?input.closest('label')?.parentElement.querySelector('.height-from')?.value:null;
@@ -159,6 +162,12 @@ export function installGuidance(){
   // Reuse the existing edge-to-edge recording, with the two exact faces
   // highlighted for this vertical clearance in both sizes of the guide.
   function fieldLesson(){
+    if(topic==='spacing'&&field?.id.endsWith('sill')&&byId(field.id+'Ref')?.value==='ceiling')return ['cutoutTop',
+      'Measure straight down from the false ceiling to the top of the window opening.',
+      'फॉल्स सीलिंग से खिड़की के ऊपरी किनारे तक सीधा नीचे नापें।'];
+    if(topic==='spacing'&&field?.id.endsWith('sill'))return ['cutoutTop',
+      'Measure straight down from the slab to the top of the window opening.',
+      'पक्की छत से खिड़की के ऊपरी किनारे तक सीधा नीचे नापें।'];
     if(topic==='spacing'&&field?.id.endsWith('topDrop'))return ['cutoutTop',
       'Measure down from the slab to the top edge of the cutout. Enter 0 if they touch.',
       'छत से कटआउट के ऊपरी किनारे तक सीधा नीचे नापें। अगर दोनों सटे हों तो 0 डालें।'];
@@ -169,13 +178,17 @@ export function installGuidance(){
     const graphic=button('',()=>openHelp(topic),'lesson-picture');
     graphic.innerHTML=diagram(type);graphic.setAttribute('aria-label',t('Enlarge guide','बड़ा करके देखें'));
     const text=button('',()=>openHelp(topic),'lesson-copy');
-    const [shortEn,shortHi]=type==='cutoutTop'?['Slab to top of cutout','छत से कटआउट के ऊपरी किनारे तक']:captions[topic]||[en,hi];
+    const [shortEn,shortHi]=type==='cutoutTop'?(field.id.endsWith('sill')?
+      byId(field.id+'Ref')?.value==='ceiling'?['False ceiling to top of window','फॉल्स सीलिंग से खिड़की के ऊपर तक']:
+      ['Slab to top of window','छत से खिड़की के ऊपर तक']:['Slab to top of cutout','छत से कटआउट के ऊपरी किनारे तक']):captions[topic]||[en,hi];
     text.append(el('span','guide-detail',t(en,hi)),el('span','guide-caption',t(shortEn,shortHi)));
     text.setAttribute('aria-label',t('Show steps. ','पूरा तरीका देखें। ')+t(en,hi));
     panel.replaceChildren(graphic,text,controls,status);panel.dataset.topic=topic;
     playback();
   }
   function activate(input,manual=false){
+    if(input.closest('#inkDock')&&!manual&&mode!=='auto'){clear();return;}
+    if(input.closest('#options .wall-fields')&&!manual&&mode!=='auto')return;
     if(!input.isConnected||input.disabled||input.readOnly||!input.getClientRects().length)return;
     const next=lesson(input),change=field!==input||topic!==next;
     if(!change&&!manual)return;
@@ -186,7 +199,8 @@ export function installGuidance(){
     else if(dlg)dlg.prepend(panel);
     else{
       const container=input.closest('#inkDock,#tapSizes,#placeFields,form,#options')||input.parentElement;
-      if(container.id==='tapSizes')container.after(panel);else if(container.closest('.plan-setting'))container.before(panel);else container.prepend(panel);
+      if(container.matches('#options .wall-fields'))container.append(panel);
+      else if(container.id==='tapSizes')container.after(panel);else if(container.closest('.plan-setting'))container.before(panel);else container.prepend(panel);
     }
     render();
     if(manual||mode==='auto'&&ready)listen();
@@ -243,6 +257,10 @@ export function installGuidance(){
   }
   settings.onclick=()=>openHelp(mainLesson());
   function fieldButton(input){
+    if(input.closest('#options .wall-fields')){
+      if(!input.readOnly)help(input.closest('.frame-position').querySelector('.wall-title'),'productGap');
+      return;
+    }
     const label=input.parentElement;
     if(!label?.matches('label')||label.querySelector('.field-listen')||input.closest('#tapSizes,.gap-entry')||input.readOnly)return;
     const b=button('',()=>activate(input,true),'field-listen');
@@ -330,6 +348,7 @@ export function installGuidance(){
         if(lang==='hi'&&(n.textContent||n.hasAttribute('aria-label')))translate(n);
         continue;
       }
+      attachUnits(n);
       if(n.nodeType===1&&!n.closest('[data-guide]')){
         if(n.matches(measureFields))fieldButton(n);
         for(const input of n.querySelectorAll(measureFields))fieldButton(input);
@@ -342,6 +361,7 @@ export function installGuidance(){
     const row=document.querySelector('.post-downloads');
     if(row)help(row,'cad');
   });
+  attachUnits(document.body);
   for(const input of document.querySelectorAll(measureFields))fieldButton(input);
   help(byId('handoffSheet').querySelector('.panelhead'),'finish');
   help(byId('startHint'),'start');

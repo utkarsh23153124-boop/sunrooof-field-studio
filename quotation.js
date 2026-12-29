@@ -331,8 +331,8 @@ export function openQuotation({groups,catalog,room,site,scene,product,rendered,s
         for(const image of images)plans.push(await jpeg(image.after));
         const refs=[currentSync(),...checkAll()];version?.validate();
         if(refs.some(r=>!r?.id||r.pending))throw Error('Sync the selected rooms first.');
-        Object.assign(data,{client,remotes,expected:q,rooms:rooms.map(({name,floor},i)=>({name,floor,sync:refs[i],image:plans[i],panorama:images[i].panorama}))});
-        if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Link too large. Remove a 360° view or select fewer rooms.');
+        Object.assign(data,{client,remotes,expected:q,rooms:rooms.map(({name,floor},i)=>({name,floor,sync:refs[i],image:plans[i],panorama:images[i].panorama,daylight:images[i].daylight}))});
+        if(new Blob([JSON.stringify(data)]).size>4000000)throw Error('Link too large. Remove a 3D preview or select fewer rooms.');
       }
       const result=await links(data);
       const next=action==='disable'?null:{...result,date:offer.client.date,name:offer.client.name};
@@ -367,7 +367,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,rendered,s
         const {scene,product,rendered}=r.plan();
         const after=await illustratedPlan(proposalPlan(scene,product,scenePath),rendered?.url??rendered);
         if(!dialog.open)return;
-        images.push({name:planTitle([r.floor,r.name].filter(Boolean).join(' · '),r.groups),after,panorama:rendered?.panorama});
+        images.push({name:planTitle([r.floor,r.name].filter(Boolean).join(' · '),r.groups),after,panorama:rendered?.panorama,daylight:rendered?.daylight});
       }
       checkAll();version?.validate();
       client.date=new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});

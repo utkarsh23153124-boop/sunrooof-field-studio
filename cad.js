@@ -298,7 +298,8 @@ export function writeCad(scene,details,plot){
     const labelAt=short?offset(mid,normal,1.45*font):mid;
     const dx=Math.abs(u.x)*gapText+Math.abs(u.y)*font,dy=Math.abs(u.y)*gapText+Math.abs(u.x)*font;
     const box={left:labelAt.x-dx,top:labelAt.y-dy,right:labelAt.x+dx,bottom:labelAt.y+dy};
-    if(!fallback&&(occupied.some(o=>intersects(o,box))||edges.some(([a,b])=>crosses(a,b,box))))return false;
+    if(fallback!==true&&occupied.some(o=>intersects(o,box)))return false;
+    if(!fallback&&edges.some(([a,b])=>crosses(a,b,box)))return false;
     occupied.push(box);
     const name='*D'+(records.length+1),owner=id();
     records.push(tag(0,'BLOCK_RECORD')+tag(5,owner)+tag(330,'9')+tag(100,'AcDbSymbolTableRecord')+tag(100,'AcDbBlockTableRecord')+
@@ -446,6 +447,18 @@ export function writeCad(scene,details,plot){
       lines.push('Gaps   '+gaps.map(g=>g.side[0]+' '+gap(g)).join('    '));
     }
     schedule.push({id,lines});
+  }
+
+  // Explicit plan dimensions take priority over automatic panel gaps.
+  // Try both sides first, then allow explicit dimensions over dense panel linework.
+  for(const {a,b,id} of scene.measurements||[]){
+    const len=Math.hypot(b.x-a.x,b.y-a.y);
+    if(!Number.isFinite(len)||len<1e-6)continue;
+    const normal=pt((a.y-b.y)/len,(b.x-a.x)/len);
+    const reverse=pt(-normal.x,-normal.y);
+    const place=fallback=>[0,4,-4,9,-9].some(step=>
+      dimension(a,b,step<0?reverse:normal,Math.abs(step)*h,id+'  ',.88,fallback));
+    if(!place(false)&&!place('overLinework'))dimension(a,b,normal,0,id+'  ',.88,true);
   }
 
   // Only draw readable, non-overlapping frame clearances. All four

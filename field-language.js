@@ -1,5 +1,47 @@
 // UI copy only. Keep unit symbols, field values, drawing IDs and stored survey data unchanged.
 const phrases=`
+Both distances match|दोनों नाप सही हैं
+Enter the start distances or confirm both measurements.|शुरुआत के दोनों नाप भरें या जाँचकर सही करें।
+Local floor to slab, if different|यहाँ फर्श से छत का नाप, अगर अलग हो
+Check the outlet position on site.|साइट पर हवा के निकास की जगह जाँचें।
+Check the sprinkler position on site.|साइट पर स्प्रिंकलर की जगह जाँचें।
+Check the starting position on site.|साइट पर शुरुआत की जगह जाँचें।
+Enter the height above the floor.|फर्श से ऊँचाई भरें।
+Check the sprinkler height above the floor.|फर्श से स्प्रिंकलर की ऊँचाई जाँचें।
+Enter the height from the floor to the top. Check the room height.|फर्श से ऊपर के किनारे तक नाप भरें। कमरे की ऊँचाई जाँचें।
+Check the height and where you measured from.|ऊँचाई जाँचें और देखें कि कहाँ से नापा था।
+The floor height and slab drop do not match.|फर्श और छत से लिए हुए नाप मेल नहीं खाते।
+Enter the outside diameter.|बाहर का व्यास भरें।
+Centred across the duct. Enter 0 if flush.|डक्ट के बीच में है। अगर बराबर है तो 0 भरें।
+Choose how to use this area|इस जगह का इस्तेमाल चुनें
+Choose how to use this area.|इस जगह का इस्तेमाल चुनें।
+From corner|कोने से
+Below sunken slab|नीची छत से नीचे
+False ceiling to top of window|फॉल्स सीलिंग से खिड़की के ऊपर तक
+Slab to top of window|पक्की छत से खिड़की के ऊपर तक
+Set gap|दूरी भरें
+Check the wall gaps before saving.|सेव करने से पहले दीवार से दूरी जाँचें।
+The top of the pipe is above the slab. Check the height and diameter.|पाइप का ऊपरी हिस्सा छत के ऊपर जा रहा है। ऊँचाई और मोटाई जाँचें।
+Check low pipe height|फर्श के पास वाले पाइप की ऊँचाई जाँचें
+Check the pipe height and its reference.|पाइप की ऊँचाई और नाप कहाँ से लिया है, जाँचें।
+Check gap|दूरी जाँचें
+Measure from either corner|किसी एक कोने से नापें
+Check the start and wall gap|शुरुआत और दीवार से दूरी जाँचें
+Check distances|दूरी जाँचें
+Measure along the wall from the corner to the nearest edge of the opening.|दीवार के कोने से दरवाज़े या खिड़की के पास वाले किनारे तक नापें।
+At corner · 0|कोने से शुरू · 0
+Confirm and save|जाँचकर सेव करें
+Check the start distances first.|पहले शुरुआत की दूरी जाँचें।
+Check both ends on the plan first.|पहले नक्शे पर दोनों सिरे जाँचें।
+Enter the opening height.|खिड़की या दरवाज़े की ऊँचाई भरें।
+Measure from the floor to the bottom of the window.|फर्श से खिड़की के नीचे तक नापें।
+Check the window height and the gap above it.|खिड़की की ऊँचाई और उसके ऊपर की दूरी जाँचें।
+The opening does not fit. Check its height and the room height.|दरवाज़ा या खिड़की कमरे से ऊँची है। नाप जाँचें।
+Enter the height from the floor or the drop from the slab.|फर्श से ऊँचाई या पक्की छत से नीचे तक का नाप भरें।
+Enter a positive drop from the slab.|पक्की छत से नीचे तक का नाप शून्य से ज़्यादा होना चाहिए।
+Enter the duct thickness from top to bottom.|डक्ट की ऊपर से नीचे तक मोटाई भरें।
+The bottom must be above the floor. Check the height.|नीचे का हिस्सा फर्श से ऊपर होना चाहिए। ऊँचाई जाँचें।
+The top is above the slab. Check the height and thickness.|ऊपरी हिस्सा पक्की छत से ऊपर जा रहा है। ऊँचाई और मोटाई जाँचें।
 Studio|स्टूडियो
 X-ray|आर-पार
 Walls|दीवारें
@@ -12,6 +54,7 @@ Wallpaper|वॉलपेपर
 Curtains|पर्दे
 Sheers|हल्के पर्दे
 Hanging plants|लटकते पौधे
+Coir basket|नारियल के रेशे की टोकरी
 Ivory pots|सफ़ेद गमले
 Clay pots|मिट्टी के गमले
 Preview only. Pots are not included in the quote.|गमले सिर्फ़ दिखाने के लिए हैं। इनका दाम कोटेशन में शामिल नहीं है।
@@ -21,6 +64,13 @@ Morning|सुबह
 Afternoon|दोपहर
 Sunset|सूर्यास्त
 Night|रात
+Play|चलाएँ
+Pause|रोकें
+Save daylight video|रोशनी का वीडियो सेव करें
+Recording video…|वीडियो बन रहा है…
+Daylight preview|अलग समय पर रोशनी
+Preparing client preview…|क्लाइंट के लिए तस्वीरें बन रही हैं…
+Could not save the preview. Try again.|तस्वीरें सेव नहीं हुईं। फिर कोशिश करें।
 Play tour|कमरा देखें
 Save video|वीडियो सेव करें
 Stop|रोकें
@@ -34,6 +84,7 @@ Choose a JPG or PNG photo.|JPG या PNG फ़ोटो चुनें।
 Recording unavailable. Try the tour.|रिकॉर्डिंग नहीं हो पा रही। कमरा देखें।
 Finishes and sunlight are illustrative.|रंग और धूप सिर्फ़ उदाहरण हैं।
 Enter width and length|चौड़ाई और लंबाई भरें
+Measure one wall at a time|एक बार में एक दीवार नापें
 Choose a shape|आकार चुनें
 Square, L, U and more|चौकोर, L, U और दूसरे आकार
 Files & quote|फ़ाइलें और कोटेशन
@@ -81,6 +132,11 @@ Before|पहले
 After|बाद में
 Before / After|पहले / बाद में
 Show controls|बटन दिखाएँ
+Walk|चलें
+Drag to walk · Swipe to look|गोला खींचकर चलें · स्क्रीन घुमाकर देखें
+Drag to walk|चलने के लिए गोला खींचें
+Drag the circle to walk. Swipe to look around.|चलने के लिए गोला खींचें। देखने के लिए स्क्रीन पर उंगली घुमाएँ।
+Use WASD or arrow keys to walk. Drag to look around.|चलने के लिए WASD या तीर वाले बटन दबाएँ। देखने के लिए माउस खींचें।
 Exit walk|बाहर आएँ
 Look ahead|सामने देखें
 Full screen|पूरी स्क्रीन
@@ -137,6 +193,9 @@ Thin shapes show items with unknown depth.|जिनकी मोटाई न�
 Basic view. Some details and SUNROOOF are unavailable.|साधारण दृश्य में कुछ चीज़ें और SUNROOOF नहीं दिखते।
 Run lengths|हर हिस्से की लंबाई
 Wall gaps|दीवारों से दूरी
+Set an exact wall gap|दीवार से दूरी भरें
+Move frame|फ्रेम खिसकाएँ
+That gap crosses a corner. Check the new reference wall.|कोना पार हो गया। दोबारा दीवार चुनें।
 Create from scratch|आकार चुनकर बनाएँ
 Room shapes|कमरे का आकार
 Square|चौकोर
@@ -343,6 +402,8 @@ Save|सेव करें
 Type & height|किस्म और ऊँचाई
 Flip|पलटें
 Repeat|दोहराएँ
+Save confirms the position shown on the plan.|सेव करने पर प्लान में दिख रही जगह पक्की हो जाएगी।
+Save confirms both ends shown on the plan.|सेव करने पर प्लान में दिख रहे दोनों सिरे पक्के हो जाएँगे।
 Position checked on site|जगह साइट पर जाँची
 Size & type|साइज़ और किस्म
 Flip side|दूसरी ओर
@@ -533,6 +594,10 @@ Floor to top|फर्श से ऊपर तक
 Floor to bottom|फर्श से नीचे के किनारे तक
 Drop below slab|छत से नीचे
 Required|ज़रूरी
+Hide keys|कीपैड बंद
+Check size & height|आकार और ऊँचाई जाँचें
+Beam thickness exceeds the drop. Check both measurements.|बीम की मोटाई ड्रॉप से ज़्यादा है। दोनों नाप जाँचें।
+Enter a positive thickness.|मोटाई शून्य से ज़्यादा डालें।
 Beam drop|बीम का ड्रॉप
 Width|चौड़ाई
 Height|ऊँचाई
@@ -592,6 +657,30 @@ Boundary closed.|घेरा पूरा है।
 Confirm gap from wall|दीवार से दूरी पक्की करें
 Automatic|अपने आप
 By size|साइज़ चुनें
+By grid|ग्रिड चुनें
+Auto fit|अपने आप
+Mark area|जगह चुनें
+← Back to sizes|← साइज़ पर लौटें
+← Back to grid|← ग्रिड पर लौटें
+Delete frame|फ्रेम हटाएँ
+Resume placement|फ्रेम लगाना जारी रखें
+Cancel resize|पुराना साइज़ रखें
+Frames overlap. Tap again to select the one underneath.|फ्रेम एक के ऊपर एक हैं। नीचे वाला चुनने के लिए फिर टैप करें।
+Drag to move or tap Place here.|खींचकर खिसकाएँ या यहीं लगाएँ पर टैप करें।
+No frame fits yet. Enlarge this area or move it.|फ्रेम नहीं आ रहा। जगह बढ़ाएँ या खिसकाएँ।
+Selected frame highlighted on the plan.|चुना हुआ फ्रेम नक्शे पर दिख रहा है।
+Choose columns × rows|कितने पैनल आड़े × नीचे
+Available space|कितनी जगह है?
+Left to right|बाएँ से दाएँ
+Top to bottom|ऊपर से नीचे
+Search by code or design|कोड या डिज़ाइन से खोजें
+Tap a design to place it.|लगाने के लिए डिज़ाइन चुनें।
+Outer frame included. Largest fit first.|फ्रेम सहित नाप। सबसे बड़ा साइज़ पहले।
+No matching size. Try another size or design.|यह साइज़ नहीं मिला। दूसरा नाप या डिज़ाइन चुनें।
+Enter a size above zero.|शून्य से बड़ा नाप डालें।
++ Add frame|+ फ्रेम जोड़ें
+Layout details|लेआउट की जानकारी
+Tap a frame to edit or drag to move.|बदलने के लिए फ्रेम पर टैप करें। खिसकाने के लिए खींचें।
 Marked|एरिया बनाएँ
 Download PDF|PDF लें
 Download CAD|CAD लें
@@ -610,9 +699,19 @@ Minimalist|मिनिमलिस्ट
 All gaps|सभी दूरी
 Nearest wall|पास की दीवार
 Centre & gaps|बीच और दूरी
+Room walls|कमरे की दीवारें
+Nearest|सबसे पास
 Move or rotate SUNROOOF|सनरूफ खिसकाएँ या घुमाएँ
 Minimum finished height|कम से कम ऊँचाई
 + Area|+ जगह
++ Mark next area|+ अगली जगह चुनें
+Move the frame outside the marked areas.|फ्रेम को चुनी हुई जगहों के बाहर रखें।
+Mark the next area|अगली जगह चुनें
+Clear all areas|सभी जगह हटाएँ
+Finding a fit…|सही साइज़ ढूँढ रहे हैं…
+No fit here. Mark a larger area or leave more space around it.|यहाँ जगह कम है। बड़ी जगह चुनें या चारों तरफ़ ज़्यादा जगह छोड़ें।
+Drag the edge to move the area. Drag a dot to resize.|जगह खिसकाने के लिए किनारा खींचें। साइज़ बदलने के लिए बिंदु खींचें।
+Tap the opposite corner.|अब सामने वाला दूसरा कोना चुनें।
 Clear|हटाएँ
 Marked area|चुनी जगह
 Edit size & position|साइज़ और जगह बदलें
@@ -757,6 +856,16 @@ Edit bottom gap|नीचे की दूरी बदलें
 No matching objects.|कुछ नहीं मिला।
 Used in this room|इस कमरे में इस्तेमाल हुआ
 Search site objects|चीज़ खोजें
+Search objects|चीज़ खोजें
+Object categories|चीज़ों के प्रकार
+Fire|फायर
+e.g. Reception|जैसे, रिसेप्शन
+Enter distance|दूरी भरें
+Click any wall or object to edit|बदलने के लिए दीवार या चीज़ पर क्लिक करें
+Click to draw|बनाने के लिए क्लिक करें
+Click a wall measurement to edit|बदलने के लिए दीवार के नाप पर क्लिक करें
+Shift locks straight|सीधी दीवार के लिए Shift दबाएँ
+Drag the plan. Press V to select.|ड्रॉइंग खिसकाएँ। चुनने के लिए V दबाएँ।
 Choose a starting shape or swipe on the plan to draw a wall.|आकार चुनें या दीवार बनाने के लिए उंगली खींचें।
 Close quotation|कोटेशन बंद करें
 Loading approved rates…|तय कीमतें आ रही हैं…
@@ -805,6 +914,75 @@ Link disabled.|लिंक बंद है।
 Link ready. Copy it to share.|लिंक तैयार है। भेजने के लिए कॉपी करें।
 As per actuals|असल खर्च के अनुसार
 Grand total|कुल रकम
+Measure|नापें
+Move & align|खिसकाएँ और मिलाएँ
+Move, align & space frames|फ़्रेम खिसकाएँ, मिलाएँ और दूरी तय करें
+Gap|दूरी
+Angle|कोण
+Snap|स्नैप
+Panels|पैनल
+Edges only|सिर्फ़ किनारे
+Chain|जोड़ें
+Undo point|बिंदु हटाएँ
+New|नया
+Keep|रखें
+Alignment guides|गाइड लाइनें
+Enter exact point|बिंदु की जगह भरें
+From the unrotated plan’s top left|मूल ड्रॉइंग के ऊपर बाएँ कोने से
+Add point|बिंदु जोड़ें
+Shortest gap|सबसे कम दूरी
+Radius|त्रिज्या
+Arc length|चाप की लंबाई
+Perimeter|परिमाप
+Plan view|ऊपर से
+Ready|तैयार
+On plan|ड्रॉइंग पर
+Include kept readings in PDF & CAD|रखी गई नाप PDF और CAD में जोड़ें
+Download readings · CSV|नाप डाउनलोड करें · CSV
+Tap any two points on the plan.|ड्रॉइंग पर कोई भी दो बिंदु चुनें।
+Tap the end point.|अंतिम बिंदु चुनें।
+Tap two outlines to find the shortest gap.|सबसे कम दूरी के लिए दो आकृतियों के किनारे चुनें।
+Pick the second edge.|दूसरा किनारा चुनें।
+Tap an arm, the vertex, then the other arm.|पहले एक सिरा, फिर कोना और फिर दूसरा सिरा चुनें।
+Tap corners in order. The last side closes automatically.|कोने क्रम से चुनें। आखिरी किनारा अपने आप जुड़ जाएगा।
+Tap successive points to add each length.|हर लंबाई जोड़ने के लिए अगला बिंदु चुनें।
+Tap another point to start again, or keep this reading.|नया बिंदु चुनें या यह नाप रख लें।
+Tap a point, or two for their midpoint. Frames and marked areas snap to guides until you leave placement.|एक बिंदु चुनें या बीच के लिए दो चुनें। प्लेसमेंट में फ़्रेम और चुनी जगह गाइड से जुड़ते हैं।
+Plan view only. Kept readings clear when the layout changes or you leave placement.|सिर्फ़ ऊपर से नाप। लेआउट बदलने या प्लेसमेंट से बाहर जाने पर ये नाप हट जाएँगी।
+Temporary preview. Download kept readings before closing Measure.|अस्थायी झलक। बंद करने से पहले नाप डाउनलोड करें।
+Reference frame|आधार फ़्रेम
+Only reference|सिर्फ़ आधार
+Select all|सभी चुनें
+Move right|दाएँ खिसकाएँ
+Move down|नीचे खिसकाएँ
+Negative values move left or up.|बाएँ या ऊपर के लिए ऋण चिह्न लगाएँ।
+Use A → B|A → B जितना खिसकाएँ
+Align to reference|आधार से मिलाएँ
+Equal gaps|बराबर दूरी
+Preview ready. Apply to update the plan.|झलक तैयार है। बदलाव के लिए लागू करें।
+Back|वापस
+Start at|शुरुआत
+Corner to edge|कोने से किनारे तक
+Corner to start|कोने से शुरुआत तक
+Wall to start|दीवार से शुरुआत तक
+Touching wall|दीवार से सटा है
+Use this start|यहाँ से शुरू करें
+Start set|शुरुआत तय है
+Check start|शुरुआत जाँचें
+Edit start|शुरुआत बदलें
+Change directions|दिशा बदलें
+Save pipe|पाइप सेव करें
+Save duct|डक्ट सेव करें
+Check the highlighted start on the plan. Change either distance if needed.|ड्रॉइंग पर शुरुआत देखें। ज़रूरत हो तो नाप बदलें।
+Measure from A to the next pipe edge or end B.|A से अगले किनारे या सिरे B तक नापें।
+Measure from the previous pipe edge (A) to the next edge or end (B). The bend is included.|पिछले किनारे A से अगले किनारे या सिरे B तक नापें। मोड़ अपने आप जुड़ता है।
+Enter both distances. Use 0 for a touching edge.|दोनों नाप भरें। जहाँ किनारा सटा है वहाँ 0 भरें।
+Auto Adjust|अपने आप मिलाएँ
+Move Manually|खुद खिसकाएँ
+Start Fresh|नया लेआउट बनाएँ
+Your saved layout stays unchanged until you place a new one.|नया लेआउट लगाने तक पुराना लेआउट सुरक्षित है।
+Fits here. Tap Place here to save or drag to adjust.|यहाँ फ़िट है। सेव करने के लिए यहाँ लगाएँ दबाएँ या खिसकाएँ।
+No clear position found for this size. Move manually or choose a smaller frame.|इस साइज़ के लिए जगह नहीं मिली। खुद खिसकाएँ या छोटा फ़्रेम चुनें।
 One full turn|एक चक्कर का नाप
 `;
 const labels=new Map(phrases.trim().split('\n').map(line=>line.split('|')));
@@ -814,6 +992,8 @@ const token=new RegExp('\\b('+[...labels.keys()].filter(k=>/^[a-zA-Z ]+$/.test(k
 export function hindi(text){
   const s=text.trim();
   if(!/[a-z]/i.test(s))return text;
+  const units=s.match(/^Enter site measurements in (mm|cm|m|in|ft|ft [+-] in)\.$/);
+  if(units)return text.replace(s,'नाप '+units[1]+' में भरें।');
   const exact=labels.get(s);
   if(exact)return text.replace(s,exact);
   if(/^[−-]?[\d.]+(?: (?:mm|cm|m|ft|in)|′ [\d.]+″) calc\.$/.test(s))return text.replace('calc.','हिसाब से');

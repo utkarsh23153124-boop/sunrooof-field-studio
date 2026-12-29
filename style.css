@@ -936,7 +936,7 @@ label.inline-check {display:flex;align-items:center;gap:8px}
   #board [data-route-label] {cursor:pointer;pointer-events:all}
   #board [data-route-label]:hover {fill:#097761;text-decoration:underline}
   #inkStart {margin-top:8px;padding:0 10px;background:#f7f6f2;border-radius:10px}
-  #inkStart summary {cursor:pointer;padding:11px 0}
+  #inkStart strong {display:block;font-size:13px;padding:6px 0}
   #inkStart .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:10px}
   @media screen and (max-width:760px), screen and (max-width:950px) and (max-height:500px) {
     .drawing-route .heading {display:none}
@@ -1740,7 +1740,7 @@ dialog.product-gap {width:min(380px,calc(100% - 24px));padding:20px;background:w
 #edgeFlip {flex:none;padding:6px 12px;background:white}
 #edgeSize {color:#165349;font-size:14px;font-weight:650}
 #pipeDetails {margin:12px 0}
-#pipeDetails summary {padding:10px 0;font-size:14px;color:#164c43}
+#pipeDetails strong {display:block;padding:10px 0;font-size:14px;color:#164c43}
 .pipe-offset {padding:6px 0}
 @media screen and (max-height:500px) {
   #library[open] {display:block;overflow:auto}

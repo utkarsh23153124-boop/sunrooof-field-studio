@@ -1,4 +1,5 @@
-import {authKey,account,fields,pushRoom,editRecord,acknowledge,outbox,documentActions,receiptOnly} from './cloud-store.js';
+import {pendingCount,deviceFileCount,copyMedia,relinkPending} from './media-store.js';
+import {authKey,account,fields,pushRoom,editRecord,forkRecord,acknowledge,outbox,documentActions,receiptOnly} from './cloud-store.js';
 import {readRooms,decodeDraft} from './survey-storage.js';
 
 const url='https://wbigfnfbsicctulpjawt.supabase.co';
@@ -47,11 +48,48 @@ export function connect(ctx){
   const client=window.supabase.createClient(url,publishable,{
     auth:{storageKey:authKey,detectSessionInUrl:callback,flowType:'implicit'},
     global:{fetch:(input,init={})=>{
-      if(String(input).includes('/rest/v1/')&&(!uid||account()!==uid))
+      if(/\/(rest|storage)\/v1\//.test(String(input))&&(!uid||account()!==uid))
         return Promise.reject(Error('Account changed. Reload Field Studio.'));
       return fetch(input,{...init,signal:init.signal||AbortSignal.timeout(20000)});
     }}
   });
+  let role='',pendingFiles=0;
+  async function countFiles(){
+    pendingFiles=await pendingCount(uid).catch(()=>0);
+    paint();
+  }
+  const media={
+    countFiles,
+    async role(){
+      const email=JSON.parse(localStorage.getItem(authKey))?.user?.email;
+      const staff=unwrap(await client.from('field_staff').select('role').eq('email',email.toLowerCase()).maybeSingle());
+      role=staff?.role||'';
+      if(!role)throw Error('Check staff access.');
+      store.setItem('site-role',role);
+      return role;
+    },
+    async list(id){
+      const rows=[];
+      for(;;){
+        const page=unwrap(await client.from('field_media').select('*').eq('room_id',id)
+          .order('created_at',{ascending:false}).order('id').range(rows.length,rows.length+99));
+        rows.push(...page);
+        if(page.length<100)return rows;
+      }
+    },
+    async find(id){return unwrap(await client.from('field_media').select('*').eq('id',id).single());},
+    async put(path,blob){
+      const room=findRecord(path.split('/')[0]);
+      if(!room||local(room.key)?.sync?.pending)throw Error('Waiting for room sync.');
+      return unwrap(await client.storage.from('field-media').upload(path,blob,{contentType:'application/octet-stream'}));
+    },
+    async get(path){return unwrap(await client.storage.from('field-media').download(path));},
+    async publish(record){
+      const room=findRecord(record.room_id);
+      if(!room||local(room.key)?.sync?.pending)throw Error('Waiting for room sync.');
+      unwrap(await client.from('field_media').insert(record));
+    }
+  };
   const index=()=>readRooms(store.getItem(roomsKey),firstKey).rooms;
   const local=key=>JSON.parse(store.getItem(key));
   const scan=()=>outbox(index(),local);
@@ -96,7 +134,7 @@ export function connect(ctx){
     const issue=failure?'Check the local save before leaving.':stale?changed:problem||
       (damaged.length?'Check saved data for '+damaged.map(r=>r.name).join(', '):'');
     badge.textContent=failure?'Not saved':conflicts.size?'Conflict':stale?'Update':!navigator.onLine?'Offline':
-      rejected.size?'Check room':problem?'Retry':running?'Syncing':n?n+' pending':damaged.length?'Check rooms':checking?'Checking':
+      rejected.size?'Check room':problem?'Retry':running?'Syncing':n?n+' pending':pendingFiles?pendingFiles+' files pending':damaged.length?'Check rooms':checking?'Checking':
       active&&sync&&stamp(sync)===verified?'Synced':'Cloud';
     badge.setAttribute('aria-label','Cloud rooms · '+badge.textContent);
     badge.title=issue||'Cloud rooms · '+badge.textContent;
@@ -112,6 +150,11 @@ export function connect(ctx){
         if(!record?.sync?.pending||conflicts.has(room.key))continue;
         if(rejected.get(room.key)?.mutation===record.sync.mutation)continue;
         rejected.delete(room.key);
+        if(record.sync.mediaSource){
+          await relinkPending(uid,record.sync.mediaSource,record.sync.id);
+          if(account()!==uid||leaving||!navigator.onLine)break;
+          if(local(room.key)?.sync?.mutation!==record.sync.mutation){again=true;continue;}
+        }
         const result=await pushRoom(client,room,record);
         if(!result){conflicts.add(room.key);continue;}
         const before=store.getItem(room.key);
@@ -309,6 +352,7 @@ export function connect(ctx){
       backups=pending;
       if(pending.length||damaged.length)warning='Some rooms are pending or unreadable. Signing out will remove their device copies. Back up your work first.';
     }catch{warning='Room storage is unreadable. Signing out removes the device copies.';}
+    if(await pendingCount(uid).catch(()=>0))warning+=' Site files are still on this device. Reconnect and finish uploading before signing out.';
     if(!navigator.onLine)warning+=' Offline sign-out only removes this browser session. It cannot revoke the server session.';
     if(!warning)return endSession();
     show('Sign out on this device?');
@@ -340,6 +384,8 @@ export function connect(ctx){
     if(!data||!Array.isArray(data.actions)||data.actions.length>2000||typeof name!=='string'||!name.trim()||name.length>64)
       throw Error('Invalid room. Your current drawing is unchanged.');
     const {actions}=decodeDraft(JSON.stringify({actions:documentActions(data),history:[]}));
+    if(sync&&scan().pending.some(room=>local(room.key)?.sync?.mediaSource===sync.id))
+      throw Error('Finish syncing the new room before opening the original.');
     const matched=sync&&findRecord(sync.id);
     const k=matched?.key||'field-room-'+crypto.randomUUID();
     const prev=store.getItem(k),current=JSON.parse(prev)?.sync;
@@ -358,6 +404,7 @@ export function connect(ctx){
     verified=stamp(sync);newer=null;
     if(!quiet)dialog.close();
     schedule();
+    return JSON.parse(raw).sync.id;
   }
   async function openRemote(row,version){
     const token=epoch;
@@ -372,6 +419,24 @@ export function connect(ctx){
     const open=button(row.title,()=>openRemote(row),'open-room');
     open.append(el('small','v'+row.revision+' · '+new Date(row.updated_at).toLocaleString()));
     item.append(open);
+    if(row.designer)open.append(el('small','Designer · '+row.designer));
+    if(role==='admin'){
+      const panel=el('details'),email=field('Designer email','email','off');
+      email.lastChild.required=false;
+      email.lastChild.value=row.designer||'';
+      panel.append(el('summary','Assign designer'),email,hint('Clear the email to remove access.'),button('Save assignment',async()=>{
+        guard();
+        const designer=email.lastChild.value.trim().toLowerCase()||null;
+        if(!email.lastChild.reportValidity()||designer===row.designer)return;
+        const localRoom=findRecord(row.id);
+        if(localRoom&&local(localRoom.key)?.sync?.pending)throw Error('Sync this room first.');
+        if(!confirm((designer?'Share this drawing and private site files with '+designer:'Remove the designer')+' for '+row.title+'?'))return;
+        unwrap(await client.from('field_rooms').update({designer,revision:row.revision+1,mutation:crypto.randomUUID()})
+          .eq('id',row.id).eq('revision',row.revision).select('id').single());
+        await dashboard();
+      }));
+      item.append(panel);
+    }
     if(row.revision>1){
       const more=el('details');
       more.append(el('summary','History'));
@@ -404,7 +469,15 @@ export function connect(ctx){
     try{
       for(const r of readRooms(localStorage.getItem(roomsKey),firstKey).rooms){
         if(!localStorage.getItem(r.key))continue;
-        panel.append(button('Copy · '+r.name,()=>install(r.name,JSON.parse(localStorage.getItem(r.key)))));
+        panel.append(button('Copy · '+r.name,async()=>{
+          const files=['admin','surveyor'].includes(role)&&await deviceFileCount(r.key);
+          const include=files&&confirm('Include '+files+' private site files with this room? Cancel copies just the drawing.');
+          const id=install(r.name,JSON.parse(localStorage.getItem(r.key)));
+          if(include){
+            try{await copyMedia(r.key,uid,id);countFiles();ctx.syncMedia();}
+            catch{alert('Drawing copied. Site files stayed in the original device room. Check device space.');}
+          }
+        }));
       }
     }catch{panel.append(hint('Check your device room backups.'));}
     return panel.childElementCount>1?panel:null;
@@ -432,6 +505,9 @@ export function connect(ctx){
       const staff=unwrap(await client.from('field_staff').select('role').eq('email',email.toLowerCase()).maybeSingle());
       if(token!==epoch)return;
       if(!staff){active=false;verified='';throw Error('Staff access unavailable. Check your account with the admin.');}
+      role=staff.role;
+      if(pendingFiles)list.before(button('Retry site uploads · '+pendingFiles,()=>ctx.syncMedia()));
+      heading.append(el('small',' · '+({admin:'Admin',surveyor:'Site survey',designer:'Designer review'})[role]));
       if(staff.role==='admin'){
         const panel=el('details'),link=el('input'),result=el('div');
         link.type='url';link.placeholder='Paste quotation link';link.setAttribute('aria-label',link.placeholder);
@@ -473,7 +549,7 @@ export function connect(ctx){
             guard();
             const before=store.getItem(k),record=JSON.parse(before);
             if(!record?.sync?.pending)return dashboard();
-            const raw=editRecord(record,null,uid);
+            const raw=forkRecord(record,uid);
             store.setItem(k,raw);ctx.acknowledge(k,before,raw);
             conflicts.delete(k);await dashboard();
           }));
@@ -562,5 +638,5 @@ export function connect(ctx){
       response.status===403?'Only the admin who created this link can change it.':'Could not save the link. Check your connection and try again.')),{status:response.status});
     return body;
   }
-  return {schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals};
+  return {media,schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals};
 }

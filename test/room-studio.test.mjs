@@ -42,3 +42,16 @@ test('Proposal accepts an optional bounded JPEG panorama and keeps old still-onl
   }
   assert.throws(()=>proposalImage('A','',jpeg));
 });
+
+test('Client daylight previews accept only bounded, complete JPEG pairs and valid starting states',()=>{
+  const jpeg='data:image/jpeg;base64,/9j/AA==';
+  const frames=Array(8).fill(jpeg),base={frames,index:2,open:false};
+  for(const view of [base,{frames:frames.concat(frames),index:0,open:true}]){
+    assert.deepEqual(proposalImage('Room',jpeg,undefined,{...view,privateNotes:'omit'}).daylight,view);
+  }
+  for(const bad of [null,{}, {...base,index:4},{...base,index:.2},{...base,open:true},{...base,open:0},
+    {...base,frames:frames.slice(1)},{...base,frames:['bad',...frames.slice(1)]},
+    {...base,frames:Array(8).fill(jpeg+'x'.repeat(120000))}]){
+    assert.throws(()=>proposalImage('Room',jpeg,undefined,bad));
+  }
+});

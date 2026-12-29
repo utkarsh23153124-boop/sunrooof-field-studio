@@ -1,4 +1,5 @@
-import {labelTransform,viewSide,screenAngle} from './plan-view.js';
+import {snapGuides} from './plan-measure.js';
+import {labelTransform,viewSide,screenAngle,screenScale} from './plan-view.js';
 // All boxes are in the measured room's reference frame, in mm. Keep the
 // original box immutable so pointer cancellation and undo are lossless.
 const eps=1e-6;
@@ -27,6 +28,30 @@ export function markError(room,regions,index,b){
   return other<0?'':'Overlap with Area '+(other+1)+'. Keep the areas separate.';
 }
 
+// A wall-gap edit can translate one frame or an entire set. Use the original
+// membership, so a large move cannot accidentally adopt a neighbouring mark.
+// Keep a shared mark fixed when only one of its frames is being adjusted.
+export function translatedMarks({room,regions=[]},before,after){
+  if(!regions.length||before.length!==after.length)return {regions};
+  const moved=regions.map(box=>{
+    let delta;
+    for(const [i,u] of before.entries()){
+      if(!contains(box,{x:u.x+u.w/2,y:u.y+u.h/2}))continue;
+      const v=after[i],dx=v.x-u.x,dy=v.y-u.y;
+      if(u.w!==v.w||u.h!==v.h||delta&&(Math.abs(dx-delta.dx)>eps||Math.abs(dy-delta.dy)>eps))return box;
+      delta={dx,dy};
+    }
+    if(!delta||Math.abs(delta.dx)+Math.abs(delta.dy)<eps)return box;
+    return dragMark(room,box,'move',delta.dx,delta.dy);
+  });
+  for(const [i,box] of moved.entries()){
+    if(box===regions[i])continue;
+    const error=markError(room,moved,i,box);
+    if(error)return {regions:moved,error};
+  }
+  return {regions:moved};
+}
+
 function grips(box,scale){
   return Object.entries(handles).flatMap(([name,[x,y]])=>{
     if((x===.5&&box.w*scale<50)||(y===.5&&box.h*scale<50))return [];
@@ -49,32 +74,45 @@ export function markHit(regions,index,p,scale,touch){
 export function markEditor({state,clearSaved,panel,board,world,measure,button,words,put,inputMm,unit,paint,point}){
   const {frame,regions,redo,marks}=state;
   const room=frame.room;
-  state.setMarks=(next,index)=>{
+  state.setMarks=(next,index,frames)=>{
+    let adjusted=null,active=0;
+    if((frames||state.adjusted)&&next.length){
+      adjusted=frames||state.changeAreas(next,state.units);
+      const issue=state.checkAreas(next,adjusted).issues[0];
+      if(issue){describe(selected(),issue+' Original area kept.');return;}
+      const box=next[index];
+      active=Math.max(0,adjusted.findIndex(u=>contains(box,{x:u.x+u.w/2,y:u.y+u.h/2})));
+    }
     state.recordDesign();
-    marks.index=Math.max(0,index);
     if(!next.length)clearSaved?.();
-    redo({regions:next,selectedByUser:next.length>=regions.length,picking:!next.length,billing:next.length>1?state.billing:'',active:0},undefined,false);
+    redo({regions:next,adjusted,marks:{index:Math.max(0,index)},areaSelected:true,selectedByUser:next.length>=regions.length,
+      picking:!next.length,billing:next.length>1?state.billing:'',active},undefined,false);
   };
   const tools=words('div','');tools.className='area-tools';
   panel.append(tools);
   if(state.picking){
     const hint=words('p','Drag an area or tap two opposite corners.');hint.id='markHint';hint.setAttribute('role','status');
-    state.stopPicking=()=>redo({mode:regions.length?'marked':'auto',picking:false});
+    if(state.extending){
+      tools.classList.add('next-prompt');
+      tools.append(words('strong','Mark the next area'));
+    }
+    state.stopPicking=()=>state.extending?state.cancelNextArea():redo({mode:regions.length?'marked':'auto',picking:false});
     tools.append(hint,button('Cancel',state.stopPicking));
 
     return;
   }
   marks.index=clamp(marks.index,0,regions.length-1);
-  const selected=()=>regions[marks.index];
+  const boxes=()=>state.resizingArea?.boxes||regions;
+  const selected=()=>boxes()[marks.index];
   const selector=words('select','');selector.setAttribute('aria-label','Selected area');
   regions.forEach((r,i)=>selector.add(new Option('Area '+(i+1),String(i))));
   selector.value=String(marks.index);
   const size=words('strong',''),hint=words('p','');
+  const cancel=button('Cancel resize',()=>state.cancelResize());
+  cancel.hidden=true;cancel.className='cancel-resize';
   hint.className='mark-hint';hint.setAttribute('role','status');
   if(regions.length>1)tools.append(selector);
-  tools.append(size,button('+ Area',()=>redo({picking:true})));
-
-  if(regions.length)tools.append(button('Clear',()=>state.setMarks([],0)));
+  tools.append(size,cancel);
   const details=words('details','');details.className='mark-precise';
   const form=words('form','');
   details.append(words('summary','Edit size & position'),form);
@@ -102,11 +140,12 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
   orientFields();
   form.append(originHint,message,
     button('Remove area',()=>state.setMarks(regions.filter((_,i)=>i!==marks.index),Math.min(marks.index,regions.length-2))),apply);
+  if(regions.length>1)details.append(button('Clear all areas',()=>state.setMarks([],0)));
   const dimensions=b=>measure(b.w)+' × '+measure(b.h);
   const describe=(b,error='')=>{
     size.textContent=dimensions(b);
     hint.classList.toggle('error',!!error);
-    hint.textContent=error||'Drag a dot to resize or drag inside to move.';
+    hint.textContent=error||(state.adjusted?'Drag the edge to move the area. Drag a dot to resize.':'Drag a dot to resize or drag inside to move.');
   };
   function sync(){
     selector.value=String(marks.index);message.textContent='';
@@ -114,7 +153,50 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
     for(const k of keys)put(inputs[k],selected()[k]);
   }
   sync();
-  const replace=b=>state.setMarks(regions.map((r,i)=>i===marks.index?b:r),marks.index);
+  state.cancelResize=()=>{
+    state.resizingArea=null;
+    cancel.hidden=true;selector.disabled=false;
+    panel.classList.remove('refitting');
+    sync();state.restoreAreas?.();
+  };
+  const replace=async b=>{
+    const index=marks.index,old=regions[index];
+    const next=regions.map((r,i)=>i===index?b:r);
+    if(!state.resizingArea&&state.units?.length&&old.w===b.w&&old.h===b.h){
+      state.setMarks(next,index,state.changeAreas(next,state.units));return;
+    }
+    if(!state.adjusted||!state.refitArea){
+      state.setMarks(next,index);return;
+    }
+    if(same(old,b)){state.cancelResize();return;}
+    // Keep a no-fit rectangle editable. The last valid layout stays saved
+    // until a replacement passes wall, clearance and height checks.
+    const request=state.resizingArea={boxes:next};
+    panel.classList.add('refitting');
+    cancel.hidden=false;selector.disabled=true;
+    panel.scrollTop=0;
+    sync();hint.textContent='Finding a fit…';
+    state.previewArea(index);state.repaint();paint();
+    try{
+      const frames=await state.refitArea(next,index);
+      if(state.resizingArea!==request||state.markPress||!tools.isConnected)return;
+      if(frames){
+        panel.classList.remove('refitting');
+        state.setMarks(next,index,frames);return;
+      }
+      // A manually shifted layout can fit even if the search missed it.
+      const shifted=state.changeAreas(next,state.units);
+      if(!state.checkAreas(next,shifted).issues.length){
+        panel.classList.remove('refitting');
+        state.setMarks(next,index,shifted);return;
+      }
+      request.failed=true;
+      describe(b,'No frame fits yet. Enlarge this area or move it.');paint();
+    }catch(err){
+      if(state.resizingArea!==request||!tools.isConnected)return;
+      request.failed=true;describe(b,err.message);paint();
+    }
+  };
   form.onsubmit=e=>{
     e.preventDefault();
     const b=Object.fromEntries(keys.map(k=>[k,inputMm(inputs[k])]));
@@ -126,15 +208,15 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
   state.selectMark=(index,focus=true)=>{
     if(focus&&index>=0)state.selectTarget();
     if(index===marks.index||index<0)return;
-    marks.index=index;sync();paint();
+    marks.index=index;state.syncCommands?.();sync();paint();
     if(focus&&state.units){
       const i=state.units.findIndex(u=>contains(selected(),{x:u.x+u.w/2,y:u.y+u.h/2}));
       if(i!==-1)state.focusUnit(i);
     }
   };
   selector.onchange=()=>state.selectMark(Number(selector.value));
-  const scale=()=>board.getScreenCTM().a;
-  const hit=e=>markHit(regions,marks.index,frame.local(point(e)),scale(),e.pointerType==='touch');
+  const scale=()=>screenScale(board.getScreenCTM());
+  const hit=e=>markHit(boxes(),marks.index,frame.local(point(e)),scale(),e.pointerType==='touch');
   state.markCursor=e=>{
     const handle=hit(e)?.handle;
     if(!handle||handle==='move'){board.style.cursor=handle||'';return;}
@@ -145,19 +227,33 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
   state.startMark=e=>{
     const match=hit(e);
     if(!match)return false;
-    state.selectMark(match.index);
+    if(state.resizingArea&&match.index!==marks.index)return false;
+    if(!state.resizingArea)state.selectMark(match.index);
     state.markPress={id:e.pointerId,handle:match.handle,start:selected(),origin:frame.local(point(e)),
       clientX:e.clientX,clientY:e.clientY};
     return true;
   };
-  const reset=()=>{
+  const reset=(repaint=true)=>{
+    if(state.markPress?.handle==='move'&&state.units)state.previewMove?.(state.units);
     state.markPress=null;
-    document.body.classList.remove('editing-mark');
-    paint();
+    document.body.classList.remove('moving-mark','editing-mark');
+    if(repaint)paint();
   };
   state.cancelMark=()=>{
     if(!state.markPress)return;
-    reset();describe(selected());
+    reset();if(state.resizingArea)replace(selected());else describe(selected());
+  };
+  // Hand the visible box directly to the fitting pass. Never repaint the
+  // saved dimensions between releasing the grip and showing the pending fit.
+  state.finishResize=()=>{
+    const d=state.markPress;
+    if(!d?.box||d.error||same(d.box,d.start)){
+      state.cancelMark();
+      if(d?.error&&!state.resizingArea)describe(selected(),d.error+' Original area kept.');
+      return;
+    }
+    reset(false);
+    replace(d.box);
   };
   state.moveMark=(e,finish)=>{
     const d=state.markPress,p=frame.local(point(e));
@@ -165,20 +261,34 @@ export function markEditor({state,clearSaved,panel,board,world,measure,button,wo
     if(!d.box&&!moved){
       if(finish){
         reset();
+        if(state.resizingArea){replace(selected());return;}
         const i=state.units?.findIndex(u=>contains(u,p))??-1;
-        if(i>=0)state.focusUnit(i);
+        if(i>=0){state.selectTarget(true,true);state.focusUnit(i);}
       }
       return;
     }
     d.box=dragMark(room,d.start,d.handle,Math.round(p.x-d.origin.x),Math.round(p.y-d.origin.y));
+    if(state.guides?.length&&!e.altKey){
+      const dx=d.box.x-d.start.x,dy=d.box.y-d.start.y;
+      const frames=d.handle==='move'?(state.units||[]).filter(u=>state.areaFor(u)===marks.index)
+        .map(u=>({...u,x:u.x+dx,y:u.y+dy})):[];
+      d.box=snapGuides(state.guides,d.box,room,7/scale(),d.handle,frames);
+    }
     d.error=markError(room,regions,marks.index,d.box);
     describe(d.box,d.error);
     if(!finish){
+      if(d.handle==='move'&&state.units){
+        const boxes=regions.map((b,i)=>i===marks.index?d.box:b);
+        state.previewMove?.(state.changeAreas(boxes,state.units));
+        document.body.classList.add('moving-mark');
+      }
       document.body.classList.add('editing-mark');paint();return;
     }
+    if(d.handle!=='move'){state.finishResize();return;}
     reset();
-    if(d.error){describe(selected(),d.error+' Original area kept.');return;}
+    if(d.error){if(state.resizingArea)replace(selected());else describe(selected(),d.error+' Original area kept.');return;}
     if(!same(d.box,d.start))replace(d.box);
+    else if(state.resizingArea)replace(selected());
     else describe(selected());
   };
   state.drawGrips=(group,box)=>{

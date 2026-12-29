@@ -35,6 +35,7 @@ test('openings and rough objects follow their wall until independently measured'
   const copy=openRoomFile(roomFile('Room',[...room,details,column])).actions.at(-1);
   assert.deepEqual([copy.height,copy.gap,copy.width,copy.approximate],[3200,0,500,true]);
   assert.deepEqual(pending(ws,[copy]).filter(x=>x.target==='object').map(x=>x.field),['approximate']);
+  assert.equal(pending(ws,[copy]).find(x=>x.field==='approximate').blocking,true);
 });
 
 test('unknown marks survive transfer, block finish and have no inferred footprint',()=>{

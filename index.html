@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fdfcff"><link rel="icon" href="field-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="field-180.png"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="guidance.css"><link rel="stylesheet" href="laptop.css"><link rel="stylesheet" href="room-studio.css"><link rel="stylesheet" href="workspace.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#172724"><link rel="icon" href="field-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="field-180.png"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="guidance.css"><link rel="stylesheet" href="laptop.css"><link rel="stylesheet" href="room-studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="daylight.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="site-media.css"></head>
 <body>
 <header class="topbar">
   <div class="brand"><svg viewBox="130 870 1760 235" role="img" aria-label="Sunrooof"><image href="brand/wordmark.png" width="2000" height="2000"/></svg></div>
@@ -23,17 +23,18 @@
       <details class="survey-menu" id="surveyMenu"><summary aria-label="Room settings"><span>Room settings</span><svg class="phone-settings" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></summary><div class="survey-menu-panel">
         <label class="scope-pick">Survey area <select id="surveyScope"><option value="room">Whole room</option><option value="passage">Open passage / area</option><option value="wall">Single wall</option><option value="fragment">Partial measurement</option></select></label><button id="zones">Ceiling levels</button><button id="connections">Shared walls</button><button id="roomDetails">Site details</button><button id="linkPre" hidden>Match approved layout</button><button id="layout" hidden>Sunrooof preview ↗</button>
       </div></details>
-      <button type="button" id="planNow" hidden>Sunrooof</button>
+      <button type="button" id="planNow" hidden><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM9 5v14m6-14v14M3 12h18"/></svg>Sunrooof</button>
+      <button type="button" id="planMeasure" title="Measure on plan (M)" aria-pressed="false" aria-keyshortcuts="M"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 16 16 2l6 6L8 22zM13 5l3 3m-6 0 2 2m-5 1 3 3m-6 0 2 2"/></svg>Measure</button>
       <button type="button" id="closePlan" hidden>Back to survey</button>
-      <button id="handoff" class="primary">Finish<span class="survey-word"> survey</span> <span id="finishCount" hidden></span></button>
+      <button id="handoff" class="primary"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Finish<span class="survey-word"> survey</span> <span id="finishCount" hidden></span></button>
     </div>
   </div>
   <div class="workspace">
     <aside class="tools" aria-label="Drawing tools"><h2>Drawing tools</h2>
       <div id="primaryTools">
         <div class="starters"><h3>Room shapes</h3><div id="startShapes" class="shape-pick"></div></div>
-        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Custom shape</button><button id="frontView" hidden>Wall front view</button><button id="separateFace">Separate wall face</button></div></div>
-        <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div><button id="routeTool" type="button">Duct / pipe route</button></div>
+        <div class="tool-group"><h3>Boundary</h3><div id="boundaryTools"><button id="outlineTool">Custom shape</button><button id="frontView" hidden><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 20h18V4H3zM7 20V9h6v11m3-11h2v4h-2z"/></svg><span>Wall front view</span></button><button id="separateFace"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M4 20V5l16-2v18L4 20zM9 5v15"/></svg>Separate wall face</button></div></div>
+        <div class="tool-group"><h3>Site objects</h3><div id="objectTools"></div><button id="routeTool" type="button"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 5h6a6 6 0 0 1 6 6v2a2 2 0 0 0 2 2h4v4h-4a6 6 0 0 1-6-6v-2a2 2 0 0 0-2-2H3z"/></svg>Duct / pipe route</button></div>
       </div>
       <button id="more">All objects <span aria-hidden="true">＋</span></button>
     </aside>
@@ -45,7 +46,7 @@
       <select id="sketchDirection" aria-label="Wall direction while sketching" hidden><option value="auto">Auto</option><option value="straight">Straight</option><option value="tilt">Tilted</option></select>
       <div id="drawingKey" hidden></div>
       <button id="speakPlan" aria-label="Speak" type="button" hidden><svg width="15" height="17" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="1" width="6" height="11" rx="3"/><path d="M2 8a7 7 0 0 0 14 0M9 15v4m-4 0h8"/></svg>Speak</button>
-      <button type="button" id="room3d" aria-label="3D room preview" aria-haspopup="dialog">3D</button><span id="sketchTip" aria-live="polite"></span>
+      <button type="button" id="room3d" aria-label="3D room preview" aria-haspopup="dialog">3D</button><button id="siteOpen" type="button" hidden aria-label="Site photos and video" title="Site photos and video"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Site photos</span></button><span id="sketchTip" aria-live="polite"></span>
       <button id="markSpot" type="button" hidden>+ Mark</button>
     </div>
     <div class="canvas">
@@ -57,9 +58,9 @@
           <path d="M17 65h61m-61-4v8m61-8v8M8 21v36m-4-36h8m-8 36h8" stroke="#a56937"/>
         </svg>
         <h3>Draw your room</h3><p>Start with a rectangle or swipe to draw the first wall.</p>
-        <button id="box" class="primary"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 9H25V27H4ZM4 3v3m0-1.5h21M25 3v3M28 9h3m-1.5 0v18M28 27h3"/></svg><span>Rectangular room</span><small>Enter width and length</small></button>
-        <button id="roomShapes"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 5h11v12h13v10H4Z M8 9h3v12h13v2H8Z"/></svg><span>Choose a shape</span><small>Square, L, U and more</small></button>
-        <button id="firstWall" hidden><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 23h5v5H4ZM4 4h5v5H4ZM23 4h5v5h-5ZM6.5 9v14M9 6.5h14M25.5 9v3m0 4v3m0 4v3"/></svg><span>Add first wall</span></button>
+        <button id="box" class="primary"><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="#d6ded7" d="M79,29 159,65.8 99,93.4 19,56.6Z" stroke="none"/><path fill="#d3dad0" d="M19,53.6 19,55.6 99,92.4 99,90.4 99,92.4 99,92.4 159,64.8 159,62.8Z"/><path fill="#fffef9" d="M79,26 159,62.8 99,90.4 19,53.6Z"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 154.5,64.87 154.5,42.87 79,8.14Z"/><path fill="#e1ede7" d="M154.5,64.87 159,62.8 159,40.8 154.5,42.87Z"/><path fill="#f4f8f4" d="M79,8.14 154.5,42.87 159,40.8 83.5,6.07Z"/><g stroke="#ac7735" stroke-width="1.4"><path d="M12 66l80 37m-80-41v8m80 29v8M108 103l51-24m0-4v8M108 99v8"/></g></svg><span>Rectangular room</span><small>Enter width and length</small></button>
+        <button id="roomShapes"><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="#d6ded7" d="M79,29 119,47.4 89,61.2 129,79.6 99,93.4 19,56.6Z" stroke="none"/><path fill="#d3dad0" d="M19,53.6 19,55.6 99,92.4 99,90.4 99,92.4 99,92.4 129,78.6 129,76.6Z"/><path fill="#fffef9" d="M79,26 119,44.4 89,58.2 129,76.6 99,90.4 19,53.6Z"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 114.5,46.47 114.5,24.47 79,8.14Z"/><path fill="#e1ede7" d="M114.5,46.47 119,44.4 119,22.4 114.5,24.47Z"/><path fill="#f4f8f4" d="M79,8.14 114.5,24.47 119,22.4 83.5,6.07Z"/><path fill="#c6dfd5" d="M110,44.4 80,58.2 80,36.2 110,22.4Z"/><path fill="#e1ede7" d="M80,58.2 84.5,60.27 84.5,38.27 80,36.2Z"/><path fill="#f4f8f4" d="M110,22.4 80,36.2 84.5,38.27 114.5,24.47Z"/><path fill="#9bbfb4" d="M84.5,60.27 124.5,78.67 124.5,56.67 84.5,38.27Z"/><path fill="#e1ede7" d="M124.5,78.67 129,76.6 129,54.6 124.5,56.67Z"/><path fill="#f4f8f4" d="M84.5,38.27 124.5,56.67 129,54.6 89,36.2Z"/><g stroke="#ac7735" stroke-width="1.4"><path d="M12 66l80 37m-80-41v8m80 29v8M108 103l30-14m0-4v8M108 99v8"/></g></svg><span>Choose a shape</span><small>Square, L, U and more</small></button>
+        <button id="firstWall" hidden><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="none" d="M19,53.6 99,90.4 159,62.8" stroke-dasharray="3 4"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 154.5,64.87 154.5,42.87 79,8.14Z"/><path fill="#e1ede7" d="M154.5,64.87 159,62.8 159,40.8 154.5,42.87Z"/><path fill="#f4f8f4" d="M79,8.14 154.5,42.87 159,40.8 83.5,6.07Z"/><g stroke="#ac7735" stroke-width="1.4"><circle cx="19" cy="53.6" r="3.45" fill="white" stroke-width="2"/><circle cx="99" cy="90.4" r="3.45" fill="white" stroke-width="2"/><circle cx="159" cy="62.8" r="3.45" fill="white" stroke-width="2"/><path d="M74 58l11 5 12-27-10-4z" fill="#eac684"/><path d="M74 58l1 12 10-7Z" fill="#fff7e6"/><path d="M87 32l3-6 10 4-3 6Z" fill="#32574e"/></g></svg><span>Add first wall</span><small>Measure one wall at a time</small></button>
       </div>
       <output id="snapHint" hidden></output><div class="scale" aria-label="Drawing scale"><span id="scaleRule"></span><b id="planUnit"></b></div><div class="zoom">
 <button type="button" id="thumbUndo" class="thumb" aria-label="Undo last change">↶</button><button type="button" id="thumbRedo" class="thumb" aria-label="Redo last change">↷</button>
@@ -93,13 +94,14 @@
           <div class="ink-choices"><button type="button" id="inkWall">To wall</button></div>
         </form>
         <p id="inkHint" role="status"></p>
+        <section id="inkStart" hidden><strong></strong><div class="pair"></div><button type="button" id="inkDirections" aria-expanded="false">Change directions</button>
+          <div class="ink-start-actions"><button type="button" id="inkResetStart">Back</button><button type="button" class="primary" id="inkConfirmStart">Use this start</button></div></section>
+        <button type="button" hidden id="inkEditStart">Edit start</button>
         <details id="inkDetails" hidden><summary>Measurements</summary>
           <div class="dock-title" id="lengthTitle">Run lengths</div>
           <div id="inkLegs" aria-label="Edit distances"></div>
-          <div class="dock-title">Wall gaps</div>
-          <div id="inkGaps"></div>
-          <details id="inkStart" hidden><summary></summary><div class="pair"></div></details>
         </details>
+        <div id="inkGaps" aria-label="Wall gaps"></div>
       </section>
       <section id="liveGaps" hidden aria-label="Distances to wall faces">
         <section id="headDock" hidden aria-label="Sprinkler placement">
@@ -108,7 +110,7 @@
           <div id="headWalls"></div>
           <div class="head-row"><button type="button" id="headDetails">Type &amp; height</button><button type="button" id="headFlip">Flip</button><button type="button" id="headRepeat">Repeat</button><button type="button" id="headRemove">Delete</button></div>
           <div id="headSummary"></div>
-          <label class="inline-check"><input type="checkbox" id="headConfirmed"> Position checked on site</label>
+          <p class="hint">Save confirms the position shown on the plan.</p>
           <p id="headWarning" role="alert"></p>
         </section>
         <section id="outletDock" hidden aria-label="AC outlet placement">
@@ -117,7 +119,7 @@
           <div class="outlet-row outlet-tools"><button id="outletSize" type="button">Size &amp; type</button><button id="outletFace" type="button">Flip side</button><button id="outletCentre" type="button">Centre</button><button id="copyOutlet" type="button">Copy</button><button id="removeOutlet" type="button">Delete</button></div>
           <div id="outletWalls" aria-label="Live wall gaps"><span>Walls</span><span></span><span></span><span></span><span></span></div>
           <div id="outletInfo"></div>
-          <label class="inline-check"><input type="checkbox" id="outletCheck"> Position checked on site</label>
+          <p class="hint">Save confirms the position shown on the plan.</p>
           <p id="outletWarning" role="alert"></p>
         </section>
         <div class="commit-tools"><button id="saveOnPlan" class="primary" type="button" hidden>Save object</button><button id="cancelOnPlan" type="button" hidden>Cancel</button></div><label id="beamAxisLabel" hidden>Direction <select id="beamAxis"><option value="x">Left to right</option><option value="y">Top to bottom</option></select></label><div id="sideTools" hidden>
@@ -193,9 +195,39 @@
 <h2 id="cutTitle">Split at column</h2><label>Crossing<select id="cutTarget"></select></label>
 <p class="hint">The cut removes the full run width between the two column faces. The column stays in place.</p>
 <div id="cutChoices"></div><button value="cancel">Cancel</button></form></dialog>
+<dialog id="siteMedia" aria-labelledby="siteTitle">
+  <header><div><small id="siteMode"></small><h2 id="siteTitle">Site photos &amp; video</h2></div>
+    <button id="siteSwitch" hidden>Designer view</button><button id="siteClose" autofocus>Done</button></header>
+  <div id="siteBody">
+    <div class="site-tools"><select id="siteTarget" aria-label="Choose site object"></select><button id="siteNext">Next photo →</button></div>
+    <section class="site-context">
+      <svg id="siteMap" role="img" aria-label="Selected item on room plan"></svg>
+      <div><strong id="siteAsk"></strong><small id="sitePosition"></small><button id="siteListen">Listen</button></div>
+    </section>
+    <section id="siteCapture">
+      <div class="site-tools">
+        <button id="siteCamera" class="primary">Take photo</button><button id="sitePick">Choose files</button>
+        <button id="siteRecordVideo">Room video</button>
+      </div>
+      <input id="siteLens" type="file" accept="image/*" capture="environment" hidden>
+      <input id="siteGallery" type="file" multiple accept="image/*,audio/*,video/*" hidden>
+      <input id="siteFilm" type="file" accept="video/*" capture="environment" hidden>
+      <div class="site-tools"><button id="siteVoice">Voice note</button><button id="siteWrite">Write note</button></div>
+      <div id="siteNoteBox" hidden><textarea id="siteNote" maxlength="1000" rows="2" aria-label="Site note" placeholder="What is different on site?"></textarea><button id="siteSaveNote">Save note</button></div>
+      <small id="siteHint"></small>
+    </section>
+    <div class="site-line"><span id="siteState" role="status"></span><button id="siteRefresh">Refresh</button></div>
+    <p id="siteError" role="alert" hidden></p>
+    <div id="siteFiles"></div>
+  </div>
+</dialog>
 <dialog id="handoffSheet" aria-labelledby="handoffTitle">
 <div class="panelhead"><h2 id="handoffTitle">Finish survey</h2><button id="handoffClose" autofocus>Close</button></div>
 <div class="guide-summary" role="status"><strong id="finishStatus"></strong><p id="handoffInfo"></p></div>
+<section id="siteChecklist" hidden>
+<div><strong id="sitePrompt">Site photos &amp; video</strong><small id="siteCounts"></small></div>
+<button id="siteStart">Add photos</button><button id="siteVideo">Room video</button>
+</section>
 <div class="finish-actions"><button id="inventory">Confirm site inventory</button><button id="finishDiagonal">Check diagonal</button></div>
 <button id="finishPlan" type="button" hidden>Place SUNROOOF</button>
 <div class="cad-actions">
@@ -235,7 +267,7 @@
     <div id="viewWalk" hidden></div>
     <svg id="orbitRoom" role="img" aria-label="Drag to rotate"></svg>
     <canvas id="roomCanvas" role="img" aria-label="Drag to rotate"></canvas>
-    <button id="orbitInside" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Inside</span></button>
+    <button id="orbitInside" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m5 13 2-4 5-2 4 5h4M12 7l-2 7 5 3 1 5M10 14l-2 5-4 2" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Walk</span></button>
     <span id="roomLoading" role="status">Building 3D view…</span>
   </div>
   <aside id="roomDetail" hidden></aside></div>
@@ -250,6 +282,7 @@
   <span id="roomFallback" hidden>Basic view. Some details and SUNROOOF are unavailable.</span>
   <p id="previewPending">Includes estimated sizes.</p>
   <p id="roomOmitted">Some items are not shown in 3D. Check the plan.</p>
+  <button type="button" class="secondary" id="fixMissingHeight" hidden>Add height</button>
   </div>
 </dialog>
 <dialog id="sheet" aria-labelledby="title"><form id="form"><div class="form-heading"><h2 id="title"></h2><div id="entryTools"></div></div><small id="entryHint"></small><div id="fields"></div><p id="error" role="alert"></p><div class="bar"><button type="button" id="remove" hidden>Remove</button><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>

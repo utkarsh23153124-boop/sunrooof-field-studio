@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acknowledge,editRecord,pushRoom} from '../cloud-store.js';
+import {acknowledge,editRecord,forkRecord,pushRoom} from '../cloud-store.js';
 const draft={actions:[{type:'survey',site:'Pilot',slab:3000}],history:[[]],post:{format:'sunrooof-measured-post-v1',units:'mm',mode:'auto',regions:[],placements:[{code:'CL4A',x:1500,y:600,w:1318,h:1868}]}};
 const make=(data=draft,base=null)=>JSON.parse(editRecord(data,base,'test'));
 test('guest records stay local, authenticated records include durable pending state',()=>{
@@ -116,4 +116,20 @@ test('pending fit can sync only as a review draft with valid limits',async()=>{
     await assert.rejects(pushRoom(bad,{name:'Room'},make({...draft,post:{...post,...change}})),{code:'INVALID_DRAFT'});
     assert.equal(bad.sent,undefined);
   }
+});
+
+test('Keep both versions remembers the local media source until the new room is acknowledged',()=>{
+  const original=make();
+  original.sync.revision=3;
+  const copy=JSON.parse(forkRecord(original,'test'));
+  assert.notEqual(copy.sync.id,original.sync.id);
+  assert.equal(copy.sync.mediaSource,original.sync.id);
+  assert.equal(copy.sync.revision,0);
+  const newer=make(copy,copy.sync);
+  assert.equal(newer.sync.mediaSource,original.sync.id);
+  assert.deepEqual(cloudDocument(newer),{actions:draft.actions,post:draft.post});
+  const received=acknowledge(newer,copy.sync,{revision:1,mutation:copy.sync.mutation});
+  assert.equal(received.sync.pending,true);
+  assert.equal(received.sync.mediaSource,undefined);
+  assert.equal(received.sync.id,copy.sync.id);
 });

@@ -1,5 +1,5 @@
 // Measured solids are independent of material thickness and ornamental geometry.
-import {along, bottomHeight, gapTypes, pipeKinds, featureName, footprint, obstacleClearances} from './model.js';
+import {along, bottomHeight, pipeHeightIssue, gapTypes, pipeKinds, featureName, footprint, obstacleClearances,serviceDiameter} from './model.js';
 import {containsPoint, edgeGap} from './curves.js';
 import {segmentPoints,shape,outline,crossing} from './footprints.js';
 export {outline,slice,crossing} from './footprints.js';
@@ -16,7 +16,7 @@ function elevation(f,plan,objects,h){
   if(['Column','Partition','Wardrobe'].includes(k))return {lo:0,hi:f.height??(f.roomLevel==='full'?h:null)};
   if(['Pool','Stair','Lift','WallFace'].includes(k))return {zone:true};
   const lo=bottomHeight(f,plan.slab,objects);
-  const diameter=pipeKinds.has(k)||k==='Duct'&&f.section==='round'?f.route?.width??f.width:null;
+  const diameter=pipeKinds.has(k)||k==='Duct'&&f.section==='round'?serviceDiameter(f):null;
   const depth=diameter??f.depth;
   const hi=finite(lo)&&depth>0?lo+depth:['Beam','Girder','SunkenSlab'].includes(k)?base:null;
   const mismatch=finite(lo)&&((finite(f.underside)&&Math.abs(lo-f.underside)>.005)||
@@ -49,7 +49,9 @@ export function inspectRoom(plan,objects,h,design){
     const pts=gapTypes.has(kind)?[along(wall,f.run),along(wall,f.run+f.span)]:path?outline(path):footprint(wall,f);
     const item=add({id:'f'+index,label:featureName(f)+' #'+(index+1),kind,f,index,wall,approx:f.approximate||f.positionSource==='placed on plan',
       curved:!!(path?.bulges||path?.radius),...elevation(f,plan,objects,h)},pts);
-    item.reason=diagnose(item,f.localSlab??f.upperLevel??h);
+    item.pipeIssue=pipeHeightIssue(f,plan.slab,objects);
+    item.reason=item.pipeIssue==='low'?'Check low pipe height':diagnose(item,f.localSlab??f.upperLevel??h);
+    if(item.pipeIssue==='invalid'&&!item.reason)item.reason='Check height';
     if(item.reason==='Depth unknown'&&['Fan','Detector','AC','Grille'].includes(kind))item.reason='Fixture depth unknown';
     if(kind==='Sprinkler'&&f.sprinklers?.length){
       item.lo=f.sprinklers[0].level;item.hi=null;item.reason=finite(item.lo)?'':'Measure bottom height';
@@ -137,7 +139,8 @@ export function wallDistances(model,item){
   if(!item?.f||item.host||item.opening||item.zone||item.sprinkler)return [];
   return obstacleClearances(model.plan.walls,model.objects,item.f).gaps.filter(g=>g.end&&finite(g.mm)&&g.mm>=0);
 }
+export const blocksWalking=kind=>['Column','Partition','Wardrobe','Lift','Stair','Pool'].includes(kind);
 export function walkable(model,point){
   if(!containsPoint(model.plan.walls,point))return false;
-  return !model.items.some(a=>['Column','Partition','Wardrobe','Lift','Stair','Pool'].includes(a.kind)&&containsPoint(a.edges,point));
+  return !model.items.some(a=>blocksWalking(a.kind)&&containsPoint(a.edges,point));
 }

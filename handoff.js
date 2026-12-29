@@ -1,7 +1,7 @@
 import {ductClearance} from './guides.js';
 import {measuredBeamDrop,sprinklerIssue,headNames,outletIssue,optionalLevel,catalogue,roomHeight,runKinds,footprint,gapTypes,obstacleClearances,checkStraightBoundary,tapeStillFits,bottomHeight,checkDistance,beamLevel,distance, featureName, origin, verticalFields} from './model.js';
 import {decodeDraft} from './survey-storage.js';
-import {routeHeightGroups} from './model.js';
+import {routeHeightGroups,requireSiteMeasurements,pipeHeightIssue,pipeKinds,serviceDiameter} from './model.js';
 
 export function roomDetails(actions) {
   return actions.find(a=>a.type==='survey') || {type:'survey',site:'',slab:null};
@@ -27,6 +27,8 @@ function objectProblems(walls,objects,f,details,fit){
     else if((f.height??0)+(f.sill??0)>slab+1e-6)warn('height','Top exceeds the '+mm(slab)+' slab height.');
     if(f.kind==='AC'){
       if(bottom!=null&&bottom>slab+1e-6)warn('drop','AC bottom exceeds the '+mm(slab)+' slab height. Check the height reference.');
+    }else if(pipeKinds.has(f.kind)&&bottom!=null&&bottom+serviceDiameter(f)>slab+1e-6){
+      warn('drop','The top of the pipe is above the slab. Check the height and diameter.');
     }else if(bottom!=null&&bottom+(f.depth??0)>slab+1e-6)warn('drop','Top exceeds the '+mm(slab)+' slab height. Check depth and reference.');
     if(f.kind!=='Beam'&&f.kind!=='Girder'&&f.drop!=null&&bottom!=null&&Math.abs(slab-f.drop-bottom)>=.005)
       warn('drop','Underside '+mm(bottom)+' conflicts with slab minus drop '+mm(slab-f.drop)+'.');
@@ -82,7 +84,7 @@ export function reviewRoom(walls, objects, details) {
   for(const [index,f] of objects.entries()) {
     for(const [headIndex,h] of (f.sprinklers||[]).entries()){
       const issue=sprinklerIssue(walls,f,h,details.slab);
-      const missing=[!h.checked?'position':'',h.level==null?'height':''].filter(Boolean);
+      const missing=[!h.checked?'position':'',!Number.isFinite(h.level)||h.level<=0?'height':''].filter(Boolean);
       if(issue||missing.length)items.push({target:'sprinkler',index,headIndex,blocking:true,
         text:headNames[h.type]+' sprinkler '+(headIndex+1)+' · W'+(f.wall+1)+' · '+(issue||'Check '+missing.join(' and '))});
     }
@@ -94,9 +96,12 @@ export function reviewRoom(walls, objects, details) {
     }
     // Clearance is controlled by the bottom level. Do not infer a body
     // thickness from a slab drop or request it again for every service run.
-    const fields=verticalFields(f.kind);
+    const fields=f.openSide?[]:verticalFields(f.kind);
     const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:field==='drop'?(f.kind==='Beam'?'beam drop from slab':'floor to bottom of '+featureName(f)):label.toLowerCase()}));
     const need=(field,label)=>missing.push({field,label});
+    if(pipeHeightIssue(f,details.slab,objects)==='low')
+      items.push({target:'height',index,blocking:true,field:'drop',text:featureName(f)+' · '+mm(bottomHeight(f,details.slab,objects))+' above floor. Check the pipe height.'});
+    if(f.kind==='Duct'&&f.section!=='round'&&!(f.depth>0))need('depth','duct thickness');
     if(f.kind==='SunkenSlab'&&!missing.length&&(!Number.isFinite(details.slab)||f.localSlab!=null||f.upperLevel!=null||
       f.heightReading?.from==='beam'||measuredBeamDrop(f,details.slab,objects)==null))need('drop','main slab height and positive sunken slab drop');
     if(f.kind==='Beam'&&measuredBeamDrop(f,details.slab,objects)==null&&
@@ -112,6 +117,7 @@ export function reviewRoom(walls, objects, details) {
     if(f.kind==='Ceiling'&&!['level','exclude'].includes(f.ceilingRole))need('ceilingRole','height reference or keep-out');
     if(f.route?.unknownBend)need('bend','bend size at this turn');
     if(f.pointOnly)need('width','fixture diameter');
+    if(pipeKinds.has(f.kind)&&!(serviceDiameter(f)>0))need('pipeDiameter','outside diameter');
     if(f.approximate)need('approximate','approximate dimensions');
     if(f.positionSource==='placed on plan' || !f.positionSource) need('position','measured position');
     if(f.fitWall && !f.clearanceMeasured) need('offset','measured wall offset');
@@ -122,7 +128,14 @@ export function reviewRoom(walls, objects, details) {
       items.push({text:featureName(f)+' · '+problem+(recorded?' Intentional extension · '+recorded:''),
         target:'object',index,field,blocking:!recorded,canRecord:crosses,recorded:!!recorded});
     }
-    if(missing.length) items.push({...(f.kind==='WallCutout'||['Beam','SunkenSlab'].includes(f.kind)&&missing.some(m=>m.field==='drop')?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
+    // Old drafts remain editable. Apply the same checks as new entries before
+    // planning, even for present but unusable readings such as a zero height.
+    if(!missing.some(m=>!['bend','approximate'].includes(m.field))&&!items.some(item=>item.index===index&&item.blocking&&['height','object'].includes(item.target))){
+      try{requireSiteMeasurements(f,details.slab,objects);}
+      catch(err){items.push({target:'object',index,blocking:true,text:featureName(f)+' · '+err.message});}
+    }
+    const required=gapTypes.has(f.kind)||missing.some(m=>!['bend','approximate'].includes(m.field));
+    if(missing.length) items.push({...(required?{blocking:true}:{}),text:featureName(f)+' on W'+(f.wall+1)+' — check '+missing.map(m=>m.label).join(', ')+'.',target:'object',index,missing});
   }
   return items;
 }
@@ -218,13 +231,14 @@ export function surveyGuide(walls,objects,checks){
     const group=({Structure:'Structure',Openings:'Doors & windows',Services:'AC, pipes & fixtures',Ceiling:'Ceiling & other items'})[catalogue[object.kind].group];
     const context=featureName(object)+' · #'+(check.index+1)+' · W'+(object.wall+1);
     if(!check.missing){add(group,{...check,context});continue;}
+    const combinedPosition=!object.fitWall&&check.missing.some(m=>m.field==='position')&&check.missing.some(m=>m.field==='approximate');
     for(const {field,label} of check.missing){
       if(field==='position'&&object.fitWall&&check.missing.some(m=>m.field==='offset'))continue;
       if(field==='height'&&object.roomLevel==='full'&&checks.some(c=>c.field==='heightRef'))continue;
-      if(field==='position'&&check.missing.some(m=>m.field==='approximate'))continue;
+      if(field==='position'&&combinedPosition)continue;
       const run=field==='drop'&&runs.get(object);
       if(run?.length>1){
-        if(run[0]===object)add(group,{target:'object',index:check.index,field,context,text:'Height or drop · '+run.length+' connected sections'});
+        if(run[0]===object)add(group,{blocking:!!check.blocking,target:'object',index:check.index,field,context,text:'Height or drop · '+run.length+' connected sections'});
         continue;
       }
       const prompt={
@@ -234,7 +248,8 @@ export function surveyGuide(walls,objects,checks){
         approximate:'Check size and position on site',position:'Confirm measured position',
         offset:'Confirm gap from wall',bend:'Check bend size',ceilingRole:'Choose how to use this ceiling'
       }[field]||label;
-      add(group,{target:'object',index:check.index,field,context,text:prompt});
+      const blocking=!!check.blocking&&field!=='bend'&&(field!=='approximate'||combinedPosition);
+      add(group,{blocking,target:'object',index:check.index,field,context,text:prompt});
     }
   }
   const sections=Array.from(groups,([name,items])=>{
