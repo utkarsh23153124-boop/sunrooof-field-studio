@@ -384,6 +384,7 @@ const localDemo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSe
 const suffix=localDemo==='sunrooof'?'-product-demo':localDemo==='outlets'?'-outlet-demo':localDemo==='sprinklers'?'-sprinkler-demo-v2':'';
 const workspaceId=suffix?'':account();
 const roomStore=roomWorkspace(workspaceId);
+const mediaPreferences=new Map();
 let cloud;
 function draftRecord(data,old){
   return editRecord(data,old?JSON.parse(old)?.sync:null,workspaceId);
@@ -1303,8 +1304,11 @@ function draw(){
   $('startHint').querySelector('p').textContent=scope==='room'?(narrowWorkspace.matches?'Choose a starting shape or swipe on the plan to draw a wall.':desktopPointer.matches?'Start with a rectangle, or point from the orange dot and click.':'Start with a rectangle or swipe to draw the first wall.'):'Draw the wall you measured. You can leave the outline open.';
   if(scope==='fragment')$('startHint').querySelector('h3').textContent='Measure a section';
   // Keep the same control available when an editor replaces the sketch toolbar.
-  $('siteOpen').hidden=!walls.length||busy||sketching||!!postPlan;
+  $('skipSiteBox').hidden=!walls.length||busy||sketching||!!postPlan;
+  $('skipSiteMedia').checked=skipSiteMedia();
+  $('siteOpen').hidden=$('skipSiteBox').hidden||$('skipSiteMedia').checked;
   const view3d=$('room3d');
+  $('sitePreviewSurvey').hidden=$('sitePreview').hidden=!closed;
   if(postPlan&&!document.body.classList.contains('focus-mode')){
     if(view3d.parentElement!==$('closePlan').parentElement)$('closePlan').before(view3d);
   }else if(busy||postPlan){
@@ -6000,6 +6004,29 @@ $('handoffDxf').onclick=()=>exportMeasuredCad();
 $('shareDxf').onclick=()=>exportMeasuredCad(true);
 $('handoffPrint').onclick=printDrawing;
 $('backup').onclick=()=>downloadFile(roomFile(currentName(),actions),'application/json','.field.json');
+// A demo preference stays in this tab, separate from the survey and its evidence.
+function skipSiteMedia(){
+  if(!mediaPreferences.has(key)){
+    let skip=false;
+    try{skip=sessionStorage.getItem(roomStore.prefix+key+'-skip-media')==='1';}catch{}
+    mediaPreferences.set(key,skip);
+  }
+  return mediaPreferences.get(key);
+}
+$('skipSiteMedia').onchange=event=>{
+  const skip=event.target.checked;
+  mediaPreferences.set(key,skip);
+  try{
+    const pref=roomStore.prefix+key+'-skip-media';
+    if(skip)sessionStorage.setItem(pref,'1');
+    else sessionStorage.removeItem(pref);
+  }catch{}
+  $('siteOpen').hidden=skip;
+};
+function previewWithoutUploads(){
+  if($('handoffSheet').open)$('handoffSheet').close();
+  $('room3d').click();
+}
 $('finishPlan').onclick=()=>{
   $('handoffSheet').close();
   $('planNow').click();
@@ -8666,6 +8693,8 @@ async function prepareOffline(){
   }catch{status.textContent='Offline reload unavailable';}
 }
 const evidence=siteMedia({
+  skip:skipSiteMedia,
+  preview:previewWithoutUploads,
   owner:workspaceId,
   remote:()=>cloud?.media,
   cachedRole:()=>roomStore.getItem('site-role'),

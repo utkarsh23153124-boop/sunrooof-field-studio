@@ -327,6 +327,7 @@ Show clear distances|खाली दूरी दिखाएँ
 All labels|सभी नाम
 Close room|घेरा पूरा करें
 Print|प्रिंट
+Skip photos & video|फोटो और वीडियो छोड़ें
 Sketch first|पहले खाका
 ✓ Sketching|✓ खाका
 Add lengths now or tap a wall later.|अभी नाप भरें या बाद में दीवार पर टैप करें।

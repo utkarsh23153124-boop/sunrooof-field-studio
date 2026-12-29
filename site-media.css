@@ -36,8 +36,22 @@
 #siteMedia article a {color:#125747}
 #siteMedia article p {white-space:pre-wrap;margin:6px 0}
 #siteMedia #siteError {color:#9c351d;margin:0;overflow-wrap:anywhere}
-#siteChecklist {margin:12px 0}
+#sketchBar #skipSiteBox {
+  display:inline-flex;align-items:center;gap:7px;flex:none;margin:0;padding:5px 9px;min-height:32px;
+  font:600 13px/1.25 "DM Sans",system-ui,sans-serif;color:#25423a;cursor:pointer;
+  border:1px solid #cfdcd5;border-radius:9px;white-space:nowrap;
+}
+#skipSiteBox:has(:checked){background:#e4f3eb}
+#sketchBar #skipSiteMedia {width:17px;height:17px;min-height:0;padding:0;margin:0;accent-color:#104e41}
+@media(max-width:900px){
+  .plan #sketchBar:has(#skipSiteBox:not([hidden])){flex-wrap:wrap}
+  #sketchBar #skipSiteBox{min-height:36px}
+}
+#siteChecklist {margin:12px 0;flex-wrap:wrap}
 #siteChecklist button {padding:7px 10px}
+#siteChecklist #sitePreviewSurvey,#siteMedia #sitePreview {
+  flex-basis:100%;grid-column:1/-1;width:100%;color:#104e41;background:#fff;border-color:#80aa9b;
+}
 @media(max-width:700px){
   #siteMedia[open]{width:100%;max-height:94dvh;margin:auto auto 0;border-radius:20px 20px 0 0}
   #siteMedia #siteBody,#siteMedia header {padding:12px}

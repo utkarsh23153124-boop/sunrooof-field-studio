@@ -146,6 +146,7 @@ export function siteMedia(ctx){
   const urls=new Set(),status=new Map();
   const access=()=>!owner||account()===owner;
   const canCapture=()=>access()&&!review&&['admin','surveyor'].includes(role);
+  const previewLabel=()=>t('View 3D without photos or video','बिना फोटो या वीडियो के 3D देखें');
   const report=msg=>{$('siteError').hidden=!msg;$('siteError').textContent=msg;};
   function release(){
     for(const url of urls)URL.revokeObjectURL(url);
@@ -177,7 +178,7 @@ export function siteMedia(ctx){
     return rows.length+t(' shared with room',' कमरे में शेयर की गईं');
   }
   function controls(){
-    for(const id of ['siteClose','siteNext','siteTarget','siteCamera','sitePick','siteRecordVideo','siteSaveNote','siteWrite','siteSwitch','siteRefresh'])
+    for(const id of ['siteClose','sitePreview','siteNext','siteTarget','siteCamera','sitePick','siteRecordVideo','siteSaveNote','siteWrite','siteSwitch','siteRefresh'])
       $(id).disabled=busy;
     $('siteVoice').disabled=busy&&!recorder&&!micRequest;
     $('siteState').textContent=micRequest?t('Allow microphone access','माइक की अनुमति दें'):busy?recorder?t('Recording…','रिकॉर्डिंग जारी…'):t('Saving to device…','सेव हो रहा है…'):progressText();
@@ -211,18 +212,20 @@ export function siteMedia(ctx){
   window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});
   async function summary(){
     const seq=++summaryToken,info=ctx.context(),card=$('siteChecklist');
-    card.hidden=!info.walls.length||!info.id;
+    card.hidden=ctx.skip()||!info.walls.length||!info.id;
     if(card.hidden)return;
     const all=targets(info);
     $('siteCounts').textContent='';
     $('siteStart').textContent=t('Site photos','साइट फोटो');
     $('siteVideo').textContent=t('Room video','कमरे का वीडियो');
-    $('sitePrompt').textContent=t('Site photos & video','साइट फोटो और वीडियो');
+    $('sitePreviewSurvey').textContent=previewLabel();
+    $('sitePrompt').textContent=t('Site photos & video (optional)','साइट फोटो और वीडियो (वैकल्पिक)');
     try{await read(info.id,(files,checking,failed)=>{
       if(seq!==summaryToken)return;
       const {done,missing,video,unverified}=checklist(all,files,videoChecks);
       const review=role==='designer';
-      $('sitePrompt').textContent=review?t('Designer review','डिज़ाइनर समीक्षा'):missing.length?t('Photograph ','फोटो लें · ')+missing[0].label:t('Site photos & video','साइट फोटो और वीडियो');
+      if(review)$('sitePrompt').textContent=t('Designer review','डिज़ाइनर समीक्षा');
+      else if(missing.length)$('sitePrompt').textContent=t('Optional photo · ','फोटो वैकल्पिक है · ')+missing[0].label;
       $('siteCounts').textContent=done+'/'+all.length+t(' objects photographed',' की फोटो ली')+' · '+(video?t('Video added','वीडियो जुड़ा'):unverified?t('Open room video to check','वीडियो खोलकर जाँचें'):t('No video yet','वीडियो बाकी'))+
         (checking?' …':failed?t(' · Offline',' · ऑफ़लाइन'):files.some(r=>r.owner)?t(' · Upload pending',' · अपलोड बाकी'):'');
       $('siteStart').textContent=review||!missing.length?t('View files','फ़ाइलें देखें'):t('Add photo','फोटो लें');
@@ -378,6 +381,7 @@ export function siteMedia(ctx){
     selected=start==='room'?room:items[0]||room;
     loading=true;offline=false;status.clear();resetNote();report('');
     $('siteTitle').textContent=t('Site photos & video','साइट फोटो और वीडियो');
+    $('sitePreview').textContent=previewLabel();
     $('siteClose').textContent=t('Done','हो गया');
     dialog.showModal();$('siteBody').scrollTop=0;
     render();
@@ -416,6 +420,12 @@ export function siteMedia(ctx){
   };
   dialog.oncancel=e=>{if(busy||($('siteNote').value.trim()&&!confirm(t('Discard unsaved note?','नोट हटाएँ?'))))e.preventDefault();};
   $('siteClose').onclick=()=>{if(!busy&&(!$('siteNote').value.trim()||confirm(t('Discard unsaved note?','नोट हटाएँ?'))))dialog.close();};
+  $('sitePreviewSurvey').onclick=ctx.preview;
+  $('sitePreview').onclick=()=>{
+    // Respect the normal recording and unsaved-note guards before leaving.
+    $('siteClose').click();
+    if(!dialog.open)ctx.preview();
+  };
   dialog.onclose=()=>{
     token++;window.speechSynthesis?.cancel();release();$('siteFiles').replaceChildren();rows=[];
     if($('handoffSheet').open)summary();

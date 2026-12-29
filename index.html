@@ -46,7 +46,9 @@
       <select id="sketchDirection" aria-label="Wall direction while sketching" hidden><option value="auto">Auto</option><option value="straight">Straight</option><option value="tilt">Tilted</option></select>
       <div id="drawingKey" hidden></div>
       <button id="speakPlan" aria-label="Speak" type="button" hidden><svg width="15" height="17" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="1" width="6" height="11" rx="3"/><path d="M2 8a7 7 0 0 0 14 0M9 15v4m-4 0h8"/></svg>Speak</button>
-      <button type="button" id="room3d" aria-label="3D room preview" aria-haspopup="dialog">3D</button><button id="siteOpen" type="button" hidden aria-label="Site photos and video" title="Site photos and video"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Site photos</span></button><span id="sketchTip" aria-live="polite"></span>
+      <button type="button" id="room3d" aria-label="3D room preview" aria-haspopup="dialog">3D</button><button id="siteOpen" type="button" hidden aria-label="Site photos and video" title="Site photos and video"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Site photos</span></button>
+      <label id="skipSiteBox" hidden><input type="checkbox" id="skipSiteMedia"><span>Skip photos &amp; video</span></label>
+      <span id="sketchTip" aria-live="polite"></span>
       <button id="markSpot" type="button" hidden>+ Mark</button>
     </div>
     <div class="canvas">
@@ -199,6 +201,7 @@
   <header><div><small id="siteMode"></small><h2 id="siteTitle">Site photos &amp; video</h2></div>
     <button id="siteSwitch" hidden>Designer view</button><button id="siteClose" autofocus>Done</button></header>
   <div id="siteBody">
+    <button type="button" id="sitePreview" hidden>View 3D without photos or video</button>
     <div class="site-tools"><select id="siteTarget" aria-label="Choose site object"></select><button id="siteNext">Next photo →</button></div>
     <section class="site-context">
       <svg id="siteMap" role="img" aria-label="Selected item on room plan"></svg>
@@ -227,6 +230,7 @@
 <section id="siteChecklist" hidden>
 <div><strong id="sitePrompt">Site photos &amp; video</strong><small id="siteCounts"></small></div>
 <button id="siteStart">Add photos</button><button id="siteVideo">Room video</button>
+<button type="button" id="sitePreviewSurvey" hidden>View 3D without photos or video</button>
 </section>
 <div class="finish-actions"><button id="inventory">Confirm site inventory</button><button id="finishDiagonal">Check diagonal</button></div>
 <button id="finishPlan" type="button" hidden>Place SUNROOOF</button>
