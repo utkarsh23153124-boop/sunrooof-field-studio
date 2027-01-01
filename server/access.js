@@ -9,7 +9,13 @@ export async function admin(req){
   const user=await fetch(origin+'/auth/v1/user',options);
   if(!user.ok)reject(user.status>=500?503:401);
   const {id,email,email_confirmed_at}=await user.json();
-  if(!email||!email_confirmed_at)reject(403);
+  if(!id||!email||!email_confirmed_at)reject(403);
+  // Auth has verified this exact bearer token. Never accept client-supplied
+  // role/assurance headers. RLS also checks live staff and session status.
+  let claims;
+  try{claims=JSON.parse(Buffer.from(authorization.split('.')[1],'base64url').toString());}
+  catch{reject(401);}
+  if(claims?.sub!==id||claims.aal!=='aal2'||!claims.session_id)reject(403);
   const read=async(table,params)=>{
     const response=await fetch(origin+'/rest/v1/'+table+'?'+new URLSearchParams(params),options);
     if(!response.ok)reject(503);

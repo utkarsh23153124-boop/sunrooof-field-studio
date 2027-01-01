@@ -20,7 +20,7 @@ function transformEdge(e,move){
 export function measuredFrame(steps,objects,details,reference){
   const walls=wallsFor(steps);
   if((details.scope??'room')!=='room'||walls.length<2||distance(walls.at(-1).end,walls[0].start)>eps)
-    throw Error('Close the whole room before placing Sunrooof.');
+    throw Error('Close the whole room before placing panels.');
   checkStraightBoundary(walls);
   const ref=reference==null?(walls.find(w=>!w.rise)??walls[0]):walls[reference];
   if(!ref)throw Error('Select the top reference wall again.');
@@ -532,7 +532,7 @@ export const defaultMinimum=8*304.8;
 export function heightCheck(slab,top,drops,minimum=defaultMinimum){
   if(!Number.isFinite(minimum)||minimum<=0)throw Error('Enter a positive minimum finished height.');
   if(Number.isFinite(top)){
-    if(top<=minimum+eps)return {blocked:true,reason:'SUNROOOF top '+Number(top.toFixed(2))+' mm cannot provide the minimum finished height of '+minimum+' mm.'};
+    if(top<=minimum+eps)return {blocked:true,reason:'panel top '+Number(top.toFixed(2))+' mm cannot provide the minimum finished height of '+minimum+' mm.'};
     return {pending:true};
   }
   if(!Number.isFinite(slab)||!drops.length||!drops.every(d=>Number.isFinite(d)&&d>0))

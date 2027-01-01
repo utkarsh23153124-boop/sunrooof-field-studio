@@ -2,7 +2,7 @@ import {planTitle} from './quote-rooms.js';
 import {revision} from './quotation/revision.js';
 import {configure,quotationMaster,quotationCountries,countryDefaults} from './quotation/country-pricing.js';
 import {commercialMoney,commercialQuote,roomLine} from './quotation/commercial.js';
-import {quotationDocument,prepareQuotationLogo} from './quotation/quotation-document.js';
+import {quotationDocument} from './quotation/quotation-document.js';
 import {withSymbols} from './openings.js';
 import {drawingOrder} from './model.js';
 import {arcExtrema} from './curves.js';
@@ -46,6 +46,16 @@ function proposalPlan(scene,product,scenePath){
   svg.append(product.cloneNode(true));
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
 }
+// Only standard wording for new offers. Keep the approved price book,
+// beneficiary name, customer details and already issued terms intact.
+export function proposalTerm(term){
+  return term.replace(/For Sunro+f ceilings,/gi,'For panel ceilings,')
+    .replace(/around the sunro+f structure area/gi,'around the panel structure area')
+    .replace(/The Sunro+f doesn't come/gi,"The ceiling system doesn't come")
+    .replace(/Installation of Sunro+f at the site/gi,'Installation of the ceiling system at the site')
+    .replace(/Sunro+f will not arrange these items on their own/gi,'We will not arrange these items ourselves')
+    .replace(/wherein Sunro+f is not responsible/gi,'wherein we are not responsible');
+}
 export function calculateOffer(book,client,rooms,catalog,remotes){
   const config=countryDefaults(client.country);
   if(client.country!=='IN'&&client.tax==='included')Object.assign(config,{taxMode:'calculated',taxLabel:'VAT'});
@@ -58,7 +68,7 @@ export function calculateOffer(book,client,rooms,catalog,remotes){
   }
   const q=commercialQuote(lines,master.rates,{mode:client.mode,value:client.discount||0},
     {...config,gst:client.tax==='included',freight:client.freight?{mode:'manual',amount:client.freight}:undefined});
-  return {q,master:{steps:master.steps,terms:master.terms,scope:master.scope}};
+  return {q,master:{steps:master.steps,terms:master.terms.map(proposalTerm),scope:master.scope}};
 }
 // Compose one bounded image per room for both print and the existing link
 // format. Preserve the entire measured plan alongside the selected illustration.
@@ -88,7 +98,7 @@ async function jpeg(src){
   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,1400,960);ctx.drawImage(image,0,0);
   return canvas.toDataURL('image/jpeg',.91);
 }
-export function openQuotation({groups,catalog,room,site,scene,product,rendered,scenePath,validate,exportVersion,signIn,loadRates,
+export function openQuotation({groups,catalog,room,site,siteClient,siteFloor,scene,product,rendered,scenePath,validate,exportVersion,signIn,loadRates,
   extras=[],readExtra,currentSync,links,linkStore,verifyRooms}){
   const dialog=document.createElement('dialog');
   dialog.id='proposal';dialog.setAttribute('aria-labelledby','quoteTitle');
@@ -137,6 +147,8 @@ export function openQuotation({groups,catalog,room,site,scene,product,rendered,s
   const form=$('form'),get=name=>form.elements.namedItem(name),error=$('form [role=alert]'),preview=$('section'),frame=$('iframe');
   const submit=$('[type=submit]'),print=$('section .primary');
   get('room').value=room;get('address').value=site||'';
+  if(siteClient&&siteClient.length<=get('name').maxLength)get('name').value=siteClient;
+  if(siteFloor&&siteFloor.length<=get('floor').maxLength)get('floor').value=siteFloor;
   $('form button').onclick=()=>dialog.close();
   $('section button').onclick=()=>{preview.hidden=true;form.hidden=false;frame.onload=null;frame.removeAttribute('srcdoc');};
   dialog.onclose=()=>{if(loadRates)prices=null;dialog.remove()};
@@ -290,7 +302,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,rendered,s
     let u;
     try{u=new URL($('.recover-link input').value);}catch{}
     if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname)){
-      notice.textContent='Paste a Field Studio quotation link.';return;
+      notice.textContent='Paste a quotation link.';return;
     }
     return chooseLink(u.pathname.split('/').pop());
   };
@@ -355,7 +367,7 @@ export function openQuotation({groups,catalog,room,site,scene,product,rendered,s
       const {client,q,master,rooms,remotes}=calculate();
       if(!client.name||!client.room)throw Error('Enter a client and room name.');
       form.inert=true;
-      [version]=await Promise.all([exportVersion(),prepareQuotationLogo()]);
+      version=await exportVersion();
       validate();version?.validate();
       if(version?.label.startsWith('DRAFT'))throw Error('Reconnect and verify the cloud drawing before quoting.');
       if(!dialog.open)return;

@@ -11,3 +11,7 @@ dist/
 *.private.json
 quote-pack.mjs
 .env*
+
+ops/
+
+.githooks/

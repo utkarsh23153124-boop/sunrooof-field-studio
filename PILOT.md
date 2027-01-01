@@ -1,4 +1,4 @@
-# Field Studio pilot · 2026-12-15
+# Site survey pilot · 2026-12-15
 
 ## Prepare the app
 

@@ -16,7 +16,7 @@ export async function layoutPdf(lib,scene,scenePath){
   scene=withSymbols(scene);
   const {PDFDocument,StandardFonts,rgb,degrees}=lib;
   const doc=await PDFDocument.create();
-  doc.setTitle(scene.title+' - SUNROOOF layout');doc.setAuthor('SUNROOOF Field Studio');
+  doc.setTitle(scene.title+' - Ceiling layout');
   const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
   const color=n=>rgb((n>>16)/255,((n>>8)&255)/255,(n&255)/255);
   const ink=0x142e2c,green=0x07584c,light=0xeaf3ee,grey=0x516862,rule=0xcfddd5;
@@ -42,8 +42,7 @@ export async function layoutPdf(lib,scene,scenePath){
   function divider(x,y,w){box(x,y,w,.75,rule);}
   function sheet(caption){
     page=doc.addPage([W,H]);
-    text('SUNROOOF',M,54,23,bold,ink);
-    text('FIELD STUDIO    /    '+caption,205,52,10,bold,green);
+    text(caption,M,54,18,bold,green,452);
     text(scene.title,518,53,17,bold,ink,450);
     box(W-M-142,31,142,29,0xffefc2);
     text('DRAFT    /    REVIEW',W-M-124,50,10,bold,0x674916);
@@ -112,7 +111,7 @@ export async function layoutPdf(lib,scene,scenePath){
     for(const row of rows){space(size+5);text(row,x,y,size,font,pen,col);y+=size+5;}
     y+=5;
   }
-  text('SUNROOOF PLACEMENT',x,y,11,bold,green);y+=28;
+  text('PANEL PLACEMENT',x,y,11,bold,green);y+=28;
   paragraph(scene.review[0].split(' · ').slice(scene.review[0].startsWith('DRAFT')?2:1).join(' · ')||'Layout',17,bold,ink);
   paragraph('Floor to slab   '+mm(scene.slab)+' mm     /     '+scene.portions.length+' portion'+(scene.portions.length===1?'':'s'));
   for(const [i,{unit:u,gaps}] of scene.portions.entries()){

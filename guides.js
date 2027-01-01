@@ -77,38 +77,38 @@ export function ductHeightConflict(f,roomSlab){
 }
 export function ductLevel(f,roomSlab){
   if(f.kind!=='Duct')return '';
-  if(ductHeightConflict(f,roomSlab))return 'Check the duct height before setting the Sunrooof level.';
-  if(f.outlets?.some(o=>o.drop>0))return 'Sunrooof level pending · check clearance below the projecting outlet.';
-  if(f.approximate)return 'Sunrooof level pending · confirm the duct measurement.';
-  if(Number.isFinite(f.floorBottom))return 'Sunrooof top · '+Number((f.floorBottom-ductClearance).toFixed(2))+' mm above floor';
-  if(!Number.isFinite(f.drop))return 'Sunrooof level pending · measure slab to duct underside';
+  if(ductHeightConflict(f,roomSlab))return 'Check the duct height before setting the panel level.';
+  if(f.outlets?.some(o=>o.drop>0))return 'Panel level pending · check clearance below the projecting outlet.';
+  if(f.approximate)return 'Panel level pending · confirm the duct measurement.';
+  if(Number.isFinite(f.floorBottom))return 'Panel top · '+Number((f.floorBottom-ductClearance).toFixed(2))+' mm above floor';
+  if(!Number.isFinite(f.drop))return 'Panel level pending · measure slab to duct underside';
   const down=f.drop+ductClearance;
   const slab=f.localSlab??roomSlab;
   const floor=Number.isFinite(slab)?slab-down:null;
   const mm=n=>Number(n.toFixed(2))+' mm';
-  return 'Sunrooof top · '+mm(down)+' below slab (duct underside + 50 mm)'+(floor==null?'':floor<=0?' · check inconsistent floor height':' · '+mm(floor)+' above floor');
+  return 'Panel top · '+mm(down)+' below slab (duct underside + 50 mm)'+(floor==null?'':floor<=0?' · check inconsistent floor height':' · '+mm(floor)+' above floor');
 }
 
 // One continuous installation plane must clear the lowest measured duct underside.
 export function commonDuctPlane(ducts,roomSlab){
   if(!ducts.length)return '';
   if(ducts.some(f=>f.outlets?.some(o=>o.drop>0)))
-    return 'Common Sunrooof level pending · check clearance below the projecting outlet.';
+    return 'Common panel level pending · check clearance below the projecting outlet.';
   if(ducts.some(f=>ductHeightConflict(f,roomSlab)))
-    return 'Common Sunrooof level pending · check duct and slab readings.';
+    return 'Common panel level pending · check duct and slab readings.';
   const bottoms=ducts.map(f=>f.floorBottom??(Number.isFinite(f.localSlab??roomSlab)&&Number.isFinite(f.drop)?(f.localSlab??roomSlab)-f.drop:null));
   if(bottoms.every(Number.isFinite)&&ducts.every(f=>!f.approximate)){
     const top=Math.min(...bottoms)-ductClearance;
-    return top<=0?'Check duct and slab readings before setting the Sunrooof level.':'Common Sunrooof top · '+Number(top.toFixed(2))+' mm above floor · 50 mm below the lowest duct.';
+    return top<=0?'Check duct and slab readings before setting the panel level.':'Common panel top · '+Number(top.toFixed(2))+' mm above floor · 50 mm below the lowest duct.';
   }
   if(ducts.some(f=>!Number.isFinite(f.drop)||f.approximate))
-    return 'Common Sunrooof level pending · confirm each duct and its underside drop.';
+    return 'Common panel level pending · confirm each duct and its underside drop.';
   const localLevels=ducts.map(f=>f.localSlab??roomSlab);
   if(localLevels.every(Number.isFinite)){
     const maxTop=Math.min(...ducts.map((f,i)=>localLevels[i]-f.drop-ductClearance));
-    return maxTop<=0?'Check duct and slab readings before setting the Sunrooof level.':
-      'Common Sunrooof top · '+Number(maxTop.toFixed(2))+' mm above floor · 50 mm below the lowest duct.';
+    return maxTop<=0?'Check duct and slab readings before setting the panel level.':
+      'Common panel top · '+Number(maxTop.toFixed(2))+' mm above floor · 50 mm below the lowest duct.';
   }
-  if(localLevels.some(Number.isFinite))return 'Common Sunrooof level pending · measure all local slab heights from the same floor.';
-  return 'Common Sunrooof top · '+Number((Math.max(...ducts.map(f=>f.drop))+ductClearance).toFixed(2))+' mm below slab if the slab is level throughout.';
+  if(localLevels.some(Number.isFinite))return 'Common panel level pending · measure all local slab heights from the same floor.';
+  return 'Common panel top · '+Number((Math.max(...ducts.map(f=>f.drop))+ductClearance).toFixed(2))+' mm below slab if the slab is level throughout.';
 }

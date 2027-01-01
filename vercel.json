@@ -1,5 +1,6 @@
 {
   "framework": null,
+  "git": {"deploymentEnabled": {"**": false, "main": true}},
   "buildCommand": "node build.mjs",
   "installCommand": "npm ci --ignore-scripts",
   "rewrites": [{"source":"/quotation/:id","destination":"/quote.html"}],

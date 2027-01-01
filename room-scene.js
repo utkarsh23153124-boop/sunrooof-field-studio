@@ -1,3 +1,4 @@
+import {loadSample,detailLevels} from './room-samples.js';
 import {hours} from './daylight.js';
 // Read-only architectural cutaway. Survey (x,y) maps to world (x,z), in mm.
 // Finish geometry is decorative and never leaves this module.
@@ -6,6 +7,7 @@ import {segmentPoints,pipeAxis} from './room-preview.js';
 import {inspectRoom,outline,walkable,blocksWalking} from './room-inspect.js';
 import {faces,startVideo} from './room-tour.js';
 import {columnParts,trimCuts,visibleParts} from './room-joints.js';
+import {floorRouter,journey,pacing,pixelRatio,wallFrame} from './room-navigation.js';
 import {walkInput,floorMotion} from './room-walk.js';
 import {controls} from './room-controls.js';
 import {wallWinding} from './openings.js';
@@ -88,7 +90,7 @@ function sheers(draw,frame,start,end,lo,hi){
   const g=group(frame),w=end-start,h=hi-lo;
   g.visible=false;g.userData.curtain=true;
   // The two curtains have opposite winding. The compact Three build only
-  // exports BackSide, so use the matching face for each sheet.
+  // uses the matching face for each sheet.
   const weave=draw.map('linen',linen);
   for(const side of [-1,1]){
     const fabric=new T.MeshStandardMaterial({color:'#fff9eb',roughness:1,side:side<0?0:T.BackSide,
@@ -293,7 +295,60 @@ export function wallPlasterGeometry(from,to,bottom,top,length,height,left=0,righ
   return mitreBack(geometry,to-from,left,right);
 }
 
-function buildShell(draw,layers,walls,objects,h){
+// Flush wall markings share a texture by kind. Diameter and gaps come only
+// from the survey. A decal never adds pipe length or room obstructions.
+function addFixture(draw,parent,f,h){
+  const map=draw.map('ept-'+f.type,()=>texture(256,ctx=>{
+    const gradient=(a,b)=>{
+      const fill=ctx.createLinearGradient(0,0,80,256);
+      fill.addColorStop(0,a);fill.addColorStop(1,b);return fill;
+    };
+    const disc=(x,y,r,color)=>{
+      ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
+    };
+    const inset=(x,y,w,h,r,color)=>{
+      ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+    };
+    if(f.round){
+      disc(128,128,128,'#384750');
+      disc(128,128,122,gradient('#ffffff','#768089'));
+      disc(128,128,99,f.type==='gas'?'#d69b43':f.type==='water'||f.type==='ro'?'#187597':'#66747a');
+      disc(128,128,85,gradient('#12191e','#455159'));
+      if(f.type==='chimney'){
+        ctx.clip();ctx.fillStyle='#bfcbcd';
+        for(let y=65;y<210;y+=26)ctx.fillRect(32,y,192,8);
+      }
+      return;
+    }
+    inset(0,0,256,256,18,'#516269');
+    inset(5,5,246,246,15,gradient('#ffffff','#c6ced0'));
+    inset(13,13,230,223,11,'#faf9f4');
+    if(f.type==='switch'){
+      for(const x of [36,132]){
+        inset(x,39,88,175,7,'#465257');
+        inset(x+5,44,78,158,5,gradient('#d4d7d7','#ffffff'));
+        inset(x+32,65,23,5,2,'#35786a');
+      }
+    }else if(f.type.startsWith('socket')){
+      for(const [x,y,r] of [[128,76,24],[75,166,18],[181,166,18]]){
+        disc(x,y,r+5,'#b7bdbc');disc(x,y,r,'#1b2327');
+      }
+    }else{
+      disc(128,128,40,'#acb5b4');disc(128,128,29,'#324648');
+    }
+  }));
+  const material=new T.MeshStandardMaterial({map,roughness:.58,alphaTest:.45,side:T.DoubleSide,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
+  const plate=draw.mesh(parent,new T.PlaneGeometry(f.width,f.height),material);
+  if(f.surface){
+    const floor=f.surface==='floor';
+    plate.position.set(f.center.x,floor?0:h,f.center.y);
+    plate.rotation.set(floor?-Math.PI/2:Math.PI/2,-Math.atan2(f.u.y,f.u.x),0,'YXZ');
+  }else plate.position.set(f.run,f.bottom+f.height/2,0);
+  plate.userData.fixture=f;plate.castShadow=false;plate.name=f.code;
+  return plate;
+}
+function buildShell(draw,layers,walls,objects,h,fixtures=[]){
   const {box,local,prism}=draw,wind=wallWinding(walls),sides=[];
   const runs=plasterRuns(walls),floor=runs.flatMap(({pts})=>pts.slice(0,-1));
   const mitres=floor.map((p,i)=>wallMitre(floor.at(i-1),p,floor[(i+1)%floor.length],wind));
@@ -316,7 +371,8 @@ function buildShell(draw,layers,walls,objects,h){
       g.scale.z=wind;g.userData.item=layers.model.items[wall.index];
       const nx=wind*(b.y-a.y)/len,nz=-wind*(b.x-a.x)/len;
       const left=mitres[sides.length],right=mitres[(sides.length+1)%floor.length];
-      sides.push({g,nx,nz,score:gaps.length});
+      const marks=fixtures.filter(f=>f.wall===wall.index).map(f=>addFixture(draw,g,f));
+      sides.push({g,nx,nz,wall:wall.index,marks,score:gaps.length+marks.length});
       const strip=local(base,a,b);strip.scale.z=wind;
       box(strip,len/2,-72,-60,len+2,144,120,'#d2c4b4');
       const cuts=trimCuts(columns,a,b,wind);
@@ -392,6 +448,7 @@ function buildShell(draw,layers,walls,objects,h){
   layers.slab=lid;lid.castShadow=false;
   prism(base,floor,-155,-15,'#877764');
   layers.floor=prism(base,floor,-15,0,new T.MeshStandardMaterial({map:timber(true),roughness:.77}));
+  layers.planeMarks=fixtures.filter(f=>f.surface).map(f=>addFixture(draw,f.surface==='floor'?base:layers.lid,f,h));
   // Orient the environment once for the main opening, then keep the same
   // bearing for every pane, including reflected or rotated plans.
   const main=windows.reduce((a,b)=>!a||a.area<b.area?b:a,null);
@@ -633,12 +690,12 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
   const events=new AbortController(),touches=new Map();
   const bind=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal,passive:false});
   const extra=new Set();
-  let raf,observer,ui,doorFrame,stopTour,fadeFrame;
+  let raf,observer,ui,doorFrame,stopTour,fadeFrame,wheelTimer;
   const model=inspectRoom(plan,objects,h,design);
   function dispose(){
     dialog.querySelectorAll('.day-fade').forEach(node=>node.remove());
     stopTour?.(false);cancelAnimationFrame(fadeFrame);
-    el('finishedHint').hidden=true;events.abort();cancelAnimationFrame(raf);cancelAnimationFrame(doorFrame);observer?.disconnect();ui?.dispose();
+    el('finishedHint').hidden=true;events.abort();clearTimeout(wheelTimer);cancelAnimationFrame(raf);cancelAnimationFrame(doorFrame);observer?.disconnect();ui?.dispose();
     const resources=new Set(extra);
     scene.traverse(o=>{
       if(o.isInstancedMesh)resources.add(o);
@@ -652,8 +709,9 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
   try{
     const draw=studio(),layers={model};
     for(const id of ['base','lid','walls','structure','services','product'])layers[id]=group(scene);
-    const {floor,sides,corners,sun}=buildShell(draw,layers,plan.walls,objects,h);
+    const {floor,sides,corners,sun}=buildShell(draw,layers,plan.walls,objects,h,plan.fixtures);
     buildFeatures(draw,layers,plan,objects,h);
+    const details=detailLevels([layers.floor.material.map,draw.maps.get('window')],request,events.signal);
     const spill=roomLight();
     const pattern={map:{value:layers.plaster.map},scale:{value:0}};
     spill.bind(layers.plaster,false,pattern);
@@ -810,9 +868,71 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     const desiredRatio=matchMedia('(pointer:coarse)').matches?1.75:clamp(devicePixelRatio,1.5,2);
     let movingQuality=0,walker,lookTween,returnLens;
     const advance=floorMotion(walkArea);
+    const pace=pacing(matchMedia('(pointer:coarse)').matches);
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    let router,trip,face,previousPose;
+    function cancelTrip(){
+      if(!trip)return;
+      trip=null;ui?.map.path(null);
+    }
+    function visit(point){
+      if(stopTour||api.compare||!Number.isFinite(best))return false;
+      const from=inside?eye:previousPose?.inside?previousPose:entry;
+      router??=floorRouter(walkArea,floor);
+      const path=router.route({x:from.x,y:from.z},{x:point.x,y:point.y});
+      if(!path){ui.map.blocked();return false;}
+      if(face||selected?.kind==='Wall')ui.choose(null);
+      cancelTrip();
+      if(!inside){eye.copy(entry);preset(az,0,true);}
+      walker.stop();manualLook();
+      trip={step:journey(path,az,reduced.matches),tilt,zoom,start:null};
+      ui.map.path(path);request();return true;
+    }
+    function stepTrip(now){
+      const p=trip.step(now);
+      trip.start??=now;
+      const t=p.done?1:clamp((now-trip.start)/420,0,1);
+      const blend=t*t*(3-2*t);
+      eye.x=p.x;eye.z=p.y;az=p.az;
+      tilt=trip.tilt*(1-blend)+.085*blend;
+      zoom=trip.zoom+(1-trip.zoom)*blend;
+      if(p.done)cancelTrip();
+    }
+    function leaveFace(restore=false){
+      if(!face)return;
+      if(restore&&previousPose){
+        ({az,tilt,zoom,panX,panY,inside,photo,viewIndex,photoScale}=previousPose);
+        eye.set(previousPose.x,entry.y,previousPose.z);
+        el('orbitInside').setAttribute('aria-pressed',String(inside));
+      }
+      face=previousPose=null;ui?.focusFitting(null);api.update();
+    }
+    function faceWall(index,point){
+      const frame=wallFrame(plan.walls,index);
+      if(!frame||stopTour||api.compare)return;
+      if(api.present&&inside){
+        const target=Math.atan2(eye.x-frame.x,eye.z-frame.y);
+        const from={az,tilt,zoom,fov:lens.fov};
+        cancelTrip();walker.stop();returnLens=photoScale=null;
+        if(reduced.matches){az=target;tilt=0;zoom=1;lookTween=null;}
+        else lookTween={from,turn:Math.atan2(Math.sin(target-az),Math.cos(target-az)),to:0,start:performance.now(),t:0};
+        request();return;
+      }
+      previousPose??=api.pose();
+      cancelTrip();walker?.stop();lookTween=returnLens=null;
+      inside=photo=false;photoScale=null;
+      el('orbitInside').setAttribute('aria-pressed','false');
+      face={...frame,index,point};ui?.focusFitting(point);
+      az=frame.az;tilt=0;zoom=1;panX=panY=0;
+      if(!reduced.matches)canvas.animate([{opacity:.76},{opacity:1}],{duration:180,easing:'ease-out'});
+      api.update();
+    }
+    bind(window,'blur',cancelTrip);
+    bind(document,'visibilitychange',cancelTrip);
     const canWalk=()=>inside&&!stopTour&&!dialog.classList.contains('cutting')&&dialog.open&&
       !dialog.querySelector('.room-studio:not([hidden])');
     function manualLook(){
+      cancelTrip();
       if(photoScale||lookTween)returnLens={fov:lens.fov,start:performance.now()};
       photoScale=null;lookTween=null;
     }
@@ -826,8 +946,9 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     camera.near=1;camera.far=size*5;
     // Prefer an angle that exposes doors and windows rather than cutting them away.
     const score=a=>sides.reduce((s,w)=>s-w.score*(w.nx*Math.sin(a)+w.nz*Math.cos(a)),0);
-    const start=[-.64,.64,Math.PI-.64,Math.PI+.64].sort((a,b)=>score(b)-score(a))[0];
-    const firstTilt=opts.ceiling?-1.18:.59;
+    const front=sides.find(s=>s.wall===opts.eptWall);
+    const start=front?Math.atan2(-front.nx,-front.nz):[-.64,.64,Math.PI-.64,Math.PI+.64].sort((a,b)=>score(b)-score(a))[0];
+    const firstTilt=front ? .18:opts.eptWall==='floor'?1.24:opts.eptWall==='ceiling'||opts.ceiling?-1.18:.59;
     let az=start,tilt=firstTilt,zoom=1,panX=0,panY=0,inside=false;
     let lastBelow,selected,variant=0,doorProgress=0;
     for(const map of draw.maps.values())if(map)extra.add(map);
@@ -859,7 +980,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     const draft=design?.review||design?.top!=null||layers.omitted||model.items.some(i=>i.status==='bad'||i.status==='review'&&!i.panel);
     const sky=scene.children.find(n=>n.isHemisphereLight);
     const ray=new T.Raycaster();
-    let floorFinish='oak';
+    let floorFinish='oak',requestedFloor='oak';
     const conflict=new T.MeshStandardMaterial({color:'#cf3826',emissive:'#5b1107'});
     const seeThrough=new T.MeshBasicMaterial({color:'#8fbbae',transparent:true,opacity:.17,depthWrite:false});
     extra.add(conflict);extra.add(seeThrough);
@@ -874,6 +995,8 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     }
     const api={
       hasDoors:hinges.length>0,
+      visit,cancelTrip,faceWall,obstacles:walkArea.items,
+      back:()=>leaveFace(true),facing:()=>face?.index,
       setTime(time,transition=false,redraw=true){
         const previous=[];
         if(transition&&time!==api.time&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -931,8 +1054,8 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       update(redraw=true){
         for(const {mesh,owner,normal,finish} of all){
           const hit=!api.present&&selected?.checks.some(c=>c.status==='bad'&&(c.a===owner||c.b===owner));
-          mesh.material=owner===selected?highlight:hit?conflict:api.present?finish:
-            api.xray&&owner.kind==='Wall'?seeThrough:normal;
+          mesh.material=owner===selected&&!(face&&owner.kind==='Wall')?highlight:hit?conflict:api.present?finish:
+            api.xray&&!face&&owner.kind==='Wall'?seeThrough:normal;
           if(normal.userData.diffuser){
             normal.map=normal.userData.diffuser[power<=.01?2:api.day?0:1];
             const tint={morning:'#fff0d5',day:'#f5faff',sunset:'#ffcc91',night:'#ffdfb9'}[api.time];
@@ -954,7 +1077,12 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
         sky.color.set(api.day?'#faf7f4':'#b2c5ed');
         if(redraw)request();
       },
-      floor(type){
+      async floor(type){
+        requestedFloor=type;
+        if(!floors[type]){
+          await loadSample(type==='tile'?'interior_tiles':'Marble001');
+          if(events.signal.aborted||requestedFloor!==type)return;
+        }
         floorFinish=type;
         const map=floors[type]??=stone(type);
         extra.add(map);layers.floor.material.map=map;request();
@@ -981,7 +1109,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
         doorFrame=requestAnimationFrame(animate);
       },
       lookUp(){
-        walker.stop();returnLens=null;
+        cancelTrip();walker.stop();returnLens=null;
         const from={az,tilt,zoom,fov:lens.fov};
         if(tilt<-.32){
           tilt=targets.length?-.145:-.045;
@@ -1010,6 +1138,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       daylightFrames:progress=>clientFrames(canvas.clientWidth,canvas.clientHeight,progress,true),
       capture(forQuote,withTour=false,progress){
         if(api.compare||forQuote&&!eligible())return false;
+        details.full();
         drawFrame();
         const width=canvas.clientWidth,height=canvas.clientHeight;
         const ratio=Math.min((forQuote?1500:2560)/Math.max(width,height),Math.sqrt(3400000/(width*height)));
@@ -1027,7 +1156,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
         }finally{renderer.setDrawingBufferSize(width,height,previous);drawFrame();}
         ctx.fillStyle='#295245';ctx.font='13px sans-serif';
         const caption=(draft?'DRAFT · ':'')+(variant?'Comparison':'Illustration')+(el('finishedHint').hidden?'':' · Ceiling preview');
-        ctx.fillText('SUNROOOF  /  '+caption+(shot.width>440?' · Verify dimensions on plan':''),10,shot.height-11,shot.width-20);
+        ctx.fillText(caption+(shot.width>440?' · Verify dimensions on plan':''),10,shot.height-11,shot.width-20);
         const url=shot.toDataURL('image/jpeg',.91);
         if(forQuote){
           const tour=withTour?panorama():undefined;
@@ -1036,13 +1165,14 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
             opts.attach(url,tour,preview);return true;
           });
         }
-        else{const a=document.createElement('a');a.download='SUNROOOF-view.jpg';a.href=url;a.click();}
+        else{const a=document.createElement('a');a.download='Room-view.jpg';a.href=url;a.click();}
         return true;
       }
     };
     // Export only paired JPEG views at the current camera, never the
     // editable survey. Restore the live scene before every yield or cancel.
     async function clientFrames(width,height,progress,video=false){
+      details.full();
       walker.stop();lookTween=null;
       cancelAnimationFrame(doorFrame);cancelAnimationFrame(fadeFrame);
       positionDoors(Number(api.doors));power=api.lights?api.brightness:0;
@@ -1113,6 +1243,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       }
     }
     function panorama(){
+      details.full();
       if(!seats.length||!eligible())return;
       const n=640;
       const out=offscreen(n,n,(out,ctx)=>{
@@ -1152,7 +1283,9 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       });
     }
     function tour(record,done){
+      details.full();
       if(stopTour||!seats.length||api.compare)return;
+      cancelTrip();leaveFace(true);
       const previous=api.pose(),seat=views[0]||entry;
       const endVideo=record?startVideo(canvas):null;
       const aim=variants[variant]?.userData.targets;
@@ -1199,9 +1332,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     function resize(){
       const w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h){ui?.paint();return;}
-      const full=Math.max(1,Math.min(desiredRatio,Math.sqrt(1900000/(w*h))));
-      const budget=movingQuality===2?480000:950000;
-      const ratio=movingQuality?Math.min(full,Math.max(.7,Math.sqrt(budget/(w*h)))):full;
+      const ratio=pixelRatio(w,h,desiredRatio,movingQuality);
       if(bufferWidth!==w||bufferHeight!==h||renderer.getPixelRatio()!==ratio){
         renderer.setDrawingBufferSize(w,h,ratio);
         bufferWidth=w;bufferHeight=h;
@@ -1212,6 +1343,10 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       const w=canvas.clientWidth,height=canvas.clientHeight;
       if(!w||!height)return;
       ui?.sync(inside,eligible(),variant===0&&layers.product.visible,variant>=0&&layers.product.visible,tilt<-.32);
+      const cut=dialog.classList.contains('cutting');
+      if(cut||stopTour||api.compare)cancelTrip();
+      details.view(inside||photo||zoom>1.4||!!face||!!stopTour||!!api.compare);
+      ui?.map.update(inside,eye,az,face?.index,cut||!!stopTour||!!api.compare||api.present&&!inside);
       // The wipe is a cached rendering at precisely the same camera pose.
       // Moving its divider needs no WebGL calls. Never use it for export.
       if(api.compare){
@@ -1276,7 +1411,11 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       el('finishedHint').hidden=!finished;
       layers.base.visible=!below||interior;
       layers.lid.visible=below;
-      for(const side of sides)side.g.visible=interior||side.nx*x+side.nz*z<.001||ct<.001;
+      for(const mark of layers.planeMarks)mark.visible=layers.services.visible;
+      for(const side of sides){
+        side.g.visible=face?side.wall===face.index:interior||side.nx*x+side.nz*z<.001||ct<.001;
+        for(const mark of side.marks)mark.visible=layers.services.visible;
+      }
       for(const {corner,s,prev} of corners)corner.visible=s.g.visible&&prev.g.visible;
       // Reuse the existing shadow camera. Sunlight enters through the
       // surveyed opening and is blocked by its frame, walls and services.
@@ -1310,9 +1449,28 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
         lastBelow=below;
       }
       // Reuse the shadow map while the visible geometry is unchanged.
-      const state=[below,interior,daylight,api.time,api.curtains,api.planterFinish,api.xray,variant,doorProgress,layers.walls.visible,layers.services.visible,layers.structure.visible,
+      const state=[face?.index,below,interior,daylight,api.time,api.curtains,api.planterFinish,api.xray,variant,doorProgress,layers.walls.visible,layers.services.visible,layers.structure.visible,
         layers.product.visible,api.present,selected?.id,sides.map(s=>+s.g.visible).join('')].join('/');
       if(state!==shadowState){renderer.shadowMap.needsUpdate=true;shadowState=state;}
+      if(face){
+        // The selected wall and its actual children (sash, door, EPT plates).
+        // Other geometry cannot occlude the elevation in a narrow or L room.
+        const wall=plan.walls[face.index],p=face.point;
+        const off=p?face.wind*(p.run-wall.length/2):0;
+        const target=new T.Vector3(face.x+z*off,p?p.bottom+p.height/2:h/2,face.y-x*off);
+        camera.position.copy(target).addScaledVector(dir,size*2);
+        camera.up.set(0,1,0);camera.lookAt(target);
+        const width=p?Math.max(500,p.width*3):wall.length+140;
+        const high=p?Math.max(500,p.height*3):h+110;
+        const scale=Math.max(width/w,high/Math.max(height*.64,height-116))*1.07/zoom;
+        camera.left=(-w/2-panX)*scale;camera.right=(w/2-panX)*scale;
+        camera.top=(height/2+panY)*scale;camera.bottom=(-height/2+panY)*scale;
+        camera.updateProjectionMatrix();
+        const hidden=[layers.base,layers.lid,layers.structure,layers.services,layers.product].filter(g=>g.visible);
+        for(const g of hidden)g.visible=false;
+        try{renderView(camera,false);}finally{for(const g of hidden)g.visible=true;}
+        return;
+      }
       if(interior){
         lens.position.copy(eye);
         lens.up.set(-x*Math.sin(tilt),ct,-z*Math.sin(tilt));
@@ -1354,32 +1512,30 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       renderView(camera,motion);
     }
     // Only sustained motion reduces the pixel budget. A single tap stays sharp.
-    let lastDrag=0,slowFrames=0;
     function request(){
       if(!raf)raf=requestAnimationFrame(now=>{
         raf=null;
         const moving=walker?.step(now,walk);
+        if(trip){
+          if(canWalk())stepTrip(now);
+          else cancelTrip();
+        }
         if(lookTween){
           const {from,turn,to,start}=lookTween;
           const u=clamp((now-start)/460,0,1),t=lookTween.t=u*u*(3-2*u);
           az=from.az+turn*t;tilt=from.tilt+(to-from.tilt)*t;zoom=from.zoom+(1-from.zoom)*t;
           if(u===1)lookTween=null;
         }
-        const interacting=(touches.size||moving||lookTween)&&!api.compare&&!stopTour;
-        const elapsed=now-lastDrag;
-        if(!interacting)slowFrames=0;
-        else if(lastDrag&&elapsed>30)slowFrames++;
-        else slowFrames=Math.max(0,slowFrames-1);
-        let level=0;
-        if(interacting&&lastDrag)level=slowFrames>=3?2:Math.max(1,movingQuality);
-        lastDrag=interacting?now:0;
+        const interacting=(touches.size||moving||trip||lookTween||wheelTimer)&&!api.compare&&!stopTour;
+        const level=pace(interacting?now:null);
         if(level!==movingQuality){movingQuality=level;resize();}
         else drawFrame();
-        if(moving||lookTween||returnLens&&canWalk())request();
+        if(moving||trip||lookTween||returnLens&&canWalk())request();
       });
     }
-    function scale(factor){lookTween=null;zoom=clamp(zoom*factor,inside?.72:.6,inside?4:6);request();}
+    function scale(factor){cancelTrip();lookTween=null;zoom=clamp(zoom*factor,inside?.72:.6,inside?4:6);request();}
     function preset(a,b,walk=false){
+      cancelTrip();leaveFace();
       walker?.stop();lookTween=returnLens=null;photo=false;photoScale=null;inside=walk;el('orbitInside').setAttribute('aria-pressed',String(inside));
       az=a;tilt=b;panX=panY=0;zoom=1;request();}
     const click=(id,fn)=>bind(el(id),'click',()=>{fn();request();});
@@ -1388,7 +1544,8 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       if(views.length)enterRoom(Math.max(viewIndex,0));
       else preset(az,tilt,true);
     });
-    click('orbitLeft',()=>{lookTween=null;az-=TAU/8;});click('orbitRight',()=>{lookTween=null;az+=TAU/8;});
+    const turn=angle=>{cancelTrip();leaveFace(true);lookTween=null;az+=angle;};
+    click('orbitLeft',()=>turn(-TAU/8));click('orbitRight',()=>turn(TAU/8));
     click('orbitReset',()=>opts.ceiling&&hero?corner(firstView):preset(start,firstTilt));click('orbitTop',()=>preset(0,TAU/4));
     click('orbitBelow',()=>preset(start,-1.1));
     click('orbitIn',()=>scale(1.25));click('orbitOut',()=>scale(.8));
@@ -1398,6 +1555,8 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       layer.visible=true;
       button.setAttribute('aria-pressed','true');
       bind(button,'click',()=>{
+        if(layer===layers.walls&&layer.visible)leaveFace(true);
+        if(layer===layers.services&&layer.visible&&face?.point)faceWall(face.index);
         layer.visible=!layer.visible;
         button.setAttribute('aria-pressed',String(layer.visible));request();
       });
@@ -1406,6 +1565,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     let tap;
     bind(canvas,'pointerdown',e=>{
       if(touches.size===2)return;
+      cancelTrip();
       tap=!touches.size&&e.button===0?e:null;canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,e);
     });
     const spread=()=>{const [a,b]=touches.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);};
@@ -1416,7 +1576,7 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       if(tap)return;
       const before=touches.size===2?spread():0,dx=e.clientX-last.clientX,dy=e.clientY-last.clientY;
       touches.set(e.pointerId,e);
-      if(before||e.shiftKey||e.buttons===2){
+      if(before||face||e.shiftKey||e.buttons===2){
         if(before>1)scale(spread()/before);
         if(!inside&&!photo){panX+=dx/(before?2:1);panY+=dy/(before?2:1);}
       }else{
@@ -1426,11 +1586,50 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
       }
       request();
     });
+    // A flush plate and the wall share a plane. A depth-sorted ray can hit
+    // the plaster first, so pick by the plate's projected edges in elevation.
+    function fittingAt(e,rect){
+      const scale=rect.width/(camera.right-camera.left);
+      let best,nearest=Infinity;
+      const target=new T.Vector3();
+      for(const side of sides){
+        if(side.wall!==face.index)continue;
+        for(const plate of side.marks){
+          if(!plate.visible)continue;
+          const f=plate.userData.fixture;
+          plate.getWorldPosition(target).project(camera);
+          const dx=Math.abs(e.clientX-rect.left-(1+target.x)*rect.width/2);
+          const dy=Math.abs(e.clientY-rect.top-(1-target.y)*rect.height/2);
+          const w=f.width*scale/2,h=f.height*scale/2;
+          const gap=f.round?Math.hypot(dx,dy)-w:Math.max(dx-w,dy-h);
+          if(gap<=(e.pointerType==='touch'?12:4)&&gap<nearest){nearest=gap;best=f;}
+        }
+      }
+      return best;
+    }
     bind(canvas,'pointerup',e=>{
-      if(!tap||api.present||tap.pointerId!==e.pointerId)return;
+      if(!tap||tap.pointerId!==e.pointerId||stopTour||api.present&&!canWalk())return;
       if(Math.hypot(tap.clientX-e.clientX,tap.clientY-e.clientY)>6){tap=null;return;}
       tap=null;
       const rect=canvas.getBoundingClientRect();
+      // Floor is a real mesh, so a tap behind a closed door or pillar never
+      // starts a trip. Check-site taps on objects retain their normal action.
+      if(canWalk()||face){
+        ray.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),inside?lens:camera);
+        const hit=ray.intersectObjects(face?[layers.walls]:scene.children,true).find(({object})=>{
+          for(let o=object;o;o=o.parent)if(!o.visible)return false;
+          return object.material!==seeThrough&&object.material?.opacity!==0;
+        });
+        if(hit?.object===layers.floor){visit({x:hit.point.x,y:hit.point.z});return;}
+        if(face){
+          const fixture=fittingAt(e,rect);
+          if(fixture)faceWall(face.index,fixture===face.point?null:fixture);
+          else if(hit?.object?.userData.owner?.kind!=='Wall'&&hit?.object?.userData.owner)ui.choose(hit.object.userData.owner);
+          else if(face.point)faceWall(face.index);
+          return;
+        }
+        if(api.present)return;
+      }
       const pick=(dx,dy)=>{
         const x=e.clientX-rect.left+dx,y=e.clientY-rect.top+dy;
         if(x<0||x>rect.width||y<0||y>rect.height)return;
@@ -1455,10 +1654,17 @@ export function mountRoom(dialog,plan,objects,h,design,onLost,opts={}){
     });
     for(const name of ['pointercancel','pointerup','lostpointercapture'])bind(canvas,name,e=>{
       touches.delete(e.pointerId);
-      if(!touches.size){lastDrag=0;if(movingQuality)request();}
+      if(!touches.size&&!trip){pace(null);if(movingQuality)request();}
     });
     bind(canvas,'contextmenu',e=>e.preventDefault());
-    bind(canvas,'wheel',e=>{e.preventDefault();scale(Math.exp(-clamp(e.deltaY*(e.deltaMode?16:1),-150,150)*.003));});
+    bind(canvas,'wheel',e=>{
+      e.preventDefault();
+      // Trackpads emit bursts of wheel events without a pointer release.
+      // Reuse the drag budget and restore the full-size buffer once settled.
+      clearTimeout(wheelTimer);
+      wheelTimer=setTimeout(()=>{wheelTimer=null;request();},160);
+      scale(Math.exp(-clamp(e.deltaY*(e.deltaMode?16:1),-150,150)*.003));
+    });
     bind(canvas,'webglcontextlost',onLost);
     ui=controls(dialog,model,api,opts,bind);
     walker=walkInput(dialog,bind,canWalk,request);

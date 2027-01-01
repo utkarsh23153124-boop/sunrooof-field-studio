@@ -13,12 +13,12 @@
 #siteMedia #siteBody{display:grid;gap:14px;overflow:auto;overscroll-behavior:contain;min-height:0;padding:18px 20px max(22px,env(safe-area-inset-bottom));grid-template-columns:minmax(0,1fr)}
 #siteMedia :is(button,select,textarea),#siteChecklist button {min-height:44px;width:auto;margin:0;padding:8px 12px;border-radius:12px;background:white;border:1px solid #c4d4cd;color:#114c40;font-size:14px;line-height:1.25;box-shadow:none;font-weight:650;white-space:normal}
 #siteMedia .site-tools>*{flex:1;min-width:0}
-#siteMedia .site-tools select {flex:3;padding-right:28px;font-size:16px;text-overflow:ellipsis}
+#siteMedia .site-tools select {flex:3;padding-right:28px;font-size:16px;text-overflow:ellipsis;white-space:nowrap}
 #siteMedia .site-context,#siteChecklist {background:#eff6f2;border:1px solid #d9e8df;border-radius:15px;padding:12px}
 #siteMedia .site-context {display:grid;grid-template-columns:32% 1fr;align-items:center;gap:14px;overflow-wrap:anywhere}
 #siteMap{display:block;width:100%;height:122px;background:white;border-radius:10px}
 #siteMedia .site-context strong,#siteChecklist strong {display:block;font-size:16px;line-height:1.35;margin:0 0 4px}
-#siteMedia #siteListen{margin-top:6px;min-height:36px;padding:6px 14px}
+#siteMedia :is(#siteListen,#siteEditPoint){margin-top:6px;min-height:38px;padding:6px 10px}
 #siteMedia #siteCapture{display:grid;gap:9px}
 #siteMedia #siteNoteBox{display:grid;gap:6px}
 #siteMedia textarea {resize:vertical;width:100%;font-size:16px;font-weight:400}
@@ -69,3 +69,15 @@
 #options .design-history .review-site svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7}
 @media(max-width:700px){#options .design-history .review-site span {display:none}}
 #options .design-history:has(.next-area:not([hidden])) .review-site span {display:none}
+#skipSiteBox #queueHint {font-size:12px;line-height:1.2}
+#sketchBar #skipSiteBox:has(#queueHint:not([hidden])) {max-width:100%;flex-wrap:wrap;white-space:normal}
+#sitePointView svg{display:block;width:100%;height:clamp(120px,24dvh,260px)}
+@media screen and (min-width:850px){
+  #siteMedia.point-review[open]{width:min(1020px,94vw)}
+  #siteMedia.point-review #siteBody{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  #siteMedia.point-review #siteBody>*{grid-column:1}
+  #siteMedia.point-review #siteBody>#sitePointView{grid-column:2;grid-row:1/4;border:1px solid #dbe5de;border-radius:15px;padding:8px;background:#fbfcfb}
+  #siteMedia.point-review #sitePointView svg{height:clamp(190px,32dvh,360px)}
+  #siteMedia.point-review #siteBody>#siteFiles{grid-column:2;grid-row:4/7;max-height:42dvh;overflow:auto}
+  #siteMedia.point-review #siteFiles>small{text-align:center;padding:12px}
+}

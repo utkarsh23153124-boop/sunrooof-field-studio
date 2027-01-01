@@ -1,20 +1,11 @@
+import {heightReferences,roomHeight,measuredHeight,pipeKinds,units,parseLength,tapeDigits,formatLength,clearanceMm,toBottomMm,toFirstEdgeMm,windowAfterHeightChange,windowSill} from './measurements.js';
+export {heightReferences,roomHeight,measuredHeight,pipeKinds,units,parseLength,tapeDigits,formatLength,clearanceMm,toBottomMm,toFirstEdgeMm,windowAfterHeightChange,windowSill};
 import {ductLevel,faceGuides} from './guides.js';
 import {containsPoint,boundaryFit,arcExtrema,arcFootprintGap,curvedIntersections, radiusFromRise} from './curves.js';
 import {openingKinds} from './openings.js';
 import { writeCad } from './cad.js';
+import {shape,outline,crossing} from './footprints.js';
 
-// A ceiling or shed reading cannot substitute for a structural slab in drop calculations.
-export const heightReferences=Object.freeze({slab:'Slab',ceiling:'False ceiling',shed:'Tin shed'});
-export function roomHeight(details){
-  if(Number.isFinite(details?.slab)&&details.slab>0)return {ref:'slab',mm:details.slab};
-  const h=details?.overhead;
-  return h&&['ceiling','shed'].includes(h.ref)&&Number.isFinite(h.mm)&&h.mm>0?h:null;
-}
-export function measuredHeight(ref,mm){
-  if(!Object.hasOwn(heightReferences,ref)||!Number.isFinite(mm)||mm<=0)
-    throw Error('Choose what you measured to and enter a room height above zero.');
-  return ref==='slab'?{slab:mm,overhead:null}:{slab:null,overhead:{ref,mm}};
-}
 export const origin = {x:0, y:0};
 export const gapTypes=openingKinds;
 // Source types remain stable across saved surveys, the planner and CAD layers.
@@ -27,7 +18,6 @@ const groups = {
 export const catalogue = Object.fromEntries(Object.entries(groups).flatMap(([group, entries]) =>
   Object.entries(entries).map(([kind,label])=>[kind,{group,label}])));
 export const roundKinds = new Set(['Sprinkler','Detector','Fan']);
-export const pipeKinds = new Set(['Pipe','WaterPipe','FirePipe','Conduit','ACPipe','PlumbingPipe']);
 // Keep CAD/elevation dimensions available without turning them into panel checks.
 export const planOnlyKinds=new Set([...gapTypes,'Stair','Lift','Pool']);
 export const fullHeightKinds=new Set(['Column','Wardrobe','Partition']);
@@ -50,6 +40,38 @@ export function syncRoomLevel(f,details){
     if(!f.heightReading)delete f.roomLevel;
   }else throw Error('Invalid room height link.');
   return f;
+}
+// Resolve the complete room after a change, or only the moving column for a
+// preview. Reset to the room datum first so a moved/deleted beam releases it.
+export function syncRoomLevels(walls,objects,details,targets=objects){
+  const columns=[];
+  for(const f of targets){
+    if(!f.roomLevel)continue;
+    syncRoomLevel(f,details);
+    if(f.kind==='Column'&&f.height>0)columns.push(f);
+  }
+  if(!columns.length)return;
+  const beams=[];
+  for(const f of objects){
+    if(f.kind!=='Beam'&&f.kind!=='Girder')continue;
+    const bottom=bottomHeight(f,details?.slab,objects);
+    if(!(bottom>0&&Number.isFinite(bottom)))continue;
+    beams.push({bottom,profile:shape(outline(featurePath(walls[f.wall],f)))});
+  }
+  if(!beams.length)return;
+  for(const column of columns){
+    const path=featurePath(walls[column.wall],column);
+    const polygon=path.radius?null:shape(outline(path));
+    for(const {bottom,profile} of beams){
+      if(bottom>=column.height)continue;
+      // A tangent or shared edge alone does not put the beam overhead.
+      // Use the actual radius, including narrow contacts between mesh vertices.
+      const under=polygon?crossing(polygon,profile):
+        containsPoint(profile.edges,path.center)||profile.edges.some(edge=>
+          distance(path.center,closestFacePoint(edge,path.center))<path.radius-1e-5);
+      if(under)column.height=bottom;
+    }
+  }
 }
 export function verticalFields(kind) {
   if(kind==='SunkenSlab')return [['drop','Sunken slab drop']];
@@ -274,47 +296,6 @@ export function resizeSketch(f,before,after){
   }
   return next;
 }
-// Conversion happens at the survey UI boundary. Geometry and room files use mm.
-export const units={mm:1,cm:10,m:1000,in:25.4,ft:304.8,'ft-in':304.8};
-const quantity=String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d*)?|\.\d+)`;
-const feetInches=new RegExp('^('+quantity+')\\s*(?:feet|foot|ft|\')\\s*(?:-\\s*)?('+quantity+')\\s*(?:inches|inch|in|")?$','i');
-const single=new RegExp('^('+quantity+')\\s*(mm|cm|m|inches|inch|in|"|feet|foot|ft|\')?$','i');
-function amount(s){
-  if(!s.includes('/'))return Number(s);
-  const [whole,fraction]=s.split(/\s+/);
-  const [n,d]=(fraction??whole).split('/').map(Number);
-  return (fraction?Number(whole):0)+n/d;
-}
-export function parseLength(input,unit='mm'){
-  let s=String(input).trim().toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406))
-    .replace(/मिमी|मिली\s*मीटर/g,'mm').replace(/सेंटी\s*मीटर|सेमी/g,'cm').replace(/मीटर/g,'m')
-    .replace(/फीट|फ़ीट|फुट/g,'ft').replace(/इंच/g,'in').replace(/[′’]/g,"'").replace(/[″”]/g,'"').replace(/−/g,'-');
-  const fractions={'½':'1/2','¼':'1/4','¾':'3/4','⅛':'1/8','⅜':'3/8','⅝':'5/8','⅞':'7/8'};
-  s=s.replace(/[½¼¾⅛⅜⅝⅞]/g,c=>' '+fractions[c]).trim();
-  const sign=s[0]==='-'?-1:1;
-  if(/^[+-]/.test(s))s=s.slice(1).trim();
-  const mixed=feetInches.exec(s),v=single.exec(s);
-  let mm=NaN;
-  if(mixed)mm=amount(mixed[1])*304.8+amount(mixed[2])*25.4;
-  else if(v){
-    let u=v[2]||unit;
-    if(['feet','foot',"'"].includes(u))u='ft';
-    if(['inches','inch','"'].includes(u))u='in';
-    mm=amount(v[1])*units[u];
-  }
-  if(!Number.isFinite(mm))throw Error('Enter a length such as 150 mm, 20 cm or 5′ 6 1/2″.');
-  return sign*Number(mm.toPrecision(15));
-}
-export function formatLength(mm,unit='mm',digits=3){
-  if(!Number.isFinite(mm))return '';
-  const trim=n=>Number(n.toFixed(digits));
-  if(unit==='ft-in'){
-    const inches=trim(Math.abs(mm)/25.4);
-    const feet=Math.floor(inches/12);
-    return (mm<0?'−':'')+feet+'′ '+trim(inches-feet*12)+'″';
-  }
-  return trim(mm/units[unit])+' '+unit;
-}
 // Format directly from geometry before adding annotations. Compact labels and
 // arc notes cannot reliably be converted by parsing their abbreviated text.
 export function wallDisplayLabel(w,unit='mm',compact=false){
@@ -325,11 +306,6 @@ export function wallDisplayLabel(w,unit='mm',compact=false){
   if(w.rise)label+=' chord, rise '+length(w.rise)+', R '+length(radiusFromRise(w.length,w.rise))+
     (w.curveMethod==='radius'?' measured':calculated);
   return label;
-}
-export function clearanceMm(text,unit='mm'){
-  const value=parseLength(text,unit);
-  if(value<0)throw Error('Enter a distance of zero or more.');
-  return value;
 }
 export function wallsFor(steps) {
   let start = origin;
@@ -715,9 +691,12 @@ export function checkDistance(walls,check){
   const points=[origin,...walls.map(w=>w.end)];
   if(![check?.from,check?.to].every(i=>Number.isInteger(i)&&i>=0&&i<points.length) || check.from===check.to ||
       !(Number.isFinite(check.mm)&&check.mm>0))throw Error('Choose two different corners and enter the measured distance.');
+  if(check.resolution!=null&&(!Number.isFinite(check.resolution)||check.resolution<=0))
+    throw Error('Enter a positive instrument resolution or leave it blank.');
   const calculated=distance(points[check.from],points[check.to]);
   const difference=Number((check.mm-calculated).toFixed(2));
-  const text='C'+(check.from+1)+'–C'+(check.to+1)+' · measured '+check.mm+' mm · drawing '+Number(calculated.toFixed(2))+' mm · difference '+difference+' mm';
+  const text='C'+(check.from+1)+'–C'+(check.to+1)+' · measured '+check.mm+' mm · drawing '+Number(calculated.toFixed(2))+' mm · difference '+difference+' mm'+
+    (check.resolution==null?'':' · resolution '+check.resolution+' mm');
   return {calculated,difference,text};
 }
 export function rectangularInput(steps,features) {
@@ -901,7 +880,7 @@ export function readingLabel(f,slab,objects){
   const beam=r.from==='beam'&&objects.find(o=>beamId(o)===r.beam);
   const ref=r.from==='sunken'?'below sunken slab':r.from==='floor'?'above floor':r.from==='slab'?'below slab':'below '+(beam?featureName(beam)+' (W'+(beam.wall+1)+')':'referenced beam');
   const bottom=bottomHeight(f,slab,objects);
-  return r.mm+' mm '+ref+(bottom==null?' · measure '+(r.from==='beam'?'beam underside':'slab height')+' from floor':r.from==='floor'?'':' · bottom '+Number(bottom.toFixed(2))+' mm above floor');
+  return Number(Number(r.mm).toFixed(3))+' mm '+ref+(bottom==null?' · measure '+(r.from==='beam'?'beam underside':'slab height')+' from floor':r.from==='floor'?'':' · bottom '+Number(bottom.toFixed(2))+' mm above floor');
 }
 export function resolvedDuct(f,slab,objects){return resolveLevels(f,slab,objects);}
 function resolveLevels(f,slab,objects){
@@ -1963,6 +1942,17 @@ export function classicalOnly(objects){
   return objects.some(f=>f.sprinklers?.some(h=>h.type==='pendent'));
 }
 
+// The measured face and its tape unit are independent of the plan display.
+// Older surveys stored only a drop or only a floor height.
+export function beamReading(f){
+  return f?.heightReading??(f?.drop!=null?{from:'slab',mm:f.drop}:
+    f?.underside!=null?{from:'floor',mm:f.underside}:{from:'slab',mm:null});
+}
+export function oppositeBeamReading(reading,slab){
+  if(!['slab','floor'].includes(reading?.from)||!(slab>0)||!Number.isFinite(slab))return null;
+  const mm=reading.mm;
+  return {from:reading.from==='floor'?'slab':'floor',mm:Number.isFinite(mm)&&mm>0&&mm<slab?slab-mm:null};
+}
 export function measuredBeamDrop(f,slab,objects=[]){
   const base=f.localSlab??slab;
   const value=resolveLevels(f,slab,objects);
@@ -2046,12 +2036,6 @@ export function requireSiteMeasurements(f,slab,objects=[]){
   const space=Number.isFinite(base)&&lo!=null?base-lo:drop;
   if(space!=null&&space+1e-6<(depth??0))throw Error('The top is above the slab. Check the height and thickness.');
   if(pipeHeightIssue(f,slab,objects)==='invalid')throw Error('Check the pipe height and its reference.');
-}
-
-export function windowSill(slab,height,topGap){
-  if(!positive(slab)||!positive(height)||!Number.isFinite(topGap)||topGap<0||height+topGap>slab+1e-6)
-    throw Error('Check the window height and the gap above it.');
-  return Math.max(0,slab-height-topGap);
 }
 
 // A full-wall run is calculated. On a taper its square ends must clear both

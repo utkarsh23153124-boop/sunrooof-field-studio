@@ -94,7 +94,7 @@ export function withSymbols(scene){
 // independent corner checks and measured front views need their original IDs.
 export function straightJoin(actions,walls){
   const survey=actions.find(a=>a.type==='survey')||{};
-  if(survey.approved||survey.checks?.length||survey.connections?.length||survey.elevations?.length)return;
+  if(survey.approved||survey.checks?.length||survey.connections?.length||survey.elevations?.length||survey.ept?.length)return;
   const features=actions.filter(a=>a.type==='feature');
   if(features.some(a=>a.route||a.tapeReading||a.sprinklers?.length||a.outlets?.length))return;
   for(let i=walls.length-2;i>=0;i--){

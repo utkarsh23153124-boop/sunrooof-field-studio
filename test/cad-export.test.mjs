@@ -78,7 +78,8 @@ test('Post draft panels keep their real positions and multiline notes cannot inj
   scene.title='Project\n0\nENDSEC\n0\nEOF';
   scene.review=['Review\n0\nLINE'];
   const dxf=exportDxf(scene);
-  const panel=entities(dxf).find(e=>e.fields[8][0]==='Field_Sunrooof');
+  assert.doesNotMatch(dxf,/sunroo+f/i);
+  const panel=entities(dxf).find(e=>e.fields[8][0]==='Field_CeilingPanel');
   assert.deepEqual(panel.values(10),points.map(p=>p.x));
   assert.deepEqual(panel.values(20),points.map(p=>-p.y));
   assert.match(dxf,/SR1/);

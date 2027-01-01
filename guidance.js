@@ -1,4 +1,4 @@
-import {diagram,lessons,lessonFor,captions} from './measurement-lessons.js';
+import {diagram,lessons,lessonFor,captions,pointLesson,planeLesson} from './measurement-lessons.js';
 import {hindi} from './field-language.js';
 
 const source=new WeakMap(),attributes=new WeakMap();
@@ -24,7 +24,7 @@ function button(name,action,cls=''){
   return node;
 }
 const key='field-guidance-v1';
-const measureFields='input[data-length],input.height-mm,#tapSizes input,#gapMm,#productGap,#edgeDistance,#beamGap,#nearGap,#farGap,#inkNumber,#options input[inputmode=decimal],.plan-setting input,.product-gap input,#deg,#rotation,#routeAngle';
+const measureFields='input[data-length],input.height-mm,#tapSizes input:not(#tapDestination),#gapMm,#productGap,#edgeDistance,#beamGap,#nearGap,#farGap,#inkNumber,#options input[inputmode=decimal],.plan-setting input,.product-gap input,#deg,#rotation,#routeAngle';
 const skip='[data-guide],script,style,textarea,#rooms,#roomNameDisplay,#siteNotes,#frontPrint,#printReview,.open-room,.client-name,[data-user-text]';
 const byId=id=>document.getElementById(id);
 export function installGuidance(attachUnits=()=>{}){
@@ -43,6 +43,7 @@ export function installGuidance(attachUnits=()=>{}){
   const settings=byId('guideSettings'),panel=el('section','lesson'),viewer=el('dialog','lesson-viewer');
   viewer.id='lessonViewer';panel.id='measurementGuide';
   document.body.append(viewer);
+  let lastPointGuide='';
   let field=null,topic='start',audio=null,utterance=null,playing=false,paused=false,error='',sequence=0;
   let ready=false,finished=false;
   const status=el('span','lesson-error');status.setAttribute('role','status');
@@ -125,13 +126,14 @@ export function installGuidance(attachUnits=()=>{}){
       const voices=speech?.getVoices().filter(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))||[];
       const voice=voices.find(v=>/[-_]IN$/i.test(v.lang))||voices[0];
       if(!voice||!window.SpeechSynthesisUtterance)return fail();
-      utterance=new SpeechSynthesisUtterance(lessons[topic][lang==='hi'?2:1]);
+      utterance=new SpeechSynthesisUtterance(fieldLesson()[lang==='hi'?2:1]);
       utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=deviceSpeechRate();
       utterance.onend=end;utterance.onerror=fail;
       speech.speak(utterance);
     };
     playing=true;playback();
-    if(useDevice||!document.documentElement.hasAttribute('data-guide-audio'))return fallback();
+    if(useDevice||!document.documentElement.hasAttribute('data-guide-audio')||
+      (kitchenGuide(field)&&window.SpeechSynthesisUtterance&&speech?.getVoices().some(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))))return fallback();
     audio=new Audio(new URL('voice/'+topic+'-'+lang+'.m4a',document.baseURI).href);
     audio.preload='auto';audio.playbackRate=rate;
     audio.onended=end;audio.onerror=fallback;
@@ -148,11 +150,12 @@ export function installGuidance(attachUnits=()=>{}){
     const attr=attributes.get(input);
     const aria=attr?.['aria-label']?.en||input.getAttribute('aria-label')||'';
     const label=englishText(input.labels?.[0])||aria||attr?.placeholder?.en||input.placeholder||'';
+    if(input.closest('#kForm'))return kitchenGuide(input).topic;
     if(id==='productGap')return input.dataset.reference==='object'||input.closest('dialog')?.querySelector('.gap-moving')?'productSpacing':'productGap';
     if(id==='gapMm'&&!byId('gapObject').hidden&&byId('gapObject').getAttribute('aria-pressed')==='true')return 'spacing';
     if(id==='edgeDistance')return 'spacing';
     if(id==='startDistance'||input.dataset.corner)return 'offset';
-    if(id.endsWith('sill')&&['slab','ceiling'].includes(byId(id+'Ref')?.value))return 'spacing';
+    if(id.endsWith('sill')&&['slab','ceiling'].includes(input.dataset.sillRef||byId(id+'Ref')?.value))return 'spacing';
     if(id==='tap_pSpan'&&/window|door|opening/i.test(object))return 'opening';
     if(input.closest('#options')&&/minimum/i.test(aria))return 'finished';
     const ref=input.matches('.height-mm')?input.closest('label')?.parentElement.querySelector('.height-from')?.value:null;
@@ -161,8 +164,17 @@ export function installGuidance(attachUnits=()=>{}){
   }
   // Reuse the existing edge-to-edge recording, with the two exact faces
   // highlighted for this vertical clearance in both sizes of the guide.
+  function kitchenGuide(input){
+    const form=input?.closest('#kForm');
+    if(!form||form.hidden)return;
+    const {side,vertical,round,ref}=form.dataset;
+    if(form.dataset.surface&&form.dataset.surface!=="wall")return planeLesson(input.id,form.dataset);
+    return pointLesson(input.id,side,vertical,round==='true',ref);
+  }
   function fieldLesson(){
-    if(topic==='spacing'&&field?.id.endsWith('sill')&&byId(field.id+'Ref')?.value==='ceiling')return ['cutoutTop',
+    const guide=kitchenGuide(field);
+    if(guide)return ['point',guide.en,guide.hi];
+    if(topic==='spacing'&&field?.id.endsWith('sill')&&(field.dataset.sillRef||byId(field.id+'Ref')?.value)==='ceiling')return ['cutoutTop',
       'Measure straight down from the false ceiling to the top of the window opening.',
       'फॉल्स सीलिंग से खिड़की के ऊपरी किनारे तक सीधा नीचे नापें।'];
     if(topic==='spacing'&&field?.id.endsWith('sill'))return ['cutoutTop',
@@ -176,10 +188,12 @@ export function installGuidance(attachUnits=()=>{}){
   function render(){
     const [type,en,hi]=fieldLesson();
     const graphic=button('',()=>openHelp(topic),'lesson-picture');
-    graphic.innerHTML=diagram(type);graphic.setAttribute('aria-label',t('Enlarge guide','बड़ा करके देखें'));
+    const guide=kitchenGuide(field);
+    lastPointGuide=guide?guide.key:'';
+    graphic.innerHTML=guide?.graphic||diagram(type);graphic.setAttribute('aria-label',t('Enlarge guide','बड़ा करके देखें'));
     const text=button('',()=>openHelp(topic),'lesson-copy');
-    const [shortEn,shortHi]=type==='cutoutTop'?(field.id.endsWith('sill')?
-      byId(field.id+'Ref')?.value==='ceiling'?['False ceiling to top of window','फॉल्स सीलिंग से खिड़की के ऊपर तक']:
+    const [shortEn,shortHi]=type==='point'?[en,hi]:type==='cutoutTop'?(field.id.endsWith('sill')?
+      (field.dataset.sillRef||byId(field.id+'Ref')?.value)==='ceiling'?['False ceiling to top of window','फॉल्स सीलिंग से खिड़की के ऊपर तक']:
       ['Slab to top of window','छत से खिड़की के ऊपर तक']:['Slab to top of cutout','छत से कटआउट के ऊपरी किनारे तक']):captions[topic]||[en,hi];
     text.append(el('span','guide-detail',t(en,hi)),el('span','guide-caption',t(shortEn,shortHi)));
     text.setAttribute('aria-label',t('Show steps. ','पूरा तरीका देखें। ')+t(en,hi));
@@ -191,7 +205,10 @@ export function installGuidance(attachUnits=()=>{}){
     if(input.closest('#options .wall-fields')&&!manual&&mode!=='auto')return;
     if(!input.isConnected||input.disabled||input.readOnly||!input.getClientRects().length)return;
     const next=lesson(input),change=field!==input||topic!==next;
-    if(!change&&!manual)return;
+    if(!change&&!manual){
+      const guide=kitchenGuide(input);
+      if(!guide||lastPointGuide===guide.key)return;
+    }
     stop();field=input;topic=next;
     const dlg=input.closest('dialog');
     const slot=dlg?.querySelector('.form-heading,h2');
@@ -208,6 +225,19 @@ export function installGuidance(attachUnits=()=>{}){
   function clear(){
     stop();panel.remove();field=null;
   }
+  const progress=el('small','lesson-download');
+  progress.setAttribute('role','status');
+  let totals;
+  const showProgress=()=>{
+    if(!totals)return;
+    const {en,hi}=totals;
+    progress.textContent=t('Offline audio','बिना इंटरनेट के आवाज़')+' · EN '+en.done+'/'+en.total+' · हिन्दी '+hi.done+'/'+hi.total+
+      (en.done+hi.done<en.total+hi.total?t(' · Downloads resume online',' · इंटरनेट मिलने पर बाकी डाउनलोड होगा'):' ✓');
+  };
+  navigator.serviceWorker?.addEventListener('message',e=>{
+    if(e.data?.type!=='guide-progress')return;
+    totals=e.data;showProgress();
+  });
   function openHelp(name){
     if(!lessons[name])return;
     // Enlarging the picture shouldn't interrupt the instructions in progress.
@@ -221,6 +251,9 @@ export function installGuidance(attachUnits=()=>{}){
       title.id='lessonTitle';viewer.setAttribute('aria-labelledby',title.id);
       top.append(title,button(t('Done','हो गया'),()=>viewer.close(),'lesson-done'));
       viewer.append(top);
+      if(document.documentElement.hasAttribute('data-guide-audio')){
+        showProgress();viewer.append(progress);
+      }
       for(const [name,opts,value] of [
         [t('Language','भाषा'),[['en','English'],['hi','हिन्दी']],lang],
         [t('When to play','कब सुनना है?'),[['tap',t('Tap to listen','टैप करने पर')],['auto',t('On each field','हर नाप पर')],['off',t('Off','बंद')]],mode]]){
@@ -239,7 +272,7 @@ export function installGuidance(attachUnits=()=>{}){
         viewer.append(el('strong','',name),group);
       }
       const [type,en,hi]=fieldLesson(),picture=el('div','lesson-big');
-      picture.innerHTML=diagram(type);
+      picture.innerHTML=kitchenGuide(field)?.graphic||diagram(type);
       viewer.append(picture,el('p','',t(en,hi)),controls,status);
       playback();
     };
@@ -303,7 +336,7 @@ export function installGuidance(attachUnits=()=>{}){
   function language(){
     document.documentElement.lang=lang;
     document.documentElement.dataset.voiceMode=mode;
-    settings.innerHTML=icon+'<span>'+t('EN','हिं')+'</span>';
+    settings.innerHTML=icon+'<span>'+t('EN / हिन्दी','हिन्दी / EN')+'</span>';
     settings.setAttribute('aria-label',t('Language and voice guide · हिन्दी','भाषा और आवाज़ · English'));
     settings.title=settings.getAttribute('aria-label');
     translate(document.body);
@@ -313,6 +346,14 @@ export function installGuidance(attachUnits=()=>{}){
     if(!input?.matches(measureFields)||input.closest('#proposal,#workspace')||viewer.open)return;
     activate(input,manual);
   };
+  document.addEventListener('point-guide',e=>{
+    if(viewer.open)return;
+    if(e.target.hidden){if(e.target.contains(field))clear();return;}
+    if(e.target.contains(field)&&field===e.detail){
+      stop();topic=lesson(field);render();
+      if(mode==='auto'&&ready)listen();
+    }else activate(e.detail);
+  });
   document.addEventListener('focusin',e=>{
     if(!viewer.open)announce(e.target);
   });

@@ -1,0 +1,221 @@
+@media screen {
+  body.empty-plan .plan #sketchBar #room3d,body.empty-plan :is(#dxf,#print) {display:none!important}
+  body.empty-plan #handoff svg {display:none}
+  #startHint #startSite {
+    pointer-events:auto;grid-column:1/-1;min-height:40px;color:#104e42;
+    background:#ecf5f1;border:1px solid #c2dcd1;border-radius:12px;font-weight:650
+  }
+  body[data-staff=designer] :is(#planNow,#finishPlan),
+  :is(.canvas,#liveGaps) #objectBar #nextObject,#delivery #deliveryAction {
+    background:#0e5142;color:white;font-weight:650;border-color:#0e5142
+  }
+  #objectBar.saved-action :is(#copyObject,#pasteObject,#quickDelete){display:none!important}
+  .canvas #objectBar.saved-action button {white-space:normal;line-height:1.2}
+  #form .pipe-paths.path-options {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  #form .pipe-paths.path-options button {font-size:12px;padding:4px;min-width:0;line-height:1.25;white-space:normal}
+  #form .pipe-paths.path-options button:nth-child(-n+2) {grid-column:span 2;min-height:46px;font-size:16px;font-weight:650}
+  #form .pipe-paths.path-options button:nth-child(-n+2)[aria-pressed=false] {border-color:#8ab7a7;color:#124f43;background:#e8f5ef}
+  #handoffSheet #delivery {
+    margin:12px 0;padding:14px;background:#eff7f3;border:1px solid #c0dace;
+    border-radius:14px;color:#123e35;overflow-wrap:anywhere
+  }
+  #delivery p {margin:5px 0 0;font-size:14px;line-height:1.45}
+  #delivery button {margin-top:12px;width:100%}
+  #handoffSheet #checkSlot:not(:empty){margin-block:10px}
+  #handoffSheet.files-only :is(.guide-summary,#checkSlot,#fileSlot,.cad-actions,#cadStatus,#handoffPrint){display:none}
+  #handoffSheet #handoffDxf,#handoffSheet #siteStart,
+  #handoffSheet #finishPlan,body[data-staff=designer] #delivery #deliveryAction {
+    background:#f2f6f4;color:#124f43;box-shadow:none;border:1px solid #c7d8d0
+  }
+  body[data-staff=designer] #handoffSheet #finishPlan {color:white;background:#0e5142}
+  #handoffSheet #checkSlot #fixNext {width:100%;margin-top:8px;background:#0e5142;color:white}
+  #workspace .review-request {border-left:3px solid #167059;padding-left:9px}
+}
+@media screen and (max-height:690px) {
+  #sheet:has(#boxWidth) {padding:10px 14px}
+  #form:has(#boxWidth) :is(.form-heading,.lesson,.room-height-fields,label) {margin-block:3px}
+  #form:has(#boxWidth) #fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+  #form:has(#boxWidth) #fields > :not(label:has(#boxWidth,#boxLength)) {grid-column:1/-1}
+  #form:has(#boxWidth) #fields label {min-width:0;font-size:13px}
+  #form:has(#boxWidth) #fields .quick-choices button {padding-inline:4px;min-height:40px}
+}
+@media screen {
+  body.empty-plan .heading #handoff:enabled:not(#box),body[data-staff=designer] .heading #handoff:enabled:not(#box) {
+    background:white;color:#174b41;border:1px solid #c1d2cb;box-shadow:none
+  }
+  #siteChecklist #skipAtFinish {order:1;grid-column:1/-1;flex:1 1 100%;color:#194e40}
+  body[data-staff=designer] #skipAtFinish {display:none}
+  body[data-staff=designer] #sketchBar :is(#designerMeasure,#siteOpen,#room3d) {order:-1}
+  body[data-staff=designer] #options .jump-files {background:#e7f3ed;color:#104a3c;border-color:#a3cbbb}
+}
+@media screen and (max-height:690px) {
+  #form:has(.pipe-paths) #fields :is(label,.height-choices,.pipe-paths) {margin-block:3px}
+  #form:has(.pipe-paths) #fields .quick-choices button {min-height:40px;padding:4px;font-size:13px}
+  #form:has(.pipe-paths) #fields :is(label,strong) {font-size:13px}
+  #form:has(.pipe-paths) #fields .pipe-paths {margin-block:6px}
+}
+/* Fit the two plan dimensions and the vertical reading above the keypad. */
+@media screen and (max-height:740px) {
+  #form #fields:has(> .dimensions-second:not([hidden])) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px;align-items:end
+  }
+  #form #fields:has(> .dimensions-second) > :not(.dimensions-first,.dimensions-second) {grid-column:1/-1}
+  #form #fields:has(> .dimensions-second) :is(label,.height-choices,.path-options,.inline-check) {
+    margin-block:2px;min-width:0;font-size:13px
+  }
+  #form #fields:has(> .dimensions-second) :is(.quick-choices button,strong) {font-size:13px;line-height:1.2}
+  #form #fields:has(> .dimensions-second) .quick-choices button {padding:4px;min-height:40px}
+  #form #fields .service-level {min-width:0}
+}
+@media screen and (max-height:740px) {
+  #form #fields:has(#newShape):has(> .dimensions-second:not([hidden])) > label:has(#sameSides,#new_heightFull) {
+    grid-column:auto;align-self:stretch;line-height:1.15;font-size:12px;min-height:40px
+  }
+  #sheet:has(.dimensions-first) {padding-block:9px}
+  #form:has(.dimensions-first) .form-heading {margin-block:0}
+  #form:has(.dimensions-first) .lesson {margin-block:3px}
+}
+
+/* Room management and direct access to the measured height. */
+@media screen {
+  .heading .room-picker #rooms {min-height:0;min-width:0;padding:0;border:0;cursor:pointer}
+  .heading button#siteSummary {
+    min-width:0;max-width:100%;min-height:32px;padding:4px 9px;margin:0;text-align:left;
+    font-size:13px;font-weight:550;color:#104e41;background:#eaf4ef;border:1px solid #c9e1d6;
+    line-height:1.3;border-radius:10px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden
+  }
+  .heading button#siteSummary:enabled::before {content:'✎';display:inline-block;margin-right:6px;font-size:16px}
+  .heading button#siteSummary:enabled:hover {background:#dcefe6;border-color:#67a18d}
+  #roomManager {width:min(460px,96vw);max-height:90dvh;padding:18px;border-radius:20px;overflow:auto}
+  #roomManager .panelhead {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+  #roomManager h2,#roomManager h3 {margin:0}
+  #roomManager h3 {font-size:15px;color:#556661;margin-top:10px}
+  #roomList:not([hidden]),#roomAction:not([hidden]) {display:grid;gap:10px}
+  #roomManager button {margin:0;min-height:42px;padding:8px 12px;font-size:14px;line-height:1.25;white-space:normal}
+  .room-card {display:flex;align-items:center;gap:8px;border-radius:14px;border:1px solid #d4e1da;padding:8px}
+  .room-card.current {display:grid;grid-template-columns:minmax(0,1fr);background:#f1f8f4;padding:12px}
+  #roomManager .room-select {display:flex;align-items:center;justify-content:space-between;gap:10px;
+    flex:1;background:transparent;border:none;box-shadow:none;min-width:0;text-align:left;padding:6px 4px}
+  #roomManager .room-select:hover {background:#e2efe8}
+  .room-select strong,#roomTarget {overflow-wrap:anywhere;font-size:17px}
+  .room-select small {font-size:12px;flex:none;color:#196451}
+  #roomManager .room-buttons {display:flex;gap:6px}
+  #roomManager .room-buttons button {flex:1;padding-inline:4px}
+  #roomManager #editHeight {background:#115441;color:white}
+  #roomManager [data-room-action=delete] {color:#923628}
+  #roomManager .danger {background:#9f321f;color:white}
+  #roomManager #roomImpact,#roomMessage {margin:4px 0;font-size:14px;line-height:1.45}
+  #roomMessage {color:#9b301b}
+  #roomManager #renameLabel {margin:0}
+}
+@media screen and (max-width:760px) {
+  .heading button#siteSummary {font-size:12px;min-height:29px;padding:3px 6px;justify-self:start}
+  #roomManager {padding:14px}
+}
+@media print {
+  button#siteSummary {display:block;min-height:0;border:0;padding:0;background:transparent}
+}
+@media screen {
+  #fields #openingRoom {grid-column:1/-1;width:100%;min-height:42px;margin:0;padding:9px 10px;
+    font-size:14px;font-weight:600;line-height:1.35;white-space:normal;background:#edf6f2;color:#125343;border:1px solid #c4dfd3}
+  #heightCorrection {width:min(420px,94vw);max-height:90dvh;overflow:auto}
+  #heightCorrectionForm {display:grid;gap:14px}
+  #heightCorrectionForm > * {margin:0}
+  #heightCompare {font-size:14px;line-height:1.45;color:#365a4f}
+  #heightIssue {color:#963324}
+  #heightIssue:empty {display:none}
+}
+
+.height-equivalent {grid-column:1/-1;font-size:14px;font-weight:600;color:#145744;font-variant-numeric:tabular-nums}
+
+@media screen {
+  .survey-title {display:flex;align-items:center;gap:9px;font-weight:600;font-size:16px;letter-spacing:-.015em;white-space:nowrap}
+  .survey-title svg {width:26px;color:#ebcd94;flex:none}
+  .room-identity {display:grid;gap:4px;min-width:0}
+  .room-identity span {color:#425e56;font-weight:400;font-size:13px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+  #roomManager .room-select {white-space:normal;flex-wrap:wrap}
+  #roomManager .room-identity {flex:1 1 118px}
+  #cadNotice {font-size:14px;line-height:1.5;border-radius:10px;padding:10px 12px;color:#764412;background:#fff4df;overflow-wrap:anywhere}
+  #handoffSheet #cadDrawings button {white-space:normal;flex-wrap:wrap}
+  #handoffSheet #cadDrawings button small {white-space:nowrap}
+  #handoffSheet :is(#handoffDxf,#handoffPrint,#shareDxf,#cadDrawings button):disabled {
+    background:#f1f3f2;color:#62706a;border-color:#e1e5e3;box-shadow:none;opacity:1;cursor:not-allowed
+  }
+  #handoffSheet #cadDrawings button:disabled small {color:inherit}
+  .canvas #objectBar.saved-action {flex-wrap:wrap}
+  .canvas #objectBar.saved-action button {flex-basis:74px}
+}
+@media screen and (max-width:620px) {
+  .survey-title {font-size:13px;gap:5px}
+  .survey-title svg {width:20px}
+  .topbar #guideSettings {font-size:12px;white-space:nowrap}
+}
+@media screen and (max-width:420px) {
+  .survey-title svg {display:none}
+}
+@media screen and (max-width:365px) {
+  .survey-title {white-space:normal;line-height:1.1;width:44px;flex:none}
+  .topbar #guideSettings svg {display:none}
+}
+#planNow .layout-short {display:none}
+@media screen and (max-width:440px) {
+  #planNow .layout-long {display:none}
+  #planNow .layout-short {display:inline}
+  .heading:has(#planNow:not([hidden])) .room-picker {gap:4px}
+  .heading:has(#planNow:not([hidden])) #roomNameDisplay {font-size:17px;letter-spacing:-.02em}
+}
+
+/* Keep the pipe drawing and Save action in view without covering choices. */
+@media screen and (min-width:761px) and (min-height:501px) {
+  #sheet[open]:has(.pipe-paths) {overflow:hidden}
+  #sheet #form:has(.pipe-paths) {display:flex;flex-direction:column;max-height:calc(90dvh - 46px)}
+  #sheet #form #fields:has(.pipe-paths) {
+    min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:8px;
+    margin:6px -6px 0;padding:0 6px 4px
+  }
+  #sheet #form:has(.pipe-paths) > .bar {position:static;flex:none;margin-top:4px;padding-bottom:0}
+}
+
+/* Reopening an object starts with the same tape readings used to draw it. */
+@media screen {
+  body.object-readings #liveGaps :is(#sideTools,#guideValues,#objectActions,#quickTools,#splitColumn),
+  body.object-readings :is(#place,#objectBar),body.object-readings #liveGaps #guideLevel:empty {display:none!important}
+  body.object-readings #liveGaps:not([hidden]) {
+    display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:14px;
+  }
+  body.object-readings #liveGaps #guideObject {order:-2;font-size:17px}
+  body.object-readings #liveGaps .commit-tools {order:-1;display:flex;width:100%;gap:8px}
+  body.object-readings #liveGaps .commit-tools button {flex:1;min-height:42px}
+  body.object-readings #liveGaps #tapSizes:not([hidden]){
+    display:grid;grid-template-columns:minmax(0,1fr);gap:12px
+  }
+  body.object-readings #liveGaps #tapSizes label {font-size:14px;gap:5px;margin:0}
+  body.object-readings #liveGaps #tapSizes input {height:44px;font-size:17px}
+  body.editing-object #liveGaps :is(#beamReference,#beamTools) {
+    grid-column:1/-1;min-height:42px;display:flex;align-items:center;justify-content:space-between;
+    gap:6px;padding:8px 11px;border:1px solid #c9ded5;background:#eff7f3;color:#125447;
+    font-size:14px;font-weight:600;line-height:1.3;text-align:left;border-radius:11px
+  }
+  body.editing-object #liveGaps #beamReference span {font-variant-numeric:tabular-nums;white-space:nowrap}
+  body.editing-object #liveGaps #beamTools {background:transparent;border-color:#d9dfda;color:#364e46}
+  #beamTools:after {content:'＋';font-size:18px}
+  #beamTools[aria-expanded=true]:after {content:'−'}
+  body.object-readings #liveGaps #guideLevel:not(:empty){margin:0;line-height:1.4;color:#8a421b}
+}
+
+@media screen {
+  #fields #editExtras, #fields:has(#editExtras) #routeReading {grid-column:1/-1;min-width:0}
+  #fields #editExtras > summary, .fitting-tools {min-height:42px;padding:10px;color:#175347;font-weight:600}
+  #fields #editExtras > summary {cursor:pointer;border-top:1px solid #d9dfda}
+  #fields:has(#editExtras) #pipeDetails strong[hidden],
+  #headDock:not(.fitting-expanded) :is(#headWalls,#headEnds,#headRepeat,#headFlip,#headRemove,.hint),
+  #outletDock:not(.fitting-expanded) :is(#outletWalls,.outlet-distances,#outletFace,#outletCentre,#copyOutlet,#removeOutlet,.hint){display:none!important}
+  .fitting-tools {width:100%;margin-top:6px}
+  body.object-readings #tapSizes select:not(.field-unit){max-width:100%;min-height:42px}
+}
+
+@media screen {
+  #fields:has(#editExtras:not([open])) :is(.extra-reading,#pickShapeStart,#walkTape,.ac-drop:not(.needs-check)){display:none!important}
+  #fields:has(#editExtras:not([open])) #walkShape > .hint {display:none}
+  #fields:has(#editExtras) #formGuides:empty {display:none}
+}

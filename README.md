@@ -27,9 +27,11 @@ If any upload is blocked, use the per-room backup option before confirming remov
 
 ### Supabase operations
 
-The reviewed schema in `supabase/migrations` targets a dedicated project and restricts new Auth accounts to enabled staff. The initial admin is provisioned separately. Only the dashboard operator can edit staff. Use lowercase verified work emails with roles `admin`, `surveyor` or `designer`. Configure custom SMTP before onboarding staff outside the Supabase organization. To assign a room via the SQL editor, set `designer` to an enabled designer email and set `revision = revision + 1, mutation = gen_random_uuid()` in the same update, filtering on room ID and expected revision. Owners and assigned designers can edit their rooms. Admins see all. Revoking access prevents future cloud reads but cannot erase an offline copy.
+Follow the [security rollout and recovery guide](SECURITY-OPERATIONS.md) before deploying. Apply all migrations in `supabase/migrations` in filename order, including `20261231000000_revision_reviews.sql`, and enable authenticator MFA for admins. New staff need an explicit company slug such as `sunrooof`. Verify online before working offline and reconnect within 24 hours. Device privacy and private guest sessions are available from Sign in. Skip photos & video hides reminders. Pause site uploads in Cloud rooms to hold pending files.
 
-The browser bundle uses the public key and the unmodified MIT-licensed Supabase JS 2.117.2 UMD distribution. Never add server keys to this repository. The service worker caches only the static app. Keep Auth's Site URL set to the production origin.
+The reviewed schema in `supabase/migrations` targets a dedicated project and restricts new Auth accounts to enabled staff. The initial admin is provisioned separately. Only the dashboard operator can edit staff. Use lowercase verified work emails with roles `admin`, `surveyor` or `designer`. Configure custom SMTP before onboarding staff outside the Supabase organization. To assign a room via the SQL editor, set `designer` to an enabled designer email and set `revision = revision + 1, mutation = gen_random_uuid()` in the same update, filtering on room ID and expected revision. Owners and assigned designers can edit their rooms. Verified admins see rooms in their company. Revoking access prevents future cloud reads but cannot erase an offline copy.
+
+The browser bundle uses the public key and the unmodified MIT-licensed Supabase JS 2.121.0 UMD distribution. Never add server keys to this repository. The service worker caches only the static app. Keep Auth's Site URL set to the production origin.
 
 ## Run locally
 
@@ -102,11 +104,23 @@ See [pilot release checks](PILOT.md) for packaging, device tests and rollback.
 - **Wall measurements → Check distance between corners** compares an independent tape reading with the drawing. A beam can also carry a measured floor-to-underside height alongside its drop from the slab. Differences stay visible. The readings remain editable in the room file.
 
 
-Run the regression checks with Node.js 22.7 or newer.
+## Local checks before a direct push
+
+Use Node.js 26 with npm and Chrome or Chromium. The tested local patch is pinned in `.nvmrc`. Set `CHROME_PATH` if Chrome is outside the standard install directories.
 
 ```sh
-node --test test/*.mjs
+npm ci --ignore-scripts
+npm ci --prefix ops --ignore-scripts
+npm run check:push
 ```
+
+Use `npm test` for app tests alone. `npm run check` also compares the shipped browser libraries with the locked packages, runs the four migrations and access checks in disposable local PostgreSQL and builds the offline app. `npm run check:push` adds a fresh Chrome profile on loopback for measurement validation, mixed units, kitchen wall references and a WebGL check after an offline reload. No cloud login or remote database is required. If `FIELD_BACKUP_ROOT` is set, this command also verifies the newest local backup. See [operations](SECURITY-OPERATIONS.md).
+
+For a new checkout, run `npm run hooks:install` once if the clone has no other hooks. This sets `core.hooksPath` in the local repository. The pre-push hook checks each outgoing branch tip in a temporary directory with the npm cache offline. Include all new files and the updated lockfiles in your commit. A missing file or failed check stops the push. If the npm cache is empty, repeat both install commands above before pushing. The hook requires Git, tar, Node and npm on the local PATH and Chrome for the browser checks. It also recognizes a local runtime installed under `ops/.runtime/node_modules/node-*/bin`.
+
+Push directly to `main` after the local checks. This repository configures [Vercel Git deployment rules](https://vercel.com/docs/project-configuration/git-configuration#git.deploymentenabled) for `main` only. The Vercel project should have `main` selected as production. The [Node runtime](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions) is set via `engines.node`. Git deployment does not apply Supabase migrations. Confirm production settings and migration state separately before cutover.
+
+Three.js and the Supabase browser SDK are reproduced from `ops/package-lock.json` using `npm run vendor:build`. Update references in the worker, dev server and loader together when changing versions. The PDF module remains separately vendored.
 
 ## Public planner build
 
@@ -139,6 +153,17 @@ Open the **DXF** in model space at **1:1 in millimetres**. Use Zoom Extents to s
 - Measure to the inner line on `Field_Wall`. The second line on `Field_WallGraphic` is a drawing convention only. Freeze this layer to snap to measured faces without the illustrative outline. No wall thickness is assumed. Native dimensions reference wall endpoints and opening jambs. **CH** means the straight chord between the ends of a curve. The register also gives the rise and radius. Dimension labels round to 0.001 mm for display.
 - Read the size and drop beside each object on the Field_Keys layer. CL means centreline, DIA means diameter and HT means height. To see all offsets, gaps and readings, use **INSERT** with the named block **FIELD_MEASUREMENTS** and pick a blank area beside the plan at scale 1. Avoid purging unused blocks before inserting it. Labels and the block capture the survey at export time. Export again after corrections in the app. **DRAFT** and **~** flag outstanding checks and approximate readings.
 - Keep the named object layers for editing. For geometry alone, freeze the annotation layers `Field_Dimensions`, `Field_Keys`, `Field_Leaders`, `Field_Symbols`, `Field_Shading`, `Field_Ruling`, `Field_Headings` and `Field_FieldNotes`. A crosshair indicates a point location. Its symbol size is for readability. **Post DXF** puts the proposed panels on `Field_Sunrooof`.
+
+### Kitchen EPT points and CAD
+
+For a floor drain, island outlet or overhead point, open **EPT points → Floor** or **Ceiling**. Both plans look down from above. Select two straight, non-parallel walls that face the point. From each wall measure straight to the nearest edge. A gap of zero means the edge touches that wall. Enter the diameter for a circle. For a box, enter the width parallel to wall A and the depth across it. These marks sit flush. The IDs start with **F-** or **C-**. Each used surface also has a separate plan in **CAD drawings**.
+
+For wall points and handoff, follow these steps.
+
+1. In **EPT points**, face the selected straight wall from inside the room. Measure from the chosen left or right corner to the nearest edge, then from the floor or overhead reference to the nearest edge. Use these edge measurements for circles too. Enter the diameter for a round point or the width and height for a box.
+2. Save each point. In **Finish survey**, check the counts for every wall against the site. A zero needs checking too. A named door can also generate a wall elevation. Manual wall fronts remain separate because they can use a different floor level.
+3. Use **EPT points → CAD drawings** or **Finish survey → Room files**. **All drawings** downloads one DXF with the plan and elevations. **Download one drawing** gives a separate DXF for the plan or the chosen wall. The toolbar DXF button keeps the combined drawing. Incomplete surveys export as drafts.
+4. Each standalone EPT elevation starts at the inside left corner on the floor. Match each point ID to its measurements beside the wall. The list includes flush gaps of 0 mm and any readings that have no clear space for a dimension line. Recheck any point marked CHECK before using the drawing.
 
 ### On-site capture standard
 
@@ -220,4 +245,4 @@ Apply the additive `20261228165625_site_media.sql` migration after the existing 
 - A changed item needs a fresh photo for the checklist. Earlier files remain visible with their original measurements. Deleted items appear under **Earlier objects**. The photo checklist is advisory. A photo documents a human observation and does not automatically validate a measurement.
 - Guest files stay in that browser. After signing in, use **Cloud rooms → Copy a room from this device** and opt into copying its files. Signed-in uploads are stored in IndexedDB while pending. Reopen the same browser and account to continue an interrupted upload. Wait for **Uploaded** before signing out or clearing site data. Once uploaded the cloud copy is authoritative. Exports, quotation links, JSON backups, and new drawings made from room history omit all media.
 - Admins can open **Cloud rooms → Assign designer**, enter an enabled designer's work email, and save. The assigned designer can review media through **Review site** or the placement camera. The designer has read-only access to media and retains the existing drawing permissions. Revocation affects future requests. It cannot recall a downloaded copy.
-- Storage uses immutable 4 MiB parts with per-part SHA-256 verification. The app publishes file metadata after upload. Files incur storage and download costs. Set a retention policy before rollout, including cleanup of abandoned partial uploads via the Storage API. The app provides no public media URLs or permanent delete control.
+- Storage uses immutable 4 MiB parts with per-part SHA-256 verification. The app publishes file metadata after upload. Files incur storage and download costs. Set a retention policy before rollout, including cleanup of abandoned partial uploads via the Storage API. Media stays private. Admins can schedule removal. The separate operator job performs deletion.

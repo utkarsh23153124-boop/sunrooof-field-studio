@@ -11,8 +11,9 @@ export const lessons={
   beamFloor:["beamFloor","Stand under the beam. Measure straight up from the floor to the bottom of the beam.","बीम के ठीक नीचे खड़े हों। फर्श से बीम के निचले किनारे तक सीधा नापें।"],
   beamWidth:["beamWidth","Measure the short side of the beam, from one edge to the other.","बीम की छोटी तरफ़ नापें। टेप एक किनारे से दूसरे किनारे तक रखें।"],
   pipeFloor:["pipeFloor","Start on the floor, right under the pipe. Measure straight up to the bottom of the pipe.","पाइप के ठीक नीचे फर्श से शुरू करें। सीधे ऊपर, पाइप के निचले किनारे तक नापें।"],
-  pipeDrop:["pipeDrop","Start at the concrete slab. Measure straight down to the bottom of the pipe.","पक्की छत से सीधे नीचे नापें। टेप पाइप के निचले किनारे तक ले जाएँ।"],
-  underBeam:["underBeam","Choose the beam above the pipe. Start at the bottom of the beam. Measure straight down to the bottom of the pipe.","पहले पाइप के ऊपर वाली बीम चुनें। बीम के नीचे से पाइप के निचले किनारे तक नापें।"],
+  pipeDrop:["pipeDrop","Measure down from the slab to the top edge of the pipe. Stop at the first edge. The app adds the outside diameter.","पक्की छत से नीचे नापें। पाइप का ऊपरी किनारा आते ही रुकें। ऐप बाहर का व्यास खुद जोड़ देगा।"],
+  underBeam:["underBeam","Measure down from the underside of the beam to the top edge of the pipe. The app adds the outside diameter.","बीम के नीचे से पाइप के ऊपरी किनारे तक नापें। ऐप बाहर का व्यास खुद जोड़ देगा।"],
+  pipeSunken:["pipeDrop","Measure down from the underside of the sunken slab to the top edge of the pipe. The app adds the outside diameter.","धँसी हुई स्लैब के नीचे से पाइप के ऊपरी किनारे तक नापें। ऐप बाहर का व्यास खुद जोड़ देगा।"],
   diameter:["diameter","Measure across the widest part of the pipe. Include the outer covering on both sides.","पाइप की सबसे चौड़ी जगह पर, एक बाहरी किनारे से दूसरे तक नापें। ऊपर की परत भी गिनें।"],
   wrap:["wrap","Wrap the tape once around the outside. Read the number where the tape meets the starting point. Enter that number.","बाहर से टेप एक बार लपेटें। जहाँ टेप शुरुआत के निशान से मिले, वही नाप भरें।"],
   ductFloor:["floor","Start right under the air duct. Measure straight up from the floor to the bottom of the duct.","एसी डक्ट के ठीक नीचे फर्श से शुरू करें। ऊपर डक्ट के निचले किनारे तक नापें।"],
@@ -39,8 +40,8 @@ export const lessons={
   diagonalAcross:["diagonalAcross","Start at the mark on the wall. Measure straight out to the same edge of the pipe.","दीवार पर लगे निशान से पाइप के उसी किनारे तक नापें। टेप दीवार से सीधा बाहर की ओर रखें।"],
   headOffset:["head","Start at the beam face or pipe edge you chose. Measure to the centre of the sprinkler head.","चुनी हुई बीम की सतह या पाइप के किनारे से स्प्रिंकलर के बीच तक सीधा नापें।"],
   headLevel:["headLevel","Measure straight up from the floor to the lowest point of the sprinkler head.","फर्श से सीधे ऊपर, स्प्रिंकलर के सबसे निचले सिरे तक नापें।"],
-  productGap:["plan","Choose the gap you want from the frame to the wall or marked edge. Enter that distance.","दीवार या निशान से सनरूफ के फ्रेम तक कितनी जगह छोड़नी है? यहाँ उतनी दूरी भरें।"],
-  productSpacing:["productSpacing","Enter the gap you want between the two nearest edges. For two frames, choose which one to move.","दोनों किनारों के बीच कितनी जगह छोड़नी है? उतनी दूरी भरें। दो सनरूफ हों तो चुनें कि किसे खिसकाना है।"],
+  productGap:["plan","Choose the gap you want from the frame to the wall or marked edge. Enter that distance.","दीवार या निशान से फ्रेम तक कितनी जगह छोड़नी है? यहाँ उतनी दूरी भरें।"],
+  productSpacing:["productSpacing","Enter the gap you want between the two nearest edges. For two frames, choose which one to move.","दोनों किनारों के बीच कितनी जगह छोड़नी है? उतनी दूरी भरें। दो फ्रेम हों तो चुनें कि किसे खिसकाना है।"],
   diagonal:["diagonal","Use the same side of the pipe at both ends. Measure along the wall from the marked corner to that edge.","पाइप के दोनों सिरों पर एक ही तरफ़ का किनारा लें। बताए गए कोने से उस किनारे तक दीवार के साथ नापें।"],
   check:["check","Stretch the tape straight between the two marked corners. Enter that reading.","दोनों चुने हुए कोनों के बीच टेप सीधा तानें। जो नाप आए, वही भरें।"],
   route:["route","Measure only the straight section shown, up to the marked edge or end. The app draws the bend.","सिर्फ़ दिखाया गया सीधा हिस्सा नापें। जहाँ निशान है वहाँ तक टेप रखें। मोड़ अपने आप बन जाएगा।"],
@@ -51,7 +52,7 @@ export const lessons={
   outletDrop:["outletDrop","Start at the bottom of the duct. Measure down to the bottom of the vent.","डक्ट के नीचे से जाली के निचले किनारे तक नापें। सिर्फ़ उतना भरें जितना जाली नीचे निकली है।"],
   head:["head","Measure straight out from the wall to the centre of the sprinkler head.","दीवार से स्प्रिंकलर के ठीक बीच तक सीधा नापें।"],
   centres:["centres","Measure from the centre of one sprinkler head to the centre of the next.","एक स्प्रिंकलर के बीच से अगले स्प्रिंकलर के बीच तक नापें।"],
-  finished:["room","How much space do you need below the finished SUNROOOF? Enter the minimum height from the floor.","सनरूफ लगने के बाद फर्श से उसके नीचे तक कम से कम कितनी ऊँचाई चाहिए? वही भरें।"],
+  finished:["room","How much space do you need below the installed panels? Enter the minimum height from the floor.","पैनल लगने के बाद फर्श से उनके नीचे तक कम से कम कितनी ऊँचाई चाहिए? वही भरें।"],
   plan:["plan","Choose Automatic for the whole room. Choose By size for a specific design. Choose Marked for one area. Tap a gap to change it.","पूरे कमरे के लिए अपने आप चुनें। एक हिस्से के लिए एरिया बनाएँ। तय साइज़ चाहिए तो साइज़ चुनें। दूरी बदलने के लिए उस पर टैप करें।"],
   finish:["checklist","Tap each item marked for review. Check the measurements against the site. Then confirm the room.","सूची में एक-एक नाप पर टैप करके जाँचें। जहाँ ज़रूरत हो, ठीक करें। सभी नाप सही हों तो कमरा पक्का करें।"],
   cad:["file","Check the pending measurements first. Choose CAD to edit the drawing. Choose PDF to share it.","पहले बाकी नाप जाँच लें। ड्रॉइंग में बदलाव के लिए कैड लें। किसी को भेजने के लिए पीडीएफ लें।"],
@@ -74,8 +75,9 @@ export const captions={
   beamFloor:["Floor to bottom of beam","फर्श से बीम के नीचे तक"],
   beamWidth:["Measure the short side.","बीम की छोटी तरफ़ नापें।"],
   pipeFloor:["Floor to bottom of pipe","फर्श से पाइप के नीचे तक"],
-  pipeDrop:["Slab to bottom of pipe","छत से पाइप के नीचे तक"],
-  underBeam:["Bottom of beam to bottom of pipe","बीम के नीचे से पाइप के नीचे तक"],
+  pipeDrop:["Slab to top of pipe","छत से पाइप के ऊपरी किनारे तक"],
+  underBeam:["Beam underside to top of pipe","बीम के नीचे से पाइप के ऊपरी किनारे तक"],
+  pipeSunken:["Sunken slab to top of pipe","धँसी स्लैब से पाइप के ऊपरी किनारे तक"],
   diameter:["Across the pipe, outside to outside","पाइप की पूरी बाहरी चौड़ाई"],
   wrap:["Once around the outside","टेप एक बार पूरा लपेटें।"],
   ductFloor:["Floor to bottom of duct","फर्श से डक्ट के नीचे तक"],
@@ -139,7 +141,7 @@ export function lessonFor({id='',label='',object='',ref='',shape='',surface='',n
   if(/^end\d/.test(id)&&path==='diagonal')return /across/.test(s)?'diagonalAcross':/along/.test(s)?'diagonalAlong':'diagonal';
   if(/minimum finished/.test(s))return 'finished';
   if(/centre to centre/.test(s))return 'centres';
-  if(/edge to edge|between sunrooofs|gap between/.test(s))return 'spacing';
+  if(/edge to edge|between panels|gap between/.test(s))return 'spacing';
   const fixed={headOffset:'headOffset',headLevel:'headLevel',boxWidth:'across',boxLength:'along',checkMm:'check',deg:'angle',rotation:'angle',routeAngle:'angle',
     radius:'radius',rise:'rise',outletDrop:'outletDrop',headSpacing:'centres',wallProjection:'head',wallToHead:'head',
     routeDepth:'thickness',routeRadius:'radius',routeAlong:'offset',routeAcross:'gap',areaMm:'slab',heightArea:'slab',
@@ -150,7 +152,7 @@ export function lessonFor({id='',label='',object='',ref='',shape='',surface='',n
   if(/opening height|clear height/.test(s))return 'openHeight';
   if(/floor to slab|floor to ceiling/.test(s))return 'slab';
   if(/floor to top/.test(s))return 'top';
-  if(ref?.startsWith('sunken:'))return 'drop';
+  if(ref?.startsWith('sunken:')||/sunken slab to top/.test(s))return pipe?'pipeSunken':'drop';
   if(ref==='beam'||/bottom of beam to/.test(s))return pipe?'underBeam':'below';
   if(ref==='floor'||/floor to |above floor|underside above/.test(s))return pipe?'pipeFloor':duct?'ductFloor':beam||/bottom of beam/.test(s)?'beamFloor':'floor';
   if(ref==='slab'||/slab to |below slab|beam drop/.test(s)||/_drop$/.test(id))return pipe?'pipeDrop':duct?'ductDrop':beam||/beam drop/.test(s)?'beam':'drop';
@@ -175,11 +177,12 @@ export function diagram(type){
   const dot=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
   const green='#a2dfbd',blue='#b4e0ec',slab=box(8,5,144,8),floor=box(8,83,144,6);
   const room=box(10,6,140,82)+box(15,11,130,72,'#fff');
-  const pipe=dot(80,47,12,blue),beam=box(47,13,61,19,green),duct=box(53,33,54,26,blue);
+  const pipeY=type==='underBeam'?60:47;
+  const pipe=dot(80,pipeY,12,blue),beam=box(47,13,61,19,green),duct=box(53,33,54,26,blue);
   let ink='',axis=[28,48,132,48];
   const floorRef=/Floor$|^floor$/.test(type),below=type==='underBeam'||type==='below';
   if(['room','beam','beamFloor','pipeFloor','pipeDrop','underBeam','floor','drop','below','top','sill','outletDrop','thickness'].includes(type)){
-    const y=type==='room'?13:type.startsWith('beam')?32:type==='top'?33:type==='outletDrop'?68:59;
+    const y=type==='pipeDrop'||type==='underBeam'?pipeY-12:type==='room'?13:type.startsWith('beam')?32:type==='top'?33:type==='outletDrop'?68:59;
     const start=type==='room'||floorRef||['top','sill'].includes(type)?83:below?32:type==='outletDrop'?59:type==='thickness'?33:13;
     ink=slab+floor+(below||type.startsWith('beam')?beam:'')+
       (/pipe|underBeam/.test(type)?pipe:type==='sill'?box(61,23,38,36,blue):type==='room'||type.startsWith('beam')?'':duct)+
@@ -235,4 +238,70 @@ export function diagram(type){
       dot(x,y,4,'white')+dot(u,v,3,'#a03b09')+'<path transform="translate('+u+' '+v+') rotate('+a+')" d="M-8 -5L0 0L-8 5"/></g>';
   }
   return '<svg aria-hidden="true" viewBox="0 0 160 94" fill="none" stroke="#345a56" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">'+ink+'</svg>';
+}
+
+// Wall points use the visible perimeter of the faceplate or hole as the datum.
+// Both guide sizes use this exact drawing, including when a field is still empty.
+export function pointLesson(id,side,vertical,round,ref){
+  const [surface,surfaceHi]=({slab:['slab','पक्की छत'],ceiling:['false ceiling','फॉल्स सीलिंग'],shed:['tin shed','टिन शेड']})[ref]||['top','ऊपर'];
+  const key=id==='kGap'?side:id==='kOffset'?vertical:id==='kHeight'?'height':round?'diameter':'width';
+  const [topic,en,hi,x,y,u,v]={
+    left:['offset','Measure from the left corner to the left edge.','बाएँ कोने से बाएँ किनारे तक नापें।',8,50,round?72:68,50],
+    right:['offset','Measure from the right corner to the right edge.','दाएँ कोने से दाएँ किनारे तक नापें।',172,50,round?108:112,50],
+    floor:['floor','Measure up from the floor to the bottom edge.','फ़र्श से निचले किनारे तक ऊपर नापें।',90,96,90,68],
+    top:['spacing','Measure down from the '+surface+' to the top edge.',surfaceHi+' से ऊपरी किनारे तक नीचे नापें।',90,4,90,32],
+    width:['width',...lessons.width.slice(1),68,50,112,50],
+    height:['height',...lessons.height.slice(1),90,68,90,32],
+    diameter:['diameter','Measure across the widest part, edge to edge.','सबसे चौड़ी जगह पर एक किनारे से दूसरे तक नापें।',72,50,108,50]
+  }[key];
+  const a=Math.atan2(v-y,u-x)*180/Math.PI;
+  const graphic=`<svg viewBox="0 0 180 100" data-direction="${key}" aria-hidden="true" fill="none" stroke="#45645d" stroke-width="2">
+    <rect x="8" y="4" width="164" height="92" fill="white"/>
+    <path d="M8 96H172" stroke-width="4"/>
+    <g fill="#b2e8d3">${round?'<circle cx="90" cy="50" r="18"/>':'<rect x="68" y="32" width="44" height="36" rx="3"/>'}</g>
+    <g stroke="#b4460a" stroke-linecap="round" stroke-width="3">
+    <line x1="${x}" y1="${y}" x2="${u}" y2="${v}"/>
+    <circle cx="${x}" cy="${y}" r="3" fill="white"/>
+    <path transform="translate(${u} ${v}) rotate(${a})" d="M-8 -5L0 0L-8 5"/></g></svg>`;
+  return {topic,en,hi,graphic,key:[key,round,ref].join('/')};
+}
+
+// Plan measurements start at the selected wall, not at a corner or at floor level.
+export function planeLesson(id,data){
+  const {first,second,angleA,angleB,wind}=data,round=data.round==='true';
+  const a=Number(angleA)*Math.PI/180;
+  const u=[Math.cos(a),Math.sin(a)],v=[-u[1],u[0]];
+  const at=(x,y)=>[90+u[0]*x+v[0]*y,50+u[1]*x+v[1]*y];
+  const gap=id==='kGap'||id==='kOffset',index=id==='kGap'?first:second;
+  const wall='W'+(Number(index)+1),topic=gap?'gap':id==='kHeight'?'depth':round?'diameter':'width';
+  let [,en,hi]=lessons[topic];
+  const box=round?'<circle cx="90" cy="50" r="12"/>':
+    '<polygon points="'+[at(-14,-10),at(14,-10),at(14,10),at(-14,10)].join(' ')+'"/>';
+  let start,end,edge='';
+  if(gap){
+    const b=Number(id==='kGap'?angleA:angleB)*Math.PI/180;
+    const n=[-Math.sin(b)*Number(wind),Math.cos(b)*Number(wind)];
+    const sign=axis=>{const k=n[0]*axis[0]+n[1]*axis[1];return Math.abs(k)<1e-8?0:Math.sign(k);};
+    end=round?[90-12*n[0],50-12*n[1]]:at(-14*sign(u),-10*sign(v));
+    start=[end[0]-21*n[0],end[1]-21*n[1]];
+    const tip=t=>[start[0]+n[1]*t,start[1]-n[0]*t];
+    edge='<path d="M'+tip(-23)+'L'+tip(23)+'" stroke-width="4"/>';
+    if(Number(index)>=0){
+      en='Measure straight from '+wall+' to the nearest edge.';
+      hi=wall+' से सबसे पास वाले किनारे तक सीधा नापें।';
+    }
+  }else if(round){start=at(-12,0);end=at(12,0);}
+  else if(id==='kHeight'){start=at(0,-10);end=at(0,10);}
+  else{start=at(-14,0);end=at(14,0);}
+  if(!gap&&!round&&Number(first)>=0){
+    const ref='W'+(Number(first)+1);
+    en=topic==='depth'?'Measure the box from the edge facing '+ref+' to the opposite edge.':'Measure the width of the box along '+ref+'.';
+    hi=topic==='depth'?ref+' की तरफ़ वाले किनारे से सामने वाले किनारे तक नापें।':ref+' के समानांतर बॉक्स की चौड़ाई नापें।';
+  }
+  const rot=Math.atan2(end[1]-start[1],end[0]-start[0])*180/Math.PI;
+  const graphic='<svg viewBox="0 -14 180 128" data-direction="'+topic+'" aria-hidden="true" fill="none" stroke="#45645d" stroke-width="2">'+
+    edge+'<g fill="#b2e8d3">'+box+'</g><g stroke="#b4460a" stroke-linecap="round" stroke-width="3">'+
+    '<path d="M'+start+'L'+end+'"/><circle cx="'+start[0]+'" cy="'+start[1]+'" r="3" fill="white"/>'+
+    '<path transform="translate('+end+') rotate('+rot+')" d="M-6 -4L0 0L-6 4"/></g></svg>';
+  return {topic,en,hi,graphic,key:[data.surface,id,first,second,round].join('/')};
 }

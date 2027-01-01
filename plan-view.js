@@ -50,3 +50,25 @@ export function viewSide(side,pose){
 export function viewOrder(side,pose){
   return ['Left','Right','Top','Bottom'].indexOf(viewSide(side,pose));
 }
+
+// Reserve space for EPT captions in plan coordinates. Only the caption moves.
+// Keep the code upright after mirroring and put neighbouring codes in lanes.
+export function wallPointLabel(at,angle,winding,code,scale,pose,boxes){
+  const a=angle*Math.PI/180, nx=-winding*Math.sin(a), ny=winding*Math.cos(a);
+  const halfWidth=(code.length*4.3+3)/scale,halfHeight=9/scale;
+  const [dx,dy]=pose.rotation%180?[halfHeight,halfWidth]:[halfWidth,halfHeight];
+  const extent=Math.abs(nx)*dx+Math.abs(ny)*dy;
+  let best;
+  for(let lane=0;lane<6;lane++){
+    const distance=extent+10/scale+lane*(2*extent+3/scale);
+    for(const shift of [0,-1,1]){
+      const step=shift*(Math.abs(nx)*dy+Math.abs(ny)*dx+4/scale);
+      const x=at.x+nx*distance+ny*step,y=at.y+ny*distance-nx*step;
+      const box={left:x-dx,right:x+dx,top:y-dy,bottom:y+dy};
+      const count=boxes.reduce((n,b)=>n+Number(box.left<b.right&&box.right>b.left&&box.top<b.bottom&&box.bottom>b.top),0);
+      if(!best||count<best.count)best={x,y,box,count};
+      if(!count)return best;
+    }
+  }
+  return best;
+}

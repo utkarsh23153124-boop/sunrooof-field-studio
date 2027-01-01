@@ -13,7 +13,10 @@ const tag=(k,v)=>{
   return k+'\n'+v+'\n';
 };
 const xyz=(p,k=10)=>tag(k,p.x)+tag(k+10,-p.y)+tag(k+20,0);
+// Preserve legacy scene keys internally while publishing neutral layer names.
+const layerName=name=>'Field_'+(name==='Sunrooof'?'CeilingPanel':name);
 const palette={
+  EPT_Floor:[5,30,0x10628c],EPT_Ceiling:[30,30,0x92520a],
   WallCutout:[5,20,0x334865],Door:[3,20,0x35685b],Window:[4,20,0x176c80],Wall:[7,50],WallGraphic:[7,30,0x495453],WallFace:[7,35],SunkenSlab:[191,30,0x7953a2],Beam:[94,30,0x217549],Column:[7,40],
   FirePipe:[1,30,0xc22c38],Sprinkler:[1,30,0xc22c38],Duct:[144,30,0x147590],
   Grille:[144,25,0x11677a],ACPipe:[144,25,0x167e94],Sunrooof:[32,35,0xb37c22],
@@ -80,6 +83,7 @@ function planLabel(n,id,info){
       rows.push(f.topDrop==null?'TOP DROP PENDING':'SLAB TO TOP '+mm(f.topDrop));
       if(f.height==null)rows.push('HEIGHT PENDING');
     }
+    if(f.kind==='Door'&&f.destination)rows.push(...wrap('TO '+f.destination,24));
     if(f.kind==='Door'&&f.swing!=='plain')rows.push(Object.hasOwn(doorStyles,f.swing)&&f.swing!=='auto'?doorStyles[f.swing].toUpperCase():'SWING SCHEMATIC');
     if(f.sill!=null)rows.push('SILL '+mm(f.sill)+' ABOVE FLOOR');
   }else if(f.kind==='WallFace'){
@@ -196,7 +200,7 @@ export function writeCad(scene,details,plot){
   const layers=new Set(),model=[],blocks=[],records=[],occupied=[],bounds=[];
   const entity=(type,name,owner=MODEL_OWNER,rgb=null)=>{
     if(name)layers.add(name);
-    return tag(0,type)+tag(5,id())+tag(330,owner)+tag(100,'AcDbEntity')+tag(8,name?'Field_'+name:'0')+(rgb!=null?tag(420,rgb):'');
+    return tag(0,type)+tag(5,id())+tag(330,owner)+tag(100,'AcDbEntity')+tag(8,name?layerName(name):'0')+(rgb!=null?tag(420,rgb):'');
   };
   const line=(a,b,layer,owner)=>{
     plot?.lines.push({a,b,layer:layer||'Dimensions'});
@@ -255,7 +259,7 @@ export function writeCad(scene,details,plot){
   const count=scene.notes.filter(n=>n.feature).length;
   const h=size/(count>22?138:count>10?112:88);
   const winding=wallWinding(walls,scene.notes);
-  const schedule=[],serial={},labels=[];
+  const schedule=[],serial={},labels=[],eptTags=[];
 
   const edges=[],solids=[],leaders=[];
   for(const path of scene.paths){
@@ -285,7 +289,7 @@ export function writeCad(scene,details,plot){
   }
   // Native linear dimensions aligned with the wall with anonymous picture blocks for readers
   // which display the stored graphics instead of regenerating dimensions.
-  function dimension(a,b,normal,gap,prefix,scale=1,fallback=false){
+  function dimension(a,b,normal,gap,prefix,scale=1,fallback=false,elevation=false){
     const len=Math.hypot(b.x-a.x,b.y-a.y),u=pt((b.x-a.x)/len,(b.y-a.y)/len);
     const label=prefix+mm(len),font=h*scale;
     let angle=Math.atan2(u.y,u.x);
@@ -307,7 +311,7 @@ export function writeCad(scene,details,plot){
     const body=[entity('BLOCK',null,owner)+tag(100,'AcDbBlockBegin')+tag(2,name)+tag(70,1)+xyz(pt(0,0))+tag(3,name)+tag(1,'')];
     const stroke=(p,q)=>{bounds.push(p,q);body.push(line(p,q,null,owner));};
     for(const [p,q] of [[a,A],[b,B]]){
-      if(gap)stroke(offset(p,normal,graphic.spacing+.28*font),offset(q,normal,.65*font));
+      if(gap)stroke(offset(p,normal,(elevation?0:graphic.spacing)+.28*font),offset(q,normal,.65*font));
       const d=pt(u.x+normal.x,u.y+normal.y);
       stroke(offset(q,d,-.43*font),offset(q,d,.43*font));
     }
@@ -353,7 +357,7 @@ export function writeCad(scene,details,plot){
     }
     const maxWidth=Math.max(...rows.map(width))+.9;
     const across=rows.length*1.65+.35;
-    const base=h*(count>28?.78:.98);
+    const base=n.eptTag?Math.min(38,h*.85):h*(count>28?.78:.98);
     let best,score=Infinity;
     const consider=(q,font,rotation,inside)=>{
       const ux=Math.abs(Math.cos(rotation)),uy=Math.abs(Math.sin(rotation));
@@ -423,11 +427,20 @@ export function writeCad(scene,details,plot){
   }
   for(const n of scene.notes){
     if(n.wallIndex!=null)continue;
+    if(n.eptTag){
+      eptTags.push({n,rows:[n.text],opening:true});
+      continue;
+    }
     if(!n.feature){
       if(n.panel){
         const id='SR'+(serial.SR=(serial.SR||0)+1);
         labels.push({n,rows:[id,...wrap(n.text,24)]});schedule.push({id,lines:[n.text,...(n.gapNotes||[])]});
-      }else model.push(text(n.p,n.text,Math.min(h,45),'FieldNotes'));
+      }else{
+        const font=Math.min(h,45);
+        model.push(text(n.p,n.text,font,'FieldNotes'));
+        if(scene.eptDimensions?.length)occupied.push({left:n.p.x,top:n.p.y-1.4*font,
+          right:n.p.x+width(clean(n.text))*font,bottom:n.p.y+.3*font});
+      }
       continue;
     }
     const f=n.feature,info=details(n),{gaps,drop,opening}=info;
@@ -472,6 +485,33 @@ export function writeCad(scene,details,plot){
   const priority=({n})=>n.outletIndex!=null||n.headIndex!=null?2:['Beam','Duct'].includes(n.feature?.kind)?0:1;
   labels.sort((a,b)=>priority(a)-priority(b)).forEach(marker);
 
+  // Keep plan labels clear of wall strokes. When two points are vertically
+  // aligned they share an anchor on the plan, but each has its own leader.
+  if(scene.eptDimensions?.length){
+    for(const path of scene.paths){
+      if(path.layer!=='Elevation'&&!(path.center&&path.layer?.startsWith('EPT_')))continue;
+      if(path.center){
+        const {x,y}=path.center,r=path.radius;
+        occupied.push({left:x-r,right:x+r,top:y-r,bottom:y+r});
+      }else path.points.forEach((p,i)=>{if(i||path.closed)edges.push([path.points.at(i-1),p]);});
+    }
+    for(const {a,b,normal,gap,prefix} of scene.eptDimensions){
+      // On a crowded face try a parallel lane. Never change the measured
+      // endpoints, and keep every reading in the adjacent point register.
+      const scale=Math.min(.78,34/h);
+      const reverse=pt(-normal.x,-normal.y);
+      const lane=(side,step,factor=1)=>dimension(a,b,side,gap+step,prefix,scale*factor,false,true);
+      if([0,85,170,255].some(step=>lane(normal,step)))continue;
+      // Adjacent outlets often share a level. Use the other side of the
+      // measurement line and a smaller type size before falling back to the list.
+      if([85,170,255].some(step=>lane(reverse,step)))continue;
+      for(let i=0;i<=16;i++){
+        if(lane(normal,i*60,.72)||(i&&lane(reverse,i*60,.72)))break;
+      }
+    }
+  }
+  for(const tag of eptTags)marker(tag);
+
   if(plot){
     plot.bounds=span(bounds);
     return plot;
@@ -511,10 +551,10 @@ export function writeCad(scene,details,plot){
   const area=span(bounds),left=area.left,right=Math.max(area.right,left+64*h);
   const title=wrap(scene.title||'Measured plan',(right-left)/h-32);
   const titleY=area.top-6*h;
-  model.push(text(pt(left,titleY),'SUNROOOF',1.55*h,'Headings'));
+  model.push(text(pt(left,titleY),'SITE SURVEY',1.55*h,'Headings'));
   title.forEach((s,i)=>model.push(text(pt(left+21*h,titleY-1.9*h*(title.length-1-i)),s,1.05*h,'Keys')));
   rule(pt(left,titleY+1.35*h),pt(right,titleY+1.35*h),'Headings');
-  const subtitle='PLAN    /    1:1 mm'+(scene.slab?'    /    FLOOR TO SLAB '+mm(scene.slab)+' mm':'')+(draft?'    /    DRAFT':'');
+  const subtitle=(scene.elevationTitle||'PLAN')+'    /    1:1 mm'+(scene.slab?'    /    FLOOR TO SLAB '+mm(scene.slab)+' mm':'')+(draft?'    /    DRAFT':'');
   model.push(text(pt(left,titleY+3.3*h),subtitle,h,'Headings'));
   let y=area.bottom+3*h;
   if(graphic.lines.length||graphic.arcs.length){
@@ -542,7 +582,7 @@ function assemble(layers,records,blocks,model,b,h,id){
   const tableEntry=name=>{
     const [color,weight,rgb]=palette[name]||[7,25];
     return tag(0,'LAYER')+tag(5,id())+tag(330,'1')+tag(100,'AcDbSymbolTableRecord')+tag(100,'AcDbLayerTableRecord')+
-      tag(2,'Field_'+name)+tag(70,0)+tag(62,color)+(rgb!=null?tag(420,rgb):'')+tag(6,'Continuous')+tag(370,weight)+tag(390,'13')+tag(347,'21');
+      tag(2,layerName(name))+tag(70,0)+tag(62,color)+(rgb!=null?tag(420,rgb):'')+tag(6,'Continuous')+tag(370,weight)+tag(390,'13')+tag(347,'21');
   };
   let shell=DXF_TEMPLATE.replace('  3\ntxt\n','  3\nArial.ttf\n');
   function addTable(name,items){

@@ -1,0 +1,174 @@
+#kitchenSheet [hidden]{display:none!important}
+#kitchenSheet {width:min(1160px,97vw);max-width:97vw;max-height:94dvh;padding:0;border:1px solid #d4ded9;border-radius:20px;background:#fafbf9;color:#19352f;overflow:auto}
+#kitchenSheet[open]{display:flex;flex-direction:column}
+#kitchenSheet header {display:grid;grid-template-columns:1fr auto;align-items:center;justify-content:space-between;gap:8px;padding:8px 15px;border-bottom:1px solid #dce4df;background:white}
+#kitchenSheet h2,#kitchenSheet h3 {margin:0}
+#kitchenSheet header h2{font-size:clamp(20px,2.2vw,26px)}
+#kitchenSheet header #kClose {grid-column:2;grid-row:1}
+#kitchenSheet header .lesson {grid-column:1/-1;grid-row:2;width:100%;max-width:none;margin:0;padding:5px 8px;min-width:0}
+#kitchenSheet header .lesson[hidden] {display:none}
+#kitchenSheet .lesson button.lesson-picture,#kitchenSheet .lesson button.lesson-copy{padding:0}
+#kitchenSheet .k-body{display:grid;min-height:0;grid-template-columns:minmax(0,1fr) clamp(345px,34vw,402px)}
+#kitchenSheet .k-tools,#kitchenSheet .k-views{min-height:0;min-width:0;overflow:auto;max-height:none;padding:12px 16px}
+#kitchenSheet .k-tools {background:white;border-left:1px solid #dee6e1}
+#kitchenSheet .k-views small{display:block;font-size:12px;color:#516660;margin-top:8px}
+#kitchenSheet .k-wall-row,#kitchenSheet .k-wall-row label {display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+#kitchenSheet #kOrientation {font-size:14px;font-weight:650;color:#155347}
+#kitchenSheet .k-charts {display:grid;grid-template-columns:2fr 3fr;gap:10px;margin:16px 0}
+#kitchenSheet figure {min-width:0;margin:0;border:1px solid #d4e1da;border-radius:14px;background:white;overflow:hidden}
+#kitchenSheet figcaption {padding:10px 12px;background:#eef5f1;color:#234a40;font-size:13px;font-weight:650}
+#kitchenSheet figure svg {display:block;width:100%;height:clamp(200px,43dvh,460px)}
+#kitchenSheet #kReadout {font-size:14px;font-weight:600;line-height:1.5}
+#kitchenSheet nav {display:none}
+#kitchenSheet .k-wall-row{gap:6px}
+#kitchenSheet #kReadout div {font-weight:500;color:#436056}
+#kitchenSheet figcaption:has(#kExpand){display:flex;align-items:center;justify-content:space-between;padding-block:3px;min-height:40px}
+#kitchenSheet #kExpand{font-size:18px;min-height:32px;padding:3px 9px;color:#125747}
+#kitchenSheet.k-expanded .k-charts{display:block}
+#kitchenSheet.k-expanded[data-view=front] figure:first-child{display:none}
+#kitchenSheet.k-expanded #kFront svg{height:clamp(240px,60dvh,720px)}
+
+/* Keep the reference choices and their tape readings together. */
+#kitchenSheet #kForm {display:grid;gap:6px}
+#kitchenSheet label {font-size:14px;font-weight:600;margin:0;min-width:0}
+#kitchenSheet input,#kitchenSheet select:not(.field-unit){width:100%;height:42px;padding-block:5px;min-width:0;margin:0;font-size:16px}
+#kitchenSheet .k-wall-row select {width:auto}
+#kitchenSheet button {margin:0;padding:7px 12px;min-height:40px;font-size:14px;line-height:1.2;white-space:normal}
+#kitchenSheet button:disabled:not([aria-pressed=true]){opacity:.52}
+#kitchenSheet .k-choice,#kitchenSheet .k-actions,#kitchenSheet .k-size {display:flex;gap:6px}
+#kitchenSheet .k-choice button,#kitchenSheet .k-size label,#kitchenSheet #kSave,#kitchenSheet #kCorrect {flex:1}
+#kitchenSheet .k-choice [aria-pressed=true],#kitchenSheet[data-view=plan] #kShowPlan,#kitchenSheet[data-view=front] #kShowFront {background:#145747;border-color:#145747;color:white;opacity:1}
+#kitchenSheet #kStatus,.k-warning {font-size:14px;color:#8a401c;line-height:1.45;margin:6px 0}
+#kitchenSheet #kForm[hidden]+#kStatus {color:#165c49}
+#kList article {border-top:1px solid #d7e2dc;margin-top:14px;padding-top:12px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+#kList>button {width:100%}
+#kitchenSheet #kList article button {padding:6px 8px;margin:6px 4px 0 0;font-size:13px}
+#kitchenSheet .k-delete {color:#973021}
+#kitchenSheet .k-actions {position:sticky;bottom:-12px;background:white;padding:4px 0;z-index:2}
+#sketchBar #eptOpen {background:#e3f2ed;color:#105443;border:1px solid #8abdae;font-weight:650;white-space:nowrap}
+#catalog .k-tool b {font-size:24px;color:#126950}
+#tapDestination {width:100%;min-width:0}
+#kitchenSheet .k-size label:has(#kWidth),#kitchenSheet #kHeightField {align-content:end}
+#kitchenSheet .k-type{display:grid;grid-template-columns:minmax(0,1fr) 7.3rem;gap:8px}
+#kitchenSheet #kHeading{font-size:13px;color:#225c51;margin-top:3px;border-top:1px solid #d9e4df;padding-top:6px}
+#kitchenSheet #kUnits.mixed,#kitchenSheet #kCorrect{background:#fff4df;border-color:#ce8638;color:#793511}
+#kitchenSheet .k-choice{border-radius:11px;background:#f1f5f3;padding:3px;gap:3px}
+#kitchenSheet .k-choice button{min-height:36px;padding:5px;border-color:transparent;background:transparent;color:#254b43}
+#kitchenSheet .k-choice [aria-pressed=true]{background:#125649;color:white;box-shadow:0 1px 3px #18382c24}
+#kitchenSheet #kSide button:after{content:" · " attr(data-edge);font-size:.9em}
+#kitchenSheet [data-ref=floor]:before{content:"↑  "}
+#kitchenSheet [data-ref=top]:before{content:"↓  "}
+#kitchenSheet #kStatus{font-size:13px;margin:0;min-height:1.45em}
+#kitchenSheet .k-size{align-items:end}
+#kitchenSheet #k3d{background:#164d41;color:white}
+#kitchenSheet #kForm .field-unit{font-size:13px;min-height:28px;height:28px;padding-block:1px}
+#kitchenSheet #kForm label{line-height:1.35}
+
+@media(min-width:861px){
+ #kitchenSheet header {grid-template-columns:auto 1fr auto}
+ #kitchenSheet header #kClose {grid-column:3}
+ #kitchenSheet header .lesson {grid-column:2;grid-row:1}
+}
+@media(max-width:860px){
+  #kitchenSheet .k-body{grid-template-columns:minmax(0,1fr) 335px}
+  #kitchenSheet .k-views nav{display:flex;gap:4px;margin-top:7px}
+  #kitchenSheet nav button{flex:1;min-height:36px}
+  #kitchenSheet .k-charts{display:block;margin:6px 0}
+  #kitchenSheet[data-view=plan] figure:last-child,#kitchenSheet[data-view=front] figure:first-child{display:none}
+  #kitchenSheet .k-tools,#kitchenSheet .k-views{padding:9px}
+  #kitchenSheet .k-actions{bottom:-9px}
+}
+@media(max-width:650px){
+  #kitchenSheet {width:100vw;max-width:100vw;max-height:96dvh;border-radius:18px 18px 0 0}
+  #kitchenSheet[open]{display:block}
+  #kitchenSheet header{padding:4px 10px;gap:2px;position:sticky;top:0;z-index:4}
+  #kitchenSheet .k-body{display:block}
+  #kitchenSheet .k-tools,#kitchenSheet .k-views{overflow:visible;padding:6px 10px}
+  #kitchenSheet figcaption {padding:5px 10px;font-size:12px}
+  #kitchenSheet .k-wall-row label {gap:4px}
+  #kitchenSheet #kOrientation {font-size:12px}
+  #kitchenSheet .k-size {display:grid;grid-template-columns:1fr 1fr}
+  #kitchenSheet .k-size:has([hidden]) {grid-template-columns:1fr}
+  #kitchenSheet .k-wall-row select{max-width:45vw}
+  #kitchenSheet .k-views:has(+ .k-tools form:not([hidden])) #kOrientation{display:none}
+  #kitchenSheet .k-views:has(+ .k-tools form:not([hidden])){display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:5px}
+  #kitchenSheet .k-charts,#kitchenSheet #kReadout,#kitchenSheet .k-views small{grid-column:1/-1}
+  #kitchenSheet .k-views nav button{padding:4px 6px;font-size:12px}
+  #kitchenSheet #kReadout{font-size:12px}
+  #kitchenSheet .k-views small{margin:0}
+  #kitchenSheet .k-actions{bottom:0}
+  #kitchenSheet #kForm{gap:4px}
+  #kitchenSheet #kForm label{font-size:13px}
+  #kitchenSheet input{scroll-margin-top:160px;scroll-margin-bottom:65px}
+  #kitchenSheet #kHeading{display:none}
+  #kitchenSheet #kClose{min-height:34px}
+  #kitchenSheet figure svg{height:clamp(98px,14dvh,160px)}
+  #kitchenSheet .k-views nav{margin-top:0}
+  #kitchenSheet .k-charts{margin:4px 0}
+  #kitchenSheet figure{scroll-margin-top:115px}
+  #kitchenSheet .k-views{padding-bottom:1px}
+  #kitchenSheet:not(.k-expanded) .k-views:has(+ .k-tools form:not([hidden])) #kReadout div{display:none}
+  #kitchenSheet .k-tools{padding-top:3px}
+  #kitchenSheet #kForm .field-unit{min-height:26px;height:26px}
+}
+@media(min-width:371px) and (max-width:650px){
+  #kitchenSheet .k-views:has(+ .k-tools form:not([hidden])) .k-wall-row{flex-wrap:nowrap}
+  #kitchenSheet .k-wall-row label{flex:1;min-width:0;flex-wrap:nowrap}
+  #kitchenSheet .k-wall-row label #kWall{width:100%;min-width:0;padding-inline:5px 19px;font-size:14px}
+}
+@media(max-width:370px){
+  #kitchenSheet .k-views:has(+ .k-tools form:not([hidden])){display:block}
+}
+@media(max-height:510px){
+  #kitchenSheet header{position:static}
+}
+
+@media print{
+  .k-print {break-inside:avoid}
+  .k-print svg {width:100%;height:90mm}
+  .k-print p {font-size:10pt}
+}
+
+#kitchenSheet #kCad{background:#edf6f2;border-color:#b9dbcf;color:#125649;margin-top:7px}
+#cadDrawings:not([hidden]){display:grid;gap:7px;margin:13px 0 16px;font-size:14px}
+#cadDrawings>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:6px}
+#cadDrawings button{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;min-height:44px;padding:8px 12px;margin:0;font-size:14px;color:#16483f}
+#cadDrawings small{color:#246354;white-space:nowrap;font-weight:600}
+
+/* Surface selection stays above the preview and the saved point list. */
+#kitchenSheet .k-surface-row {display:flex;align-items:center;gap:10px;margin-bottom:7px}
+#kitchenSheet #kSurface {flex:1;max-width:480px}
+#kitchenSheet .k-distance {display:grid;grid-template-columns:minmax(0,1fr)}
+#kitchenSheet .k-distance:has(.k-ref:not([hidden])) {grid-template-columns:minmax(76px,25%) minmax(0,1fr);gap:10px;align-items:end}
+#kitchenSheet .k-ref {display:flex;flex-direction:column;gap:5px}
+#kitchenSheet .k-ref select {color:#145747;font-weight:650;background-color:#edf6f3;padding-inline:9px 22px}
+#kitchenSheet .k-ref:has(#kSecond) select {color:#864312;background-color:#fff6ed}
+#kitchenSheet:not([data-surface=wall]) .k-charts {display:block}
+#kitchenSheet:not([data-surface=wall]) .k-charts figure:first-child {display:none}
+#kitchenSheet #kSurface button {min-width:0}
+#kitchenSheet .k-surface-row #k3d {margin-left:auto}
+@media(max-width:650px){
+  #kitchenSheet .k-surface-row {grid-column:1/-1;gap:5px;margin:0 0 4px}
+  #kitchenSheet .k-surface-row button {min-height:33px;padding:4px 8px;font-size:13px}
+  #kitchenSheet:not([data-surface=wall]) .k-views:has(+ .k-tools form:not([hidden])) {display:block}
+  #kitchenSheet:not([data-surface=wall]):not(.k-expanded) figure svg{height:clamp(134px,20dvh,220px)}
+  #kitchenSheet .k-views:has(+ .k-tools form:not([hidden])) #kReadout .k-axis{display:inline}
+  #kitchenSheet .k-distance label {min-width:0}
+}
+#kitchenSheet #kWork:not([hidden]){display:block;background:#fff4dc;color:#693e0a;padding:9px;border-radius:8px;margin:5px 0}
+#board text.point-link{cursor:pointer;pointer-events:all;pointer-events:bounding-box}
+#board .point-link:is(:focus-visible,:hover){text-decoration:underline}
+#kitchenSheet header:has(#kKeep:not([hidden])){grid-template-columns:minmax(0,1fr) auto auto}
+#kitchenSheet #kKeep{grid-column:2;grid-row:1}
+#kitchenSheet header:has(#kKeep:not([hidden])) #kClose{grid-column:3}
+@media(min-width:861px){
+  #kitchenSheet header:has(#kKeep:not([hidden])){grid-template-columns:auto minmax(0,1fr) auto auto}
+  #kitchenSheet #kKeep{grid-column:3}
+  #kitchenSheet header:has(#kKeep:not([hidden])) #kClose{grid-column:4}
+}
+#kitchenSheet #kKeep:not([hidden]){background:#eaf5ef;color:#104d41;padding:6px 9px;min-height:38px}
+#frontPreview svg{display:block;width:100%;max-height:210px}
+@media (max-width:590px){
+  #kitchenSheet header:has(#kKeep:not([hidden])) h2{font-size:17px;line-height:1.25}
+  #kitchenSheet #kKeep{font-size:12px;white-space:normal}
+}

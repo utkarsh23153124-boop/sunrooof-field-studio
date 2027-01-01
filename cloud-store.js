@@ -1,3 +1,4 @@
+import {requestedReview} from './field-flow.js';
 import {decodeDraft} from './survey-storage.js';
 // Room storage is scoped to the signed-in account. Guest rooms are never
 // uploaded on login. Each local write includes its outbox entry atomically.
@@ -11,14 +12,14 @@ export function account(){
 }
 export function workspace(uid){
   const prefix=uid?'field-account:'+uid+':':'';
+  function checkSession(){
+    if(uid&&account()!==uid)throw Error('Session changed. Export your drawing before reloading.');
+  }
   return {
     prefix,
     getItem:k=>localStorage.getItem(prefix+k),
-    setItem(k,v){
-      if(uid && account()!==uid)throw Error('Session changed. Export your drawing before reloading.');
-      localStorage.setItem(prefix+k,v);
-    },
-    removeItem:k=>localStorage.removeItem(prefix+k)
+    setItem(k,v){checkSession();localStorage.setItem(prefix+k,v);},
+    removeItem(k){checkSession();localStorage.removeItem(prefix+k);}
   };
 }
 export function editRecord(data,base,uid){
@@ -67,8 +68,8 @@ export function outbox(rooms,read){
 
 // The original schema requires at least one action. A blank survey is valid
 // even on older clients. Preserve the distinction from a user-entered survey.
-export function cloudDocument({actions,post}){
-  return actions.length?{actions,post:post||null}:
+export function cloudDocument({actions,post,sync}){
+  return actions.length?{actions,post:post||null,...(requestedReview(actions,sync?.id)?{reviewRequested:true}:{})}:
     {actions:[{type:'survey',site:'',slab:null}],post:null,empty:true};
 }
 export function documentActions(doc){
@@ -117,4 +118,16 @@ export async function pushRoom(client,room,record){
   if(check.data?.mutation===mutation)return check.data;
   if(!check.data)throw Error('Room unavailable. Check your access.');
   return null;
+}
+
+// The room index is the route back to queued files, including a new room
+// without a remote row. Unknown storage state must preserve that index too.
+export const pendingEdit=key=>/(:ept-work|-pending-object|-pending-route)$/.test(key);
+export function recoveryNeeded(scan,queued,copies){
+  return !scan||queued!==0||!!scan.damaged.length||!!scan.pending.length||
+    copies.some(([k])=>pendingEdit(k));
+}
+export function unchangedWorkspace(storage,prefix,snapshot){
+  return Object.keys(storage).filter(k=>k.startsWith(prefix)).length===snapshot.length&&
+    snapshot.every(([k,v])=>storage.getItem(k)===v);
 }

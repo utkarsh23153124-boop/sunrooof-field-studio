@@ -57,7 +57,7 @@ export function sitePhoto(file,stamp,tr){
     ctx.putImageData(output,0,0);
     if(full){
       ctx.fillStyle='#15382dcc';ctx.fillRect(0,h-32,w,32);
-      ctx.fillStyle='white';ctx.font='14px system-ui';ctx.fillText('SUNROOOF   /   Photo preview · Indicative placement',10,h-11,w-20);
+      ctx.fillStyle='white';ctx.font='14px system-ui';ctx.fillText('Photo preview · Indicative placement',10,h-11,w-20);
     }else{
       ctx.strokeStyle='#ffc940';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();
       points.forEach(p=>ctx.lineTo(p.x*w,p.y*h));ctx.closePath();ctx.stroke();
@@ -88,7 +88,7 @@ export function sitePhoto(file,stamp,tr){
   reset.onclick=()=>{turn=0;points=[{x:.19,y:.13},{x:.81,y:.13},{x:.93,y:.69},{x:.07,y:.69}];draw();};
   rotate.onclick=()=>{turn=(turn+1)%4;draw();};
   save.onclick=()=>{
-    draw(true);const a=document.createElement('a');a.download='SUNROOOF-photo.jpg';a.href=canvas.toDataURL('image/jpeg',.94);a.click();draw();
+    draw(true);const a=document.createElement('a');a.download='Room-photo.jpg';a.href=canvas.toDataURL('image/jpeg',.94);a.click();draw();
   };
   row.hidden=pad.hidden=true;
   document.body.append(dialog);dialog.showModal();

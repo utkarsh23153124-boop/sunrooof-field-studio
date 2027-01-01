@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseLength,formatLength,clearanceMm} from '../model.js';
+import {parseLength,formatLength,clearanceMm,tapeDigits,units} from '../model.js';
 
 test('tape readings may mix metric, imperial and fractional inches',()=>{
   for(const [text,expected] of [['5 ft 6 in',1676.4],['5′ 6½″',1689.1],["5'-6 1/2\"",1689.1],['3/4 in',19.05],['-1 ft 2 in',-355.6],['12 inch',304.8],['1.2 m',1200],['20 cm',200],['35 mm',35]]){
@@ -26,4 +26,19 @@ test('manual Hindi measurements accept the same digits as dictation',()=>{
   assert.equal(parseLength('२.५','m'),2500);
   assert.throws(()=>clearanceMm('−३ मिमी'));
   assert.throws(()=>parseLength('१२/० इंच'));
+});
+
+test('compact readback retains fractional mm in all six tape units',()=>{
+  for(const unit of Object.keys(units)){
+    for(const mm of [0,0.4,152.4,304.79999,2512.515]){
+      const text=formatLength(mm,unit,tapeDigits(unit));
+      assert.ok(Math.abs(parseLength(text)-mm)<=0.000501,text);
+    }
+  }
+});
+test('common Hindi spellings and paired inch marks work on the tape',()=>{
+  for(const text of ["5' 6''","5′ 6′′",'5‘ 6“','५ फ़ुट ६ इंच','५ फ़ीट ६ इंच'])
+    assert.equal(parseLength(text),1676.4,text);
+  assert.equal(parseLength('१५२.४ मिलिमीटर'),152.4);
+  assert.throws(()=>parseLength("5' 6'''"));
 });

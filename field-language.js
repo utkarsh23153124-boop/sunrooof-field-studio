@@ -1,5 +1,164 @@
 // UI copy only. Keep unit symbols, field values, drawing IDs and stored survey data unchanged.
 const phrases=`
+Face wall|दीवार सामने से देखें
+Front view · Tap a fitting to zoom|सामने से दृश्य · बड़ा देखने के लिए पॉइंट छुएँ
+Tap the floor to walk. Swipe to look.|चलने के लिए फ़र्श छुएँ। देखने के लिए उँगली घुमाएँ।
+Tap the floor or use arrow keys to walk. Drag to look.|चलने के लिए फ़र्श छुएँ या तीर वाली कुंजियाँ दबाएँ। देखने के लिए खींचें।
+Check wall elevation|दीवार का सामने वाला नक्शा जाँचें
+Different floor or dimensions. Check the two views separately.|फ़र्श का आधार या नाप अलग है। दोनों नक्शे अलग-अलग जाँचें।
+Facing the wall from inside · manual fittings in purple|अंदर से दीवार देखें · हाथ से जोड़ी गई फ़िटिंग बैंगनी रंग में हैं
+Plan|नक्शा
+Draw front view|सामने का नक्शा बनाएँ
+Sign out on this device|इस डिवाइस से साइन आउट करें
+Cloud rooms|ऑनलाइन कमरे
+Ready for review|जाँच के लिए तैयार
+Pause site uploads|साइट की फ़ाइलें अपलोड करना रोकें
+Resume site uploads|साइट की फ़ाइलें फिर से अपलोड करें
+Unfinished point|अधूरा पॉइंट
+Check the generated wall elevation and confirm the fittings.|दीवार का सामने वाला नक्शा देखें और सभी फ़िटिंग मिलाएँ।
+I checked the height, openings and all points on this wall.|मैंने दीवार की ऊँचाई, दरवाज़े, खिड़कियाँ और सभी पॉइंट मिला लिए हैं।
+Add a separate manual front view|अलग से सामने का नक्शा बनाएँ
+Smallest tape or laser step (optional)|टेप या लेज़र का सबसे छोटा नाप (वैकल्पिक)
+This records instrument precision. It does not change the check.|यह सिर्फ़ टेप या लेज़र की बारीकी दर्ज करता है। नाप की जाँच पहले की तरह होगी।
+Check site distance|साइट पर दूरी मिलाएँ
+From corner|पहला कोना
+To corner|दूसरा कोना
+Tape or laser reading|टेप या लेज़र का नाप
+Enter a positive instrument resolution or leave it blank.|टेप या लेज़र का सबसे छोटा नाप शून्य से ज़्यादा भरें या खाली छोड़ें।
+Resume point|अधूरा पॉइंट भरें
+Save for later|बाद में पूरा करें
+Finish or discard the unfinished point.|अधूरा पॉइंट पूरा करें या हटाएँ।
+Discard draft|अधूरा नाप हटाएँ
+Photo & measurements|फ़ोटो और नाप
+Same site|इसी साइट पर अगला कमरा
+Room backup exceeds 8 MB. Save the measured room separately. Your work is still on this device.|बैकअप 8 MB से बड़ा है। नाप की फ़ाइल अलग सेव करें। आपका काम डिवाइस पर सुरक्षित है।
+Point location|पॉइंट की जगह
+Wall A|दीवार A
+Wall B|दीवार B
+Gap to near edge|पास के किनारे तक गैप
+Floor plan · View from above|फ़र्श का नक्शा · ऊपर से
+Ceiling plan · View from above|छत का नक्शा · ऊपर से
+Enter the gap from wall A.|दीवार A से गैप भरें।
+Enter the gap from wall B.|दीवार B से गैप भरें।
+Measure straight from each wall to the nearest edge.|हर दीवार से सबसे पास वाले किनारे तक सीधा नापें।
+Width runs along wall A. Depth runs across it.|चौड़ाई दीवार A के साथ और गहराई उसके आर-पार नापें।
+Select both walls.|दोनों दीवारें चुनें।
+Enter depth.|गहराई भरें।
+Close the room and choose two non-parallel straight walls.|कमरे का नक्शा पूरा करें और दो सीधी दीवारें चुनें जो समानांतर न हों।
+Close the room before measuring floor or ceiling points.|फ़र्श या छत के पॉइंट नापने से पहले कमरे का नक्शा पूरा करें।
+Choose two straight walls that are not parallel.|दो सीधी दीवारें चुनें जो समानांतर न हों।
+Reference wall changed. Check both gaps and save again.|दीवार बदली है। दोनों गैप जाँचकर फिर सेव करें।
+Ceiling level changed. Check the point and save again.|छत की ऊँचाई बदली है। पॉइंट जाँचकर फिर सेव करें।
+Point falls outside the room. Check the gaps and size.|पॉइंट कमरे के बाहर है। गैप और साइज़ जाँचें।
+Measure from a wall that faces the point directly.|ऐसी दीवार चुनें जिससे पॉइंट तक सीधा नाप सकें।
+CAD drawings|CAD ड्रॉइंग
+Download one drawing|एक ड्रॉइंग डाउनलोड करें
+Main plan|मुख्य नक्शा
+Check units. Some readings are in feet.|इकाई जाँचें। कुछ नाप फ़ीट में हैं।
+Enlarge elevation|दीवार बड़ी करके देखें
+All units|सभी इकाइयाँ
+Mixed|अलग-अलग
+Use these numbers as mm|इन अंकों को मिमी मानें
+Measure from which corner?|किस कोने से नापें?
+Measure from which level?|किस सतह से नापें?
+Floor to bottom / Sill|फ़र्श से निचले किनारे तक / Sill
+Door height / Lintel|दरवाज़े की ऊँचाई / Lintel
+Survey type|सर्वे का प्रकार
+Kitchen|किचन
+Both|दोनों
+Electrical & plumbing|बिजली और पानी के पॉइंट
+EPT points|EPT पॉइंट
+Kitchen · electrical and plumbing|किचन · बिजली और पानी के पॉइंट
+Switch board|स्विच बोर्ड
+6A socket|6A सॉकेट
+16A socket|16A सॉकेट
+Electrical wire point|बिजली का तार
+Appliance point|उपकरण का पॉइंट
+Water inlet|पानी का इनलेट
+Drainage outlet|पानी की निकासी
+RO point|RO पॉइंट
+Plumbing point|प्लंबिंग पॉइंट
+Gas point|गैस पॉइंट
+Chimney outlet|चिमनी का आउटलेट
+Other box|दूसरा बॉक्स
+Point type|पॉइंट का प्रकार
+Point name|पॉइंट का नाम
+From left|बाएँ से
+From right|दाएँ से
+From floor|फ़र्श से
+Facing wall from inside|कमरे के अंदर से सामने की दीवार
+Kitchen · points & doors|किचन · पॉइंट और दरवाज़े
+Give each door a different destination.|हर दरवाज़े के लिए अलग जगह का नाम दें।
+Give this door a different destination.|दरवाज़े के लिए अलग जगह का नाम दें।
+Wall changed. Check the edge gaps and save again.|दीवार बदली है। किनारों के गैप जाँचकर दोबारा सेव करें।
+This point already exists. Change the position.|यह पॉइंट पहले से है। इसकी जगह बदलें।
+Check the size and gaps.|नाप और गैप जाँचें।
+Enter height.|ऊँचाई भरें।
+Enter width.|चौड़ाई भरें।
+Width (horizontal)|चौड़ाई (आड़ी)
+Left corner to left edge|बाएँ कोने से बाएँ किनारे तक
+Right corner to right edge|दाएँ कोने से दाएँ किनारे तक
+Slab to top edge|स्लैब से ऊपरी किनारे तक
+False ceiling to top edge|फ़ॉल्स सीलिंग से ऊपरी किनारे तक
+Tin shed to top edge|टिन शेड से ऊपरी किनारे तक
+Floor to bottom edge|फ़र्श से निचले किनारे तक
+Save point|पॉइंट सेव करें
++ Add point|+ पॉइंट जोड़ें
+Duplicate|कॉपी बनाएँ
+Elevation|सामने से
+Plan · Tap a wall|नक्शा · दीवार पर टैप करें
+Door leads to|दरवाज़ा कहाँ खुलता है
+Door destination|दरवाज़ा कहाँ खुलता है
+Door height / Lintel|दरवाज़े की ऊँचाई / Lintel
+Floor to bottom of window / Sill|फ़र्श से खिड़की के नीचे तक / Sill
+Floor to ceiling / B.O.C.|फ़र्श से छत तक / B.O.C.
+Enter side gap.|साइड का गैप भरें।
+Enter vertical gap.|ऊपर या नीचे का गैप भरें।
+Enter diameter.|व्यास भरें।
+Save height|ऊँचाई सेव करें
+Room height & notes|कमरे की ऊँचाई और नोट
+Client, site & floor|ग्राहक, साइट और मंज़िल
+Change room height|कमरे की ऊँचाई बदलें
+Set room height|कमरे की ऊँचाई भरें
+Manage rooms|कमरे देखें
++ Add room|+ नया कमरा
+Rename|नाम बदलें
+Rename room|कमरे का नाम बदलें
+Delete room?|कमरा हटाएँ?
+Delete room|कमरा हटाएँ
+Copy room|कॉपी बनाएँ
+Save copy|कॉपी सेव करें
+Open|खोलें
+Restore|वापस लाएँ
+Recently deleted|हटाए गए कमरे
+Linked heights will update. Check the room again after saving.|जुड़ी हुई ऊँचाइयाँ बदलेंगी। सेव करने के बाद कमरा फिर जाँचें।
+You can restore this room and its files from Recently deleted on this device.|इसी डिवाइस पर ‘हटाए गए कमरे’ से कमरा और उसकी फ़ाइलें वापस ला सकते हैं।
+Restore from Rooms before ending this guest session.|गेस्ट सेशन बंद करने से पहले कमरों की सूची से वापस ला सकते हैं।
+Remove from this device’s list only. The shared cloud room stays available. Restore here before signing out.|कमरा सिर्फ इस डिवाइस की सूची से हटेगा। ऑनलाइन कॉपी रहेगी। साइन आउट से पहले यहीं से वापस ला सकते हैं।
+Copies measurements only. Photos, layout, shared walls and sign-off stay with the original.|सिर्फ नाप कॉपी होंगे। फ़ोटो, डिज़ाइन, साझी दीवारें और जाँच पुराने कमरे के साथ रहेंगे।
+Room list changed. Open Rooms again.|कमरों की सूची बदल गई है। कमरे फिर खोलें।
+Unlink shared walls in Room settings before deleting this room.|कमरा हटाने से पहले कमरे की सेटिंग में साझी दीवारों का जोड़ हटाएँ।
+
+Thickness|मोटाई
+Files|फ़ाइलें
+Review|जाँचें
+Designer review|डिज़ाइनर की जाँच
+Measure on plan|ड्रॉइंग पर नापें
+Start site survey|साइट का नाप शुरू करें
+Edit site details|साइट की जानकारी बदलें
+Site name|साइट का नाम
+Floor name or number|मंज़िल का नाम या नंबर
+Room name already used.|कमरे का दूसरा नाम रखें।
+Room changed. Reopen the room.|कमरे में बदलाव हुआ है। इसे फिर खोलें।
+Add next object|अगली चीज़ लगाएँ
+Add photo|फोटो जोड़ें
+Another beam|एक और बीम
+More tools|और विकल्प
+Download DRAFT CAD (.dxf)|अधूरा नक्शा डाउनलोड करें (DRAFT CAD)
+Download DRAFT CAD|अधूरा नक्शा डाउनलोड करें (DRAFT CAD)
+Share DRAFT CAD|अधूरा नक्शा भेजें (DRAFT CAD)
+DRAFT DXF|DRAFT DXF
+
 Both distances match|दोनों नाप सही हैं
 Enter the start distances or confirm both measurements.|शुरुआत के दोनों नाप भरें या जाँचकर सही करें।
 Local floor to slab, if different|यहाँ फर्श से छत का नाप, अगर अलग हो
@@ -35,6 +194,7 @@ Check the start distances first.|पहले शुरुआत की दू�
 Check both ends on the plan first.|पहले नक्शे पर दोनों सिरे जाँचें।
 Enter the opening height.|खिड़की या दरवाज़े की ऊँचाई भरें।
 Measure from the floor to the bottom of the window.|फर्श से खिड़की के नीचे तक नापें।
+The window and its top gap do not fit. Check the window or room height.|खिड़की और उसके ऊपर की दूरी के लिए जगह कम है। खिड़की या कमरे की ऊँचाई जाँचें।
 Check the window height and the gap above it.|खिड़की की ऊँचाई और उसके ऊपर की दूरी जाँचें।
 The opening does not fit. Check its height and the room height.|दरवाज़ा या खिड़की कमरे से ऊँची है। नाप जाँचें।
 Enter the height from the floor or the drop from the slab.|फर्श से ऊँचाई या पक्की छत से नीचे तक का नाप भरें।
@@ -147,7 +307,7 @@ Look up|ऊपर देखें
 Edit measurement|नाप बदलें
 Show in plan|नक्शे में देखें
 Clearances|खाली जगह
-Review the saved design in SUNROOOF before showing it in 3D.|3D में देखने से पहले SUNROOOF में सेव किया हुआ डिज़ाइन जाँचें।
+Review the saved design in Ceiling layout before showing it in 3D.|3D में देखने से पहले छत के लेआउट में सेव किया हुआ डिज़ाइन जाँचें।
 Measure bottom height|फ़र्श से नीचे के किनारे तक नापें
 Measure height|ऊँचाई नापें
 Fixture depth unknown|फ़िटिंग की मोटाई का नाप बाकी है
@@ -188,9 +348,9 @@ Building 3D view…|कमरा तैयार हो रहा है…
 Unfinished edits are not shown.|अधूरे बदलाव नहीं दिखेंगे।
 Finishes, fittings and wall thickness are illustrative.|रंग, फिटिंग और दीवार की मोटाई सिर्फ़ दिखाने के लिए हैं।
 Finished ceiling preview|तैयार छत का नमूना
-Indicative SUNROOOF height.|SUNROOOF की ऊँचाई अनुमानित है।
+Indicative panel height.|पैनल की ऊँचाई अनुमानित है।
 Thin shapes show items with unknown depth.|जिनकी मोटाई नहीं मापी गई है, उन्हें पतला दिखाया गया है।
-Basic view. Some details and SUNROOOF are unavailable.|साधारण दृश्य में कुछ चीज़ें और SUNROOOF नहीं दिखते।
+Basic view. Some details and ceiling panels are unavailable.|साधारण दृश्य में कुछ चीज़ें और पैनल नहीं दिखते।
 Run lengths|हर हिस्से की लंबाई
 Wall gaps|दीवारों से दूरी
 Set an exact wall gap|दीवार से दूरी भरें
@@ -231,7 +391,7 @@ Save & view 3D|सेव करके 3D देखें
 Draw a room first to see it in 3D.|3D देखने के लिए पहले कमरे का नक्शा बनाएँ।
 Join the last wall to the first corner to see the room in 3D.|3D देखने के लिए आखिरी दीवार को पहले कोने से जोड़ें।
 Finish picking a point before entering the room height.|कमरे की ऊँचाई भरने से पहले नक्शे पर जगह चुनें।
-Room preview only. Unfinished edits and SUNROOOF placements are not shown.|यह सिर्फ़ कमरे का 3D है। अधूरे बदलाव और SUNROOOF इसमें नहीं दिखते।
+Room preview only. Unfinished edits and ceiling panels are not shown.|यह सिर्फ़ कमरे का 3D है। अधूरे बदलाव और पैनल इसमें नहीं दिखते।
 3D room preview|कमरा 3D में देखें
 Drag to rotate|घुमाने के लिए खींचें
 Reset view|पहले जैसा देखें
@@ -268,13 +428,12 @@ Drop from main slab|मुख्य स्लैब से नीचे तक �
 Floor to bottom of sunken slab|फ़र्श से नीची स्लैब तक
 Draw a custom shape|खुद आकार बनाएँ
 Enter floor to main slab first. Then add the sunken slab.|पहले फ़र्श से मुख्य स्लैब तक का नाप डालें। फिर नीची स्लैब जोड़ें।
-Field Studio|फ़ील्ड स्टूडियो
 Offline ready|ऑफ़लाइन तैयार
 Local workspace|इस डिवाइस पर
-Saved on device|सेव हो गया
+Saved on device|इस डिवाइस पर सेव है
 Offline reload unavailable|ऑफ़लाइन उपलब्ध नहीं
 Sign in|लॉग इन
-Sign in to Field Studio|फ़ील्ड स्टूडियो में लॉग इन करें
+Sign in to your workspace|अपने खाते में लॉग इन करें
 Work email|ऑफ़िस का ईमेल
 Password|पासवर्ड
 Email me a sign-in link|ईमेल पर लॉग इन लिंक भेजें
@@ -282,6 +441,20 @@ Cloud rooms|ऑनलाइन कमरे
 Refresh|फिर देखें
 Synced|सेव हो गया
 Site survey|साइट का नाप
+Ceiling layout|छत का लेआउट
+Ceiling panels|छत के पैनल
+Keep panels out|यहाँ पैनल न लगाएँ
+Saving this point enables both kitchen and ceiling tools.|पॉइंट सेव करने पर किचन और छत के दोनों टूल खुलेंगे।
+Choose room shape|कमरे का आकार चुनें
+Forgot password?|पासवर्ड भूल गए?
+Start private guest session|निजी गेस्ट सेशन खोलें
+Guest drawings and photos stay in this browser. On shared devices use a private guest session.|गेस्ट के नक्शे और फ़ोटो इसी ब्राउज़र में रहते हैं। साझा डिवाइस पर निजी गेस्ट सेशन इस्तेमाल करें।
+Use your account password. First time? Enter only your work email and tap Email me a sign-in link.|अपने खाते का पासवर्ड डालें। पहली बार सिर्फ़ ऑफ़िस का ईमेल भरें और ईमेल पर लॉग इन लिंक भेजें दबाएँ।
+Your drawings stay on this device until you choose to copy them to Cloud rooms.|जब तक आप ऑनलाइन कमरों में कॉपी नहीं करेंगे, नक्शे इसी डिवाइस पर रहेंगे।
+Check your work email and account password. First time? Use the email link below. To set a new password, tap Forgot password.|ईमेल और पासवर्ड जाँचें। पहली बार नीचे ईमेल लिंक चुनें। नया पासवर्ड बनाने के लिए पासवर्ड भूल गए दबाएँ।
+Copy a room from this device|इस डिवाइस से कमरा कॉपी करें
+Room boundary is open.|कमरे की आखिरी दीवार पहले कोने से जोड़ें।
+Review required measurements before exporting|पहले ज़रूरी नाप जाँचें
 Room settings|कमरे की सेटिंग
 Survey area|क्या नापना है
 Whole room|पूरा कमरा
@@ -294,7 +467,7 @@ Site details|साइट की जानकारी
 Site or project|साइट या प्रोजेक्ट
 Site notes|साइट की बातें
 Match approved layout|तय डिज़ाइन मिलाएँ
-Sunrooof preview ↗|सनरूफ देखें ↗
+Ceiling preview ↗|पैनल देखें ↗
 Back to survey|नाप पर लौटें
 Finish|जाँचें
 survey|नाप
@@ -423,7 +596,7 @@ Deleted. Undo to restore.|हटा दिया। वापस लाने �
 No room for this fitting on the selected section.|इस हिस्से पर फिटिंग के लिए जगह नहीं है।
 No space for this copy. Move the original or choose a smaller size.|जगह नहीं है। पहले वाली चीज़ खिसकाएँ या छोटा साइज़ चुनें।
 No room for another area of this size.|इतनी बड़ी जगह फिर से नहीं बन सकती।
-No clear space found for this SUNROOOF. Try another size.|इस SUNROOOF के लिए जगह नहीं मिली। दूसरा साइज़ चुनें।
+No clear space found for this panel. Try another size.|इस पैनल के लिए जगह नहीं मिली। दूसरा साइज़ चुनें।
 The walls changed. Copy the object again.|दीवारें बदल गई हैं। फिर से कॉपी करें।
 Show this layer before pasting.|पेस्ट करने से पहले यह लेयर चालू करें।
 Remove connected sections or height links first.|पहले जुड़े हिस्से या उनसे जुड़ी ऊँचाई हटाएँ।
@@ -491,8 +664,8 @@ Crossing|जहाँ मिलते हैं
 Close|बंद करें
 Confirm site inventory|साइट की चीज़ें जाँचें
 Check diagonal|तिरछी दूरी जाँचें
-Place SUNROOOF|सनरूफ लगाएँ
-Open SUNROOOF layout|सनरूफ डिज़ाइन खोलें
+Place panels|पैनल लगाएँ
+Open ceiling layout|छत का लेआउट खोलें
 Download CAD (.dxf)|CAD लें (.dxf)
 Share CAD|CAD भेजें
 Show|दिखाएँ
@@ -567,6 +740,10 @@ Round|गोल
 Square · use width for both sides|चौकोर · दोनों तरफ़ एक जैसा नाप
 Other side|दूसरी तरफ़ का नाप
 Full height|पूरी ऊँचाई
+Auto height to beam or ceiling|ऊँचाई अपने आप बीम या छत तक
+Auto height to beam|बीम तक की ऊँचाई
+Auto height to ceiling|छत तक की ऊँचाई
+Measure room height once. Columns will stop at the beam or ceiling.|कमरे की ऊँचाई एक बार नापें। खंभे बीम या छत तक अपने आप पहुँचेंगे।
 Full wall|पूरी दीवार
 Set length|लंबाई भरें
 Wall to wall|दीवार से दीवार
@@ -585,6 +762,19 @@ Place on plan|ड्रॉइंग पर लगाएँ
 Measure from|कहाँ से नापा?
 Use floor|फर्श से नापें
 Use slab|छत से नापें
+Position & more tools|जगह बदलें और बाकी विकल्प
+Show measurements only|सिर्फ़ नाप दिखाएँ
+Beam depth|बीम की गहराई
+Beam depth · Slab to bottom|बीम की गहराई · छत से बीम के नीचे तक
+Slab to bottom · Required|छत से बीम के नीचे तक · ज़रूरी
+Use beam depth from slab|छत से गहराई नापें
+Enter the beam width.|बीम की चौड़ाई भरें।
+Enter the beam depth.|बीम की गहराई भरें।
+Enter the height from the floor.|फ़र्श से बीम के नीचे तक का नाप भरें।
+Enter the beam length.|बीम की लंबाई भरें।
+Check the beam measurements.|बीम के नाप जाँचें।
+Local floor to slab|यहाँ फ़र्श से छत तक
+Distance to the first pipe edge|पाइप के पहले किनारे तक की दूरी
 Bottom of a beam|बीम के नीचे से
 Floor|फर्श
 Reference beam|किस बीम से नापा?
@@ -702,7 +892,7 @@ Nearest wall|पास की दीवार
 Centre & gaps|बीच और दूरी
 Room walls|कमरे की दीवारें
 Nearest|सबसे पास
-Move or rotate SUNROOOF|सनरूफ खिसकाएँ या घुमाएँ
+Move or rotate panel|पैनल खिसकाएँ या घुमाएँ
 Minimum finished height|कम से कम ऊँचाई
 + Area|+ जगह
 + Mark next area|+ अगली जगह चुनें
@@ -718,8 +908,8 @@ Marked area|चुनी जगह
 Edit size & position|साइज़ और जगह बदलें
 Drag an area or tap two opposite corners.|एरिया खींचें या आमने-सामने के दो कोने चुनें।
 Drag a dot to resize or drag inside to move.|साइज़ के लिए बिंदु, खिसकाने के लिए अंदर खींचें।
-Gap between SUNROOOFs|दो सनरूफ के बीच की दूरी
-Which SUNROOOF should move?|कौन सा सनरूफ खिसकाएँ?
+Gap between panels|दो पैनल के बीच की दूरी
+Which panel should move?|कौन सा पैनल खिसकाएँ?
 Update|बदलें
 Horizontal|आड़ा
 Vertical|खड़ा
@@ -732,6 +922,9 @@ clear gap|खाली दूरी
 Same drop|पिछला ड्रॉप
 Same|वही
 Use last drop|पिछला ड्रॉप लें
+Measure to the first edge of the pipe.|पाइप के पहले किनारे तक नापें।
+Use last top gap|ऊपर की पिछली दूरी लें
+Slab to top|छत से ऊपरी किनारे तक
 Use part|यह हिस्सा लें
 Join|जोड़ें
 Boundary closed. Tap an object for wall gaps and height.|कमरा बन गया। दीवार से दूरी और ऊँचाई के लिए चीज़ पर टैप करें।
@@ -759,7 +952,7 @@ Sprinkler type|स्प्रिंकलर की किस्म
 Floor to lowest point|फर्श से सबसे नीचे के सिरे तक
 Tap the head centre on the plan.|ड्रॉइंग पर स्प्रिंकलर के बीच में टैप करें।
 Hanging sprinkler|लटकता स्प्रिंकलर
-Classical Sunrooof only|सिर्फ़ क्लासिकल सनरूफ
+Classical panels only|सिर्फ़ क्लासिकल पैनल
 Review before installation|लगाने से पहले जाँचें
 Diameter, if measured|व्यास, अगर नापा है
 Same ceiling level across the whole room|पूरे कमरे में एक ही ऊँचाई
@@ -767,7 +960,7 @@ Floor to slab or shed here|यहाँ फर्श से छत या शे
 Review for quotation|कोटेशन से पहले जाँचें
 Tap an underlined gap to move the frame. Diagonal and height checks are read-only.|फ़्रेम खिसकाने के लिए रेखा वाली दूरी पर टैप करें। तिरछी दूरी और ऊँचाई सिर्फ़ देख सकते हैं।
 Shortest distance to each wall|हर दीवार से सबसे कम दूरी
-Floor to finished SUNROOOF|फर्श से लगे हुए सनरूफ के नीचे तक
+Floor to finished panels|फर्श से लगे हुए पैनल के नीचे तक
 Allow below beams|बीम के नीचे भी लगाएँ
 Off|बंद
 Layout|डिज़ाइन
@@ -788,7 +981,7 @@ Approx.|लगभग
 Local floor to slab, if different|यहाँ फर्श से छत तक, अगर अलग है
 Route starts near|शुरुआत इसके पास
 start to near edge|शुरू से नज़दीकी किनारे तक
-Sunrooof level pending|सनरूफ की ऊँचाई बाकी
+Panel level pending|पैनल की ऊँचाई बाकी
 confirm the duct measurement.|डक्ट का नाप जाँचें।
 Connected to another section|दूसरे हिस्से से जुड़ा
 Auto bend|अपने आप बना मोड़
@@ -797,7 +990,7 @@ gap between facing edges|आमने-सामने के किनारो�
 edge to end|किनारे से अंत तक
 Height above floor unmeasured|फर्श से ऊँचाई नापना बाकी
 Underside below slab unmeasured|छत से नीचे तक नापना बाकी
-Common Sunrooof level pending|साझा सनरूफ की ऊँचाई बाकी
+Common panel level pending|साझा पैनल की ऊँचाई बाकी
 confirm each duct and its underside drop.|हर डक्ट और उसके नीचे तक का नाप जाँचें।
 Room & walls|कमरा और दीवारें
 measured|नापा
@@ -995,6 +1188,11 @@ export function hindi(text){
   if(!/[a-z]/i.test(s))return text;
   const units=s.match(/^Enter site measurements in (mm|cm|m|in|ft|ft [+-] in)\.$/);
   if(units)return text.replace(s,'नाप '+units[1]+' में भरें।');
+  const precisionLine=s.match(/^(measured|drawing|difference|resolution|left|right|floor|top) ([−+-]?[0-9].*)$/);
+  if(precisionLine){
+    const label={measured:'साइट का नाप',drawing:'नक्शे का नाप',difference:'अंतर',resolution:'सबसे छोटा नाप',left:'बाएँ से',right:'दाएँ से',floor:'फ़र्श से',top:'ऊपर से'}[precisionLine[1]];
+    return text.replace(s,label+' '+precisionLine[2]);
+  }
   const exact=labels.get(s);
   if(exact)return text.replace(s,exact);
   if(/^[−-]?[\d.]+(?: (?:mm|cm|m|ft|in)|′ [\d.]+″) calc\.$/.test(s))return text.replace('calc.','हिसाब से');
@@ -1004,6 +1202,8 @@ export function hindi(text){
     const item=place[2][0].toUpperCase()+place[2].slice(1);
     return text.replace(s,hindi(item)+' लगाने के लिए '+(place[1]==='a wall'?'दीवार':'ड्रॉइंग')+' पर टैप करें'+place[3]);
   }
+  const pipeLevels=s.match(/^Slab to bottom · (.+) · Floor to bottom · (.+)$/);
+  if(pipeLevels)return text.replace(s,'पाइप का निचला किनारा · छत से '+pipeLevels[1]+' नीचे · फ़र्श से '+pipeLevels[2]+' ऊपर');
   if(s.includes(' · '))return text.split(' · ').map(hindi).join(' · ');
   for(const prefix of ['Wall length, corner to corner','Thickness, top to bottom','Floor to slab here, if different','Local floor to slab, if different','Tap the head centre on the plan.','Slide along the beam.','Slide along this pipe.']){
     if(s.startsWith(prefix+' '))return text.replace(s,labels.get(prefix)+hindi(s.slice(prefix.length)));
@@ -1012,6 +1212,11 @@ export function hindi(text){
   if(/^Offsets from the upper left of the measured bounds at /.test(s))return text.replace('Offsets from the upper left of the measured bounds at','ऊपर बाएँ कोने से दूरी, कोण');
   if(/^W\d+ start .*along/.test(s))return text.replace('start','शुरुआत').replace('along / across offsets in mm','दीवार के साथ / दीवार से दूर, mm में');
   if(/^Boundary closed\.\s+Tap an object for wall gaps and height\.$/.test(s))return labels.get('Boundary closed. Tap an object for wall gaps and height.');
+  const top=s.match(/^(Slab|Bottom of beam|Sunken slab) to top of (.+?)(?= \(| \d|$)(.*)$/);
+  if(top){
+    const name=top[2],start={Slab:'पक्की छत','Bottom of beam':'बीम के नीचे','Sunken slab':'नीची स्लैब के नीचे'};
+    return text.replace(s,start[top[1]]+' से '+(labels.get(name)||labels.get(name[0].toUpperCase()+name.slice(1))||name)+' के ऊपरी किनारे तक'+top[3]);
+  }
   const reading=s.match(/^(Floor|Slab|Bottom of beam) to bottom of (.+?)(?= \(|$)(.*)$/);
   if(reading){
     const name=reading[2];
@@ -1020,5 +1225,5 @@ export function hindi(text){
   if(s.startsWith('Type 5 ft'))return text.replace(/^Type .*alone use /,'5 ft 6 in या 20 cm लिखें। सिर्फ़ अंक लिखने पर इकाई होगी ');
   const result=text.replace(token,k=>labels.get(k));
   // Avoid half-translating unrecognised sentences or project names.
-  return /[a-z]{3,}/i.test(result.replace(/SUNROOOF|CAD|PDF|DXF|mm|ft|cm|in|W\d+/ig,''))?text:result;
+  return /[a-z]{3,}/i.test(result.replace(/CAD|PDF|DXF|mm|ft|cm|in|W\d+/ig,''))?text:result;
 }

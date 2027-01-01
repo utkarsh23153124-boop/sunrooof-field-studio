@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node policy-check.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@supabase/supabase-js": "2.121.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "puppeteer-core": "26.3.0",
+    "three": "0.188.0"
+  }
+}

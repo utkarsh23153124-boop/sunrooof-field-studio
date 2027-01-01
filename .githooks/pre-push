@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+# Prefer the project's optional local Node runtime, leaving other apps alone.
+for runtime in "$PWD"/ops/.runtime/node_modules/node-*/bin; do
+  if [ -x "$runtime/node" ]; then
+    PATH="$runtime:$PATH"
+    export PATH
+    break
+  fi
+done
+exec node ops/pre-push.mjs

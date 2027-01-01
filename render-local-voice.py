@@ -28,9 +28,9 @@ PHONEMIZER = EspeakPhonemizer()
 
 
 def phonemes(text, language):
-    # Spell the brand and abbreviations for speech without changing labels.
-    for word, spoken in [('SUNROOOF', 'sunroof'), ('PDF', 'P D F'),
-                         ('एसी', 'ए सी'), ('सनरूफ', 'सन रूफ़'), ('फ्रेम', 'फ़्रेम'),
+    # Expand abbreviations for speech without changing labels.
+    for word, spoken in [('PDF', 'P D F'),
+                         ('एसी', 'ए सी'), ('फ्रेम', 'फ़्रेम'),
                          ('कैड', 'सी ए डी'), ('पीडीएफ', 'पी डी एफ़'), ('फर्श', 'फ़र्श'), ('।', '.')]:
         text = text.replace(word, spoken)
     seq = ' '.join(''.join(a) for a in PHONEMIZER.phonemize(language, text))

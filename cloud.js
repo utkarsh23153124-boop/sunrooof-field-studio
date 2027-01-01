@@ -1,5 +1,8 @@
-import {pendingCount,deviceFileCount,copyMedia,relinkPending} from './media-store.js';
-import {authKey,account,fields,pushRoom,editRecord,forkRecord,acknowledge,outbox,documentActions,receiptOnly} from './cloud-store.js';
+import {syncHealth,syncSummary} from './sync-health.js';
+import {deliveryState} from './field-flow.js';
+import {verifyAdmin,privacyDialog,screenLock,endTemporary} from './workspace-security.js';
+import {pendingMediaIds,removeReviewedMedia,pendingCount,deviceFileCount,copyMedia,relinkPending} from './media-store.js';
+import {pendingEdit,recoveryNeeded,unchangedWorkspace,authKey,account,fields,pushRoom,editRecord,forkRecord,acknowledge,outbox,documentActions,receiptOnly} from './cloud-store.js';
 import {readRooms,decodeDraft} from './survey-storage.js';
 
 const url='https://wbigfnfbsicctulpjawt.supabase.co';
@@ -13,6 +16,8 @@ const el=(tag,value,cls)=>{
 const $=id=>document.getElementById(id);
 const dialog=$('workspace'),body=$('cloudBody'),badge=$('cloud'),msg=$('cloudMsg');
 const note=(text='',bad=false)=>{msg.textContent=text;msg.classList.toggle('bad',bad);};
+const localText=(en,hi)=>document.documentElement.lang==='hi'?hi:en;
+const reviewFields=fields+',requested:document->>reviewRequested';
 const hint=text=>el('p',text,'cloud-hint');
 function explain(e){
   if(e?.name==='QuotaExceededError')return 'Device storage full. Back up rooms and free space before retrying.';
@@ -43,23 +48,51 @@ function unwrap(result){
 }
 export function connect(ctx){
   const {uid,store,firstKey,roomsKey}=ctx;
+  const privacy=ctx.privacy||screenLock(store);
+  if(ctx.temporary){
+    badge.textContent='End private session';
+    badge.onclick=()=>{
+      if(ctx.busy()||ctx.editing()){alert('Finish the open edit first.');return;}
+      if(!confirm('Remove temporary drawings from this tab? Export any rooms you need before ending this session.'))return;
+      endTemporary();location.reload();
+    };
+    return {schedule(){},paint(){},refresh(){}};
+  }
   const callback=location.hash.includes('access_token=')||location.hash.includes('error_description=');
   const emailReturn=callback&&location.hash.includes('access_token=');
   const client=window.supabase.createClient(url,publishable,{
     auth:{storageKey:authKey,detectSessionInUrl:callback,flowType:'implicit'},
     global:{fetch:(input,init={})=>{
       if(/\/(rest|storage)\/v1\//.test(String(input))&&(!uid||account()!==uid))
-        return Promise.reject(Error('Account changed. Reload Field Studio.'));
+        return Promise.reject(Error('Account changed. Reload the survey.'));
       return fetch(input,{...init,signal:init.signal||AbortSignal.timeout(20000)});
     }}
   });
   let role='',pendingFiles=0;
+  // Independent of per-tab capture hints. Applies to all rooms for this account
+  // on this device and survives sign-out while pending media is retained.
+  const pauseKey='field-pause-uploads:'+uid;
+  const paused=()=>localStorage.getItem(pauseKey)==='1';
   async function countFiles(){
-    pendingFiles=await pendingCount(uid).catch(()=>0);
+    pendingFiles=await pendingCount(uid).catch(()=>null);
     paint();
   }
+  const health=syncHealth();
+  function healthPanel(){
+    const panel=el('details'),text=hint('');
+    text.id='syncReport';
+    panel.append(el('summary',localText('Sync on this tab','इस टैब में सिंक')),text);
+    panel.ontoggle=updateHealth;
+    return panel;
+  }
+  function updateHealth(){
+    const text=$('syncReport');
+    if(text?.parentElement.open)text.textContent=syncSummary(health.report(),document.documentElement.lang==='hi');
+  }
   const media={
+    fileProgress:health.file,
     countFiles,
+    paused:()=>paused()||!active||leaving||account()!==uid,
     async role(){
       const email=JSON.parse(localStorage.getItem(authKey))?.user?.email;
       const staff=unwrap(await client.from('field_staff').select('role').eq('email',email.toLowerCase()).maybeSingle());
@@ -76,6 +109,12 @@ export function connect(ctx){
         rows.push(...page);
         if(page.length<100)return rows;
       }
+    },
+    async scheduleRemoval(item,when){
+      const query=client.from('field_media').update({delete_after:when}).eq('id',item.id).eq('room_id',item.room_id);
+      if(item.delete_after)query.eq('delete_after',item.delete_after);
+      else query.is('delete_after',null);
+      return unwrap(await query.select('id,delete_after').single());
     },
     async find(id){return unwrap(await client.from('field_media').select('*').eq('id',id).single());},
     async put(path,blob){
@@ -100,7 +139,7 @@ export function connect(ctx){
   }
   const guard=()=>{
     if(ctx.busy())throw Error('Finish your current edit first.');
-    if(account()!==uid)throw Error('Account changed. Reload Field Studio.');
+    if(account()!==uid)throw Error('Account changed. Reload the survey.');
   };
   let timer,retry,running,accountChanged=false,again=false,leaving=false,problem='',active=false,epoch=0;
   const conflicts=new Set(),rejected=new Map();
@@ -123,10 +162,20 @@ export function connect(ctx){
   const paint=()=>{
     if(accountChanged)return;
     if(!uid){badge.textContent='Sign in';return;}
+    const queued=$('queueHint');
+    queued.hidden=!$('skipSiteMedia').checked;
+    if(!queued.hidden){
+      const count=pendingFiles==null?'?':pendingFiles;
+      queued.textContent=document.documentElement.lang==='hi'?
+        count+' बाकी · '+(paused()?'अपलोड रुका':'अपलोड चालू'):
+        count+' pending · '+(paused()?'uploads paused':'uploads on');
+    }
     let n=0,damaged=[],failure=false,sync;
     try{
       const scanResult=scan();
       n=scanResult.pending.length;damaged=scanResult.damaged;
+      if(n||pendingFiles!==null)health.queue(n>0||pendingFiles>0);
+      updateHealth();
       failure=ctx.localProblem();
       sync=currentSync();
     }catch{failure=true;}
@@ -134,7 +183,7 @@ export function connect(ctx){
     const issue=failure?'Check the local save before leaving.':stale?changed:problem||
       (damaged.length?'Check saved data for '+damaged.map(r=>r.name).join(', '):'');
     badge.textContent=failure?'Not saved':conflicts.size?'Conflict':stale?'Update':!navigator.onLine?'Offline':
-      rejected.size?'Check room':problem?'Retry':running?'Syncing':n?n+' pending':pendingFiles?pendingFiles+' files pending':damaged.length?'Check rooms':checking?'Checking':
+      paused()?'Uploads paused':pendingFiles===null?'Check files':rejected.size?'Check room':problem?'Retry':running?'Syncing':n?n+' pending':pendingFiles?pendingFiles+' files pending':damaged.length?'Check rooms':checking?'Checking':
       active&&sync&&stamp(sync)===verified?'Synced':'Cloud';
     badge.setAttribute('aria-label','Cloud rooms · '+badge.textContent);
     badge.title=issue||'Cloud rooms · '+badge.textContent;
@@ -155,7 +204,7 @@ export function connect(ctx){
           if(account()!==uid||leaving||!navigator.onLine)break;
           if(local(room.key)?.sync?.mutation!==record.sync.mutation){again=true;continue;}
         }
-        const result=await pushRoom(client,room,record);
+        const result=await health.save(()=>pushRoom(client,room,record));
         if(!result){conflicts.add(room.key);continue;}
         const before=store.getItem(room.key);
         const updated=acknowledge(JSON.parse(before),record.sync,result);
@@ -163,6 +212,7 @@ export function connect(ctx){
         const after=JSON.stringify(updated);
         store.setItem(room.key,after);
         ctx.acknowledge(room.key,before,after);
+        if(!updated.sync.pending)ctx.syncMedia();
         if(!updated.sync.pending&&room.key===ctx.current()){
           verified=stamp(updated.sync);newer=null;
         }
@@ -248,7 +298,18 @@ export function connect(ctx){
       validate:ensureCurrent};
   }
   function reloadAccount(){
-    if(leaving)return;
+    if(leaving||accountChanged)return;
+    if(uid&&account()!==uid&&(ctx.busy()||ctx.editing())){
+      // An active form in a second tab must not expose the previous staff
+      // workspace. Keep the in-memory edit until the user chooses to reload.
+      accountChanged=true;active=false;
+      document.documentElement.dataset.checkStaff='';
+      const cover=privacyDialog(localText('Account changed','खाता बदल गया है'));
+      cover.append(hint(localText('This workspace is locked. Sign back into the same account in the other tab to recover saved drafts. Reloading will close this edit.',
+        'यह काम लॉक है। सेव किए अधूरे नाप वापस पाने के लिए दूसरे टैब में उसी खाते से लॉग इन करें। पेज दोबारा खोलने पर यह फ़ॉर्म बंद होगा।')),
+        button(localText('Reload workspace','फिर से खोलें'),()=>location.reload()));
+      return;
+    }
     if(ctx.busy()||ctx.editing()){
       accountChanged=true;
       badge.setAttribute('aria-label','Account changed. Reload after saving.');
@@ -260,7 +321,7 @@ export function connect(ctx){
     location.reload();
   }
   function login(){
-    const token=show('Sign in to Field Studio');
+    const token=show('Sign in to your workspace');
     const form=el('form'),email=field('Work email','email','username'),password=field('Password','password','current-password');
     const submit=el('button','Sign in','primary');
     const address=()=>email.lastChild.value.trim().toLowerCase();
@@ -322,12 +383,18 @@ export function connect(ctx){
         reloadAccount();
       }catch(e){
         if(token===epoch)note(e.code==='invalid_credentials'||e.code==='email_not_confirmed'||/invalid login credentials/i.test(e.message)?
-          'Check your work email and Field Studio password. First time? Use the email link below. To set a new password, tap Forgot password.':
+          'Check your work email and account password. First time? Use the email link below. To set a new password, tap Forgot password.':
           !navigator.onLine?'Connect to the internet to sign in.':explain(e),true);
       }finally{busy=false;refresh();}
     };
     form.append(email,password,submit);
-    body.append(hint('Use your Field Studio password. First time? Enter only your work email and tap Email me a sign-in link.'),form,link,reset,again,
+    const shared=button('Start private guest session',()=>{
+      guard();
+      if(!confirm(localText('Start a blank workspace in this tab? Export before ending. Photos, video and cloud sync are off. Your existing drawings stay on this device.', 'इस टैब में नया खाली नक्शा खोलें? बंद करने से पहले फ़ाइल डाउनलोड कर लें। फ़ोटो, वीडियो और ऑनलाइन सेव बंद रहेंगे। आपके पुराने नक्शे इसी डिवाइस पर रहेंगे।')))return;
+      sessionStorage.setItem('field-temporary','yes');location.reload();
+    });
+    body.append(hint('Guest drawings and photos stay in this browser. On shared devices use a private guest session.'),shared,privacy());
+    body.append(hint('Use your account password. First time? Enter only your work email and tap Email me a sign-in link.'),form,link,reset,again,
       hint('Your drawings stay on this device until you choose to copy them to Cloud rooms.'));
     refresh();
   }
@@ -342,40 +409,83 @@ export function connect(ctx){
     },'primary');
     panel.append(el('summary','Set or change password'),hint('Use at least 8 characters.'),wrap,confirm,save);return panel;
   }
+  const snapshot=()=>Object.keys(localStorage).filter(k=>k.startsWith(store.prefix)).map(k=>[k,localStorage.getItem(k)]);
+  function inspectRooms(){
+    // Only sign-out needs a full readability check. Normal sync scans stay cheap.
+    try{
+      return outbox(index(),key=>{
+        const raw=store.getItem(key);
+        if(raw!==null)decodeDraft(raw);
+        return JSON.parse(raw);
+      });
+    }catch{return null;}
+  }
   async function signOut(){
     guard();
     if(navigator.onLine)await flush();
+    const ids=await pendingMediaIds(uid).catch(()=>null);
+    const queued=ids?.length??null;
     guard();
-    let warning='',backups=[];
-    try{
-      const {pending,damaged}=scan();
-      backups=pending;
-      if(pending.length||damaged.length)warning='Some rooms are pending or unreadable. Signing out will remove their device copies. Back up your work first.';
-    }catch{warning='Room storage is unreadable. Signing out removes the device copies.';}
-    if(await pendingCount(uid).catch(()=>0))warning+=' Site files are still on this device. Reconnect and finish uploading before signing out.';
-    if(!navigator.onLine)warning+=' Offline sign-out only removes this browser session. It cannot revoke the server session.';
-    if(!warning)return endSession();
-    show('Sign out on this device?');
-    body.append(hint(warning),hint('Cloud versions and guest drawings stay unchanged.'));
-    for(const r of backups)body.append(button('Back up · '+r.name,()=>{
-      guard();ctx.backup(r.name,local(r.key));
+    const copies=snapshot(),rooms=inspectRooms(),retain=recoveryNeeded(rooms,queued,copies);
+    if(!retain&&navigator.onLine)return endSession(false);
+    show(localText('Sign out on this device?','इस डिवाइस से साइन आउट करें?'));
+    if(retain){
+      const partial=copies.filter(([key])=>pendingEdit(key)).length;
+      const counts=rooms?localText('Rooms on device · ','डिवाइस के कमरे · ')+index().length+
+        localText(' · Unfinished edits · ',' · अधूरे नाप · ')+partial+
+        localText(' · Unsynced rooms · ',' · बाकी कमरे · ')+rooms.pending.length+
+        localText(' · Unreadable · ',' · जो नहीं खुल रहे · ')+rooms.damaged.length:localText('Check the device room list','डिवाइस के कमरों की सूची जाँचें');
+      body.append(hint(counts+localText(' · Files pending · ',' · बाकी फ़ाइलें · ')+(queued??'?')),
+        hint(localText('To keep unfinished work linked, this account’s workspace and files will stay on this device. Sign in again with the same account to resume. Room backups omit media.',
+        'अधूरा काम और उसकी फ़ोटो साथ रखने के लिए इस खाते के कमरे और फ़ाइलें इसी डिवाइस पर रहेंगी। काम जारी रखने के लिए इसी खाते से दोबारा लॉग इन करें। कमरे की बैकअप फ़ाइल में फ़ोटो और वीडियो नहीं होते।')));
+      for(const r of rooms?.pending||[])body.append(button(localText('Back up · ','बैकअप लें · ')+r.name,()=>{
+        guard();ctx.backup(r.name,local(r.key));
+      }));
+    }
+    if(!navigator.onLine)body.append(hint(localText('Offline sign-out only ends this browser session.','ऑफ़लाइन साइन आउट सिर्फ़ इसी ब्राउज़र पर होगा।')));
+    body.append(button(localText('Cancel','वापस जाएँ'),dashboard),
+      button(retain?localText('Keep work and sign out','काम सुरक्षित रखकर साइन आउट करें'):localText('Sign out','साइन आउट करें'),()=>endSession(retain),'primary'));
+    if(!retain)return;
+    body.append(button(localText('Stay signed in and retry uploads','अभी साइन आउट न करें, फिर अपलोड करें'),async()=>{
+      guard();await flush();ctx.syncMedia();await dashboard();
     }));
-    body.append(button('Cancel',dashboard),button('Remove local copies and sign out',endSession));
+    if(!rooms||!ids||!store.prefix)return;
+    const danger=el('details'),accept=el('input'),label=el('label');
+    accept.type='checkbox';
+    label.append(accept,localText('I understand unsynced drawings, files and notes will be lost.','मैं समझता हूँ कि ऑनलाइन सेव न हुए नाप, फ़ाइलें और नोट हमेशा के लिए हट जाएँगे।'));
+    const remove=button(localText('Remove local copies and sign out','लोकल कॉपी हटाकर साइन आउट करें'),async()=>{
+      if(!accept.checked||!confirm(localText('Remove all local work for this account on this device? This cannot be undone. Cloud copies will stay.','इस डिवाइस पर इस खाते का सारा काम हटाएँ? इसे वापस नहीं ला सकेंगे। ऑनलाइन कॉपी रहेगी।')))return;
+      await endSession(false,{copies,ids});
+    });
+    remove.disabled=true;accept.onchange=()=>{remove.disabled=!accept.checked;};
+    danger.append(el('summary',localText('Remove data from this device','इस डिवाइस से डेटा हटाएँ')),label,remove);
+    body.append(danger);
   }
-  async function endSession(){
+  async function endSession(retain,discard){
     guard();
     leaving=true;clearTimeout(timer);clearTimeout(retry);
-    const copies=Object.keys(localStorage).filter(k=>k.startsWith(store.prefix)).map(k=>[k,localStorage.getItem(k)]);
     try{
+      const copies=discard?.copies||snapshot();
+      const queued=await pendingCount(uid).catch(()=>null);
+      guard();
+      const unchanged=()=>unchangedWorkspace(localStorage,store.prefix,copies);
+      if(!retain&&(discard?(!unchanged()||queued!==discard.ids.length):recoveryNeeded(inspectRooms(),queued,copies))){
+        leaving=false;return signOut();
+      }
       if(navigator.onLine)unwrap(await client.auth.signOut({scope:'local'}));
       else{
         localStorage.removeItem(authKey);
         localStorage.removeItem(authKey+'-code-verifier');
         localStorage.removeItem(authKey+'-user');
       }
-      // Preserve the entire workspace if another tab saved during logout.
-      if(copies.every(([k,v])=>localStorage.getItem(k)===v))
+      const cleared=discard?await removeReviewedMedia(uid,discard.ids,unchanged).catch(()=>false):!retain;
+      if(cleared&&await pendingCount(uid).catch(()=>null)===0&&unchanged()){
         for(const [k] of copies)localStorage.removeItem(k);
+      }else{
+        // Never reuse the previous session's permission to open an offline room.
+        store.removeItem('access-checked');
+        if(discard)alert(localText('Device data changed or could not be cleared. Sign back in to check the remaining copies.','डिवाइस का डेटा बदल गया या पूरा हट नहीं पाया। इसी खाते में फिर लॉग इन करके जाँचें।'));
+      }
       location.reload();
     }catch(e){leaving=false;throw e;}
   }
@@ -419,6 +529,12 @@ export function connect(ctx){
     const open=button(row.title,()=>openRemote(row),'open-room');
     open.append(el('small','v'+row.revision+' · '+new Date(row.updated_at).toLocaleString()));
     item.append(open);
+    if(row.requested==='true'||row.requested===true){
+      const requested=!row.designer;
+      const label=row.reviewed_at?localText('Reviewed','जाँच पूरी')+' · v'+row.revision:requested?localText('Designer requested','डिज़ाइनर तय करना है'):localText('Ready for review','जाँच के लिए तैयार');
+      item.classList.add('review-request');
+      open.append(el('small',label));
+    }
     if(row.designer)open.append(el('small','Designer · '+row.designer));
     if(role==='admin'){
       const panel=el('details'),email=field('Designer email','email','off');
@@ -428,6 +544,10 @@ export function connect(ctx){
         guard();
         const designer=email.lastChild.value.trim().toLowerCase()||null;
         if(!email.lastChild.reportValidity()||designer===row.designer)return;
+        if(designer){
+          const staff=unwrap(await client.from('field_staff').select('role,enabled').eq('email',designer).maybeSingle());
+          if(!staff?.enabled||staff.role!=='designer')throw Error(localText('Choose an active designer from this company.','अपनी कंपनी के सक्रिय डिज़ाइनर का ईमेल डालें।'));
+        }
         const localRoom=findRecord(row.id);
         if(localRoom&&local(localRoom.key)?.sync?.pending)throw Error('Sync this room first.');
         if(!confirm((designer?'Share this drawing and private site files with '+designer:'Remove the designer')+' for '+row.title+'?'))return;
@@ -444,18 +564,42 @@ export function connect(ctx){
         if(!more.open||more.childElementCount>1)return;
         try{
           const entries=unwrap(await client.from('field_history').select('revision,updated_at').eq('room_id',row.id).order('revision',{ascending:false}));
+          const reviews=new Map();
+          if(row.reviewed_at!==undefined){
+            const history=unwrap(await client.from('field_reviews').select('revision,reviewed_at').eq('room_id',row.id));
+            for(const r of history)reviews.set(r.revision,r.reviewed_at);
+          }
           more.append(hint('Open an earlier version as a separate copy.'));
-          for(const v of entries)more.append(button('Copy v'+v.revision+' · '+new Date(v.updated_at).toLocaleString(),()=>openRemote(row,v.revision)));
+          for(const v of entries){
+            const at=reviews.get(v.revision);
+            more.append(button('Copy v'+v.revision+' · '+new Date(v.updated_at).toLocaleString()+
+              (at?localText(' · Reviewed ',' · जाँच पूरी ')+new Date(at).toLocaleDateString():''),()=>openRemote(row,v.revision)));
+          }
         }catch(e){note(explain(e),true);}
       };
       item.append(more);
     }
     return item;
   }
+  // App upgrades can reach an offline device before the queue migration.
+  // Only a missing view permits falling back to the existing room listing.
+  async function reviewRows(offset,id){
+    function query(modern){
+      let q=modern?client.from('field_review_queue').select(fields+',requested,reviewed_at,waiting_since'):
+        client.from('field_rooms').select(reviewFields);
+      if(id)return q.eq('id',id).maybeSingle();
+      if(modern&&role==='admin')q=q.order('waiting_since',{ascending:true,nullsFirst:false});
+      return q.order('updated_at',{ascending:false}).order('id').range(offset,offset+29);
+    }
+    const result=await query(true);
+    if(['42P01','PGRST205'].includes(result.error?.code))return unwrap(await query(false));
+    return unwrap(result);
+  }
   async function listRooms(target,token,offset=0){
-    const rows=unwrap(await client.from('field_rooms').select(fields).order('updated_at',{ascending:false}).range(offset,offset+29));
+    const rows=await reviewRows(offset);
     if(epoch!==token)return;
     if(!offset)target.replaceChildren();
+    if(role==='admin')rows.sort((a,b)=>Number(String(b.requested)==='true'&&!b.designer)-Number(String(a.requested)==='true'&&!a.designer));
     if(!rows.length&&!offset)target.append(hint('Create a room or copy a device drawing to get started.'));
     for(const row of rows)target.append(remoteCard(row));
     if(rows.length===30){
@@ -468,27 +612,47 @@ export function connect(ctx){
     panel.append(el('summary','Copy a room from this device'));
     try{
       for(const r of readRooms(localStorage.getItem(roomsKey),firstKey).rooms){
-        if(!localStorage.getItem(r.key))continue;
-        panel.append(button('Copy · '+r.name,async()=>{
+        if(r.deletedAt||!localStorage.getItem(r.key))continue;
+        const wanted=sessionStorage.getItem('field-copy-request')===r.key;
+        if(wanted){
+          panel.open=true;
+          panel.append(hint(localText('Confirm the room to copy into this account.','इस खाते में कॉपी करने से पहले कमरे का नाम जाँचें।')));
+        }
+        const copy=button(localText('Copy · ','कॉपी करें · ')+r.name,async()=>{
           const files=['admin','surveyor'].includes(role)&&await deviceFileCount(r.key);
-          const include=files&&confirm('Include '+files+' private site files with this room? Cancel copies just the drawing.');
+          const include=files&&confirm(localText('Include '+files+' private site files with this room? Cancel copies just the drawing.', 'इस कमरे के साथ '+files+' निजी फ़ाइलें भी कॉपी करें? रद्द करने पर सिर्फ़ नक्शा कॉपी होगा।'));
           const id=install(r.name,JSON.parse(localStorage.getItem(r.key)));
+          if(wanted)sessionStorage.removeItem('field-copy-request');
           if(include){
             try{await copyMedia(r.key,uid,id);countFiles();ctx.syncMedia();}
             catch{alert('Drawing copied. Site files stayed in the original device room. Check device space.');}
           }
-        }));
+        });
+        if(wanted)copy.classList.add('primary');
+        panel.append(copy);
       }
     }catch{panel.append(hint('Check your device room backups.'));}
     return panel.childElementCount>1?panel:null;
   }
   async function dashboard(setup=false){
     if(!uid)return login();
+    if(!active)return authorize(setup);
     const token=show('Cloud rooms');
     const email=JSON.parse(localStorage.getItem(authKey))?.user?.email;
     const heading=el('div',null,'cloud-head');
     heading.append(el('strong',email),button('Refresh',dashboard));
-    body.append(heading);
+    body.append(heading,privacy(),healthPanel());
+    const toggle=button('',()=>{
+      guard();
+      if(paused())localStorage.removeItem(pauseKey);
+      else localStorage.setItem(pauseKey,'1');
+      updatePause();paint();
+      if(!paused())ctx.syncMedia();
+    });
+    const updatePause=()=>{toggle.textContent=paused()?'Resume site uploads':'Pause site uploads';};
+    updatePause();
+    body.append(toggle,hint('All rooms on this device. Skip photos hides reminders only. Pausing keeps queued files here. A request already sent may finish.'));
+
     const device=deviceRooms();
     if(device)body.append(device);
     const list=el('section');
@@ -496,17 +660,17 @@ export function connect(ctx){
     if(setup===true){
       passwordPanel.open=true;
       heading.after(passwordPanel);
-      note('Signed in. Set a Field Studio password here to sign in without email next time.');
+      note('Signed in. Set a account password here to sign in without email next time.');
     }
-    body.append(list,...(setup===true?[]:[passwordPanel]),button('Sign out on this device',signOut),hint('Signing out removes synced copies from this device. Guest rooms stay here.'));
+    body.append(list,...(setup===true?[]:[passwordPanel]),button('Sign out on this device',signOut),hint(localText('If work is pending, sign-out keeps this workspace on the device. Guest rooms stay here.','काम बाकी होने पर साइन आउट के बाद भी कमरे इसी डिवाइस पर रहेंगे।')));
     list.append(hint(navigator.onLine?'Checking for updates…':'Offline. Reopen saved rooms from the room menu.'));
     if(!navigator.onLine)return;
     try{
       const staff=unwrap(await client.from('field_staff').select('role').eq('email',email.toLowerCase()).maybeSingle());
       if(token!==epoch)return;
-      if(!staff){active=false;verified='';throw Error('Staff access unavailable. Check your account with the admin.');}
+      if(!staff){void authorize();active=false;verified='';throw Error('Staff access unavailable. Check your account with the admin.');}
       role=staff.role;
-      if(pendingFiles)list.before(button('Retry site uploads · '+pendingFiles,()=>ctx.syncMedia()));
+      if(pendingFiles&&!paused())list.before(button('Retry site uploads · '+pendingFiles,()=>ctx.syncMedia()));
       heading.append(el('small',' · '+({admin:'Admin',surveyor:'Site survey',designer:'Designer review'})[role]));
       if(staff.role==='admin'){
         const panel=el('details'),link=el('input'),result=el('div');
@@ -515,7 +679,7 @@ export function connect(ctx){
           result.replaceChildren();
           let u;
           try{u=new URL(link.value);}catch{}
-          if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname))throw Error('Paste a Field Studio quotation link.');
+          if(u?.origin!==location.origin||!/^\/quotation\/[a-f0-9-]{36}$/.test(u.pathname))throw Error('Paste a quotation link.');
           const info=await proposals({action:'info',id:u.pathname.split('/').pop()});
           if(token!==epoch)return;
           const label=info.name+' · '+info.date+' · v'+info.version;
@@ -561,6 +725,93 @@ export function connect(ctx){
     }
     paint();
   }
+  let checkingAccess=null,gate=null;
+  function dismissGate(){
+    gate?.close();gate?.remove();gate=null;
+    document.documentElement.removeAttribute('data-check-staff');
+  }
+  function authorize(setup=false,open=false){
+    if(checkingAccess)return checkingAccess;
+    checkingAccess=checkAccess(setup,open).finally(()=>{checkingAccess=null;});
+    return checkingAccess;
+  }
+  async function checkAccess(setup,open){
+    await privacy.whenUnlocked();
+    if(!uid||leaving||accountChanged||account()!==uid)return;
+    let sessionId=null;
+    const offlineAllowed=()=>{
+      const checked=JSON.parse(store.getItem('access-checked')||'null');
+      return checked?.session===sessionId&&!!sessionId&&Date.now()>=checked.at&&Date.now()-checked.at<24*3600000;
+    };
+    const cover=()=>{
+      if(gate)return gate;
+      gate=privacyDialog('Staff access');
+      const content=el('div'),leave=button('Sign out of this session',async()=>{
+        // Never delete pending surveys when access has changed.
+        if(!confirm('Sign out and keep unsynced drafts on this device?'))return;
+        leaving=true;
+        try{unwrap(await client.auth.signOut({scope:'local'}));location.reload();}
+        catch{leaving=false;leave.textContent='Reconnect to sign out';}
+      });
+      gate.append(content,leave);return gate;
+    };
+    try{
+      if(!active)cover().querySelector('div').textContent='Checking access…';
+      // This id binds an offline grace period to a previously confirmed login.
+      // Only the database and API enforce actual authorization.
+      const current=JSON.parse(localStorage.getItem(authKey));
+      sessionId=JSON.parse(atob(current.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).session_id;
+      if(current.user.id!==uid)return reloadAccount();
+      if(navigator.onLine){
+        const staff=unwrap(await client.from('field_staff').select('role,enabled').eq('email',current.user.email.toLowerCase()).maybeSingle());
+        if(!staff?.enabled){
+          store.removeItem('access-checked');throw Error('Staff access unavailable. Contact your administrator.');
+        }
+        role=staff.role;
+        if(role==='admin'){
+          const mfa=client.auth.mfa;
+          if(unwrap(await mfa.getAuthenticatorAssuranceLevel()).currentLevel!=='aal2'){
+            active=false;store.removeItem('access-checked');
+            const content=cover().querySelector('div');content.replaceChildren();
+            await verifyAdmin(client,content);
+          }
+        }
+        store.setItem('site-role',role);
+        store.setItem('access-checked',JSON.stringify({at:Date.now(),session:sessionId}));
+      }else{
+        role=store.getItem('site-role');
+        if(!role||!offlineAllowed())throw Error('Reconnect to verify access. Your drafts are still on this device.');
+      }
+      if(leaving||accountChanged||account()!==uid)return;
+      document.body.dataset.staff=role;
+      ctx.roleChanged?.(role);
+      const first=!active;
+      active=true;
+      dismissGate();
+      if(first)ctx.startMedia();
+      const expires=JSON.parse(store.getItem('access-checked')||'null')?.at;
+      if(expires)ctx.accessUntil(expires+24*3600000);
+      if(open||setup)await dashboard(setup);
+      else await refresh();
+    }catch(e){
+      if(leaving||accountChanged||account()!==uid)return;
+      // A network outage must not silently revoke a previously verified field session.
+      if((!navigator.onLine||/fetch|network|timed out|abort/i.test(e?.message))&&offlineAllowed()&&store.getItem('site-role')){
+        role=store.getItem('site-role');
+        document.body.dataset.staff=role;
+        ctx.roleChanged?.(role);
+        const first=!active;
+        active=true;dismissGate();paint();
+        ctx.accessUntil(JSON.parse(store.getItem('access-checked')).at+24*3600000);
+        if(first)ctx.startMedia();
+        return;
+      }
+      active=false;verified='';
+      try{store.removeItem('access-checked');}catch{}
+      const content=cover().querySelector('div');
+      content.replaceChildren(hint(navigator.onLine?explain(e):'Reconnect to verify access. Your drafts are still on this device.'),button('Retry',()=>authorize(setup,open)));
+    }
+  }
   badge.onclick=()=>{
     try{guard();dashboard().catch(e=>note(explain(e),true));}
     catch(e){$('status').textContent=e.message;}
@@ -570,14 +821,16 @@ export function connect(ctx){
     epoch++;
     body.querySelectorAll('input[type=password]').forEach(input=>{input.value='';});
   });
-  window.addEventListener('online',()=>{if(dialog.open&&uid)dashboard().catch(e=>note(explain(e),true));else refresh();});
+  window.addEventListener('online',()=>{if(uid)authorize(false,dialog.open);});
+  if(uid)setInterval(()=>{if(active&&!document.hidden&&!leaving)authorize();},300000);
   window.addEventListener('offline',paint);
   document.addEventListener('visibilitychange',()=>{
     if(!uid)return;
-    if(document.hidden)flush();else refresh();
+    if(document.hidden)flush();else if(active)authorize();
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
   window.addEventListener('storage',e=>{
+    if(uid&&e.key===pauseKey){paint();if(!paused())ctx.syncMedia();}
     if(e.key===authKey&&account()!==uid)return reloadAccount();
     if(!uid||e.key!==store.prefix+ctx.current())return;
     // paint reconciles receipts through localProblem. Only trust a
@@ -601,10 +854,8 @@ export function connect(ctx){
     sessionStorage.removeItem('field-open-cloud');
     if(callback&&!data?.session){login();note('This link has expired or was already used. Enter your work email and request a new link.',true);return;}
     if(!uid)return;
-    active=true;
-    if(open||callback)dashboard(open==='email'||emailReturn).catch(e=>note(explain(e),true));
-    else refresh();
-  }).catch(e=>{problem=explain(e);paint();});
+    return authorize(open==='email'||emailReturn,!!open||callback);
+  }).catch(e=>{problem=explain(e);paint();if(uid)void authorize();});
   async function quotationFile(){
     guard();
     const session=unwrap(await client.auth.getSession()).session;
@@ -638,5 +889,30 @@ export function connect(ctx){
       response.status===403?'Only the admin who created this link can change it.':'Could not save the link. Check your connection and try again.')),{status:response.status});
     return body;
   }
-  return {media,schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals};
+  // Read the assignee and version in one authorized request. The badge for
+  // the whole account cannot prove this room has reached a designer.
+  async function delivery(){
+    const k=ctx.current();
+    if(!uid||!active||leaving||account()!==uid||ctx.localProblem())return {state:'unavailable'};
+    if(!navigator.onLine)return {state:'offline'};
+    await flush();
+    if(ctx.current()!==k||account()!==uid||ctx.localProblem())return {state:'changed'};
+    if(conflicts.has(k)||rejected.has(k))return {state:'changed'};
+    const sync=currentSync();
+    if(!sync||sync.pending)return {state:'pending'};
+    const row=await reviewRows(0,sync.id);
+    if(ctx.current()!==k||account()!==uid||!active||ctx.localProblem()||
+        stamp(currentSync()||{})!==stamp(sync))return {state:'changed'};
+    return {state:deliveryState(sync,row),row};
+  }
+  async function recordReview(expected){
+    guard();
+    const {row,state}=await delivery();
+    if(role!=='designer'||state!=='assigned'||row.id!==expected.id||expected.mutation!==row.mutation||
+       row.revision!==expected.revision||row.requested!=='true'||row.reviewed_at!==null)
+      throw Error(changed);
+    const reply=await client.from('field_reviews').insert({room_id:row.id,revision:row.revision});
+    if(reply.error?.code!=='23505')unwrap(reply);
+  }
+  return {media,schedule,paint,refresh,checkExport,quotationFile,verifyRooms,proposals,delivery,recordReview};
 }

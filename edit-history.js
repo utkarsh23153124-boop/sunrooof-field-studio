@@ -56,3 +56,25 @@ export function restoreHistory(data,legacy,survey,design){
   }
   survey.past=legacy.slice(-limit).map(actions=>({actions}));
 }
+
+// A retry after a failed write must not create a second undo step.
+export function recordCheckpoint(survey,design,before,actions){
+  if(JSON.stringify(before.actions)===JSON.stringify(actions))return false;
+  survey.push(before);
+  design.clear();
+  return true;
+}
+
+// Keep the measured drawing when the optional undo history cannot fit.
+// Only return a new baseline once the storage write has succeeded.
+export function writeEdit(survey,design,document,encode,write){
+  const timeline=packHistory(survey,design);
+  let raw=encode({...document,timeline});
+  try{write(raw);}
+  catch(error){
+    if(!timeline||error.name!=='QuotaExceededError')throw error;
+    raw=encode(document);
+    write(raw);
+  }
+  return raw;
+}

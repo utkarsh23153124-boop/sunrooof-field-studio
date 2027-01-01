@@ -53,11 +53,11 @@ export function drawingCrop(drawing,focus,page,rotation=0) {
 export function pastedSunroof(copy, point, scale, bounds) {
   if (!copy?.marks?.area || !Number.isFinite(scale) || scale <= 0) throw new Error('Set a reference scale before pasting.');
   const sourceScale = copy.areaScale;
-  if (!Number.isFinite(sourceScale) || sourceScale <= 0) throw new Error('Copy a calibrated Sunrooof area.');
+  if (!Number.isFinite(sourceScale) || sourceScale <= 0) throw new Error('Copy a calibrated panel area.');
   const ratio = sourceScale / scale, original = copy.marks.area;
   const area = {x:point.x,y:point.y,w:original.w*ratio,h:original.h*ratio,...(areaAngle(original)?{angle:areaAngle(original)}:{})};
   const footprint=areaBounds(area);
-  if (footprint.w > bounds.w || footprint.h > bounds.h) throw new Error('The copied Sunrooof does not fit here. Choose a larger room.');
+  if (footprint.w > bounds.w || footprint.h > bounds.h) throw new Error('The copied panel does not fit here. Choose a larger room.');
   // Keep the whole area visible when the pointer is near the right/bottom edge.
   area.x+=Math.max(bounds.x,Math.min(footprint.x,bounds.x+bounds.w-footprint.w))-footprint.x;
   area.y+=Math.max(bounds.y,Math.min(footprint.y,bounds.y+bounds.h-footprint.h))-footprint.y;

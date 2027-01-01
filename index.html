@@ -1,11 +1,10 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#172724"><link rel="icon" href="field-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="field-180.png"><title>Site survey · Sunrooof</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="guidance.css"><link rel="stylesheet" href="laptop.css"><link rel="stylesheet" href="room-studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="daylight.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="site-media.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#172724"><link rel="icon" href="field-192.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="field-180.png"><title>Site survey</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="guidance.css"><link rel="stylesheet" href="laptop.css"><link rel="stylesheet" href="room-studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="daylight.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="site-media.css"><link rel="stylesheet" href="field-flow.css"><link rel="stylesheet" href="kitchen.css"></head>
 <body>
 <header class="topbar">
-  <div class="brand"><svg viewBox="130 870 1760 235" role="img" aria-label="Sunrooof"><image href="brand/wordmark.png" width="2000" height="2000"/></svg></div>
-  <span class="product">Field Studio</span>
-  <div class="device-status"><span title="Field Studio · 2026.12.15" id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></div>
+  <div class="survey-title"><svg viewBox="0 0 28 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1" y="2" width="26" height="14" rx="2"/><path d="M6 2v5m4-5v7m4-7v5m4-5v7m4-7v5"/></svg><span>Site survey</span></div>
+  <div class="device-status"><span id="offlineStatus" aria-live="polite"></span><span id="saved" role="status">Local workspace</span></div>
   <button type="button" id="guideSettings" data-guide aria-haspopup="dialog">EN</button>
   <button type="button" id="cloud" aria-haspopup="dialog">Sign in</button>
 </header>
@@ -16,17 +15,17 @@
 <main>
   <div class="heading">
     <div class="survey-name"><p class="section-label">Site survey</p>
-      <div class="room-title"><h1 class="room-picker"><span id="roomNameDisplay" aria-hidden="true"></span><select id="rooms" aria-label="Current room"></select></h1><button id="newRoom" aria-label="Add room" title="Add room">＋</button></div>
-      <p id="siteSummary"></p>
+      <div class="room-title"><h1 class="room-picker"><span id="roomNameDisplay" aria-hidden="true"></span><button id="rooms" type="button" aria-haspopup="dialog" aria-label="Switch or manage rooms"></button></h1><button id="newRoom" aria-label="Add room" title="Add room">＋</button></div>
+      <button type="button" id="siteSummary" aria-haspopup="dialog" title="Change room height"></button>
     </div>
     <div class="room-controls">
       <details class="survey-menu" id="surveyMenu"><summary aria-label="Room settings"><span>Room settings</span><svg class="phone-settings" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></summary><div class="survey-menu-panel">
-        <label class="scope-pick">Survey area <select id="surveyScope"><option value="room">Whole room</option><option value="passage">Open passage / area</option><option value="wall">Single wall</option><option value="fragment">Partial measurement</option></select></label><button id="zones">Ceiling levels</button><button id="connections">Shared walls</button><button id="roomDetails">Site details</button><button id="linkPre" hidden>Match approved layout</button><button id="layout" hidden>Sunrooof preview ↗</button>
+        <label class="scope-pick">Survey type<select id="purpose"></select></label><label class="scope-pick">Survey area <select id="surveyScope"><option value="room">Whole room</option><option value="passage">Open passage / area</option><option value="wall">Single wall</option><option value="fragment">Partial measurement</option></select></label><button id="zones">Ceiling levels</button><button id="connections">Shared walls</button><small id="staffExpiry" hidden></small><button id="projectDetails">Client, site &amp; floor</button><button id="roomDetails">Room height &amp; notes</button><button id="manageRooms">Manage rooms</button><button id="linkPre" hidden>Match approved layout</button><button id="layout" hidden>Ceiling preview ↗</button>
       </div></details>
-      <button type="button" id="planNow" hidden><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM9 5v14m6-14v14M3 12h18"/></svg>Sunrooof</button>
+      <button type="button" id="planNow" aria-label="Ceiling layout" hidden><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM9 5v14m6-14v14M3 12h18"/></svg><span class="layout-long">Ceiling layout</span><span class="layout-short">Ceiling</span></button>
       <button type="button" id="planMeasure" title="Measure on plan (M)" aria-pressed="false" aria-keyshortcuts="M"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 16 16 2l6 6L8 22zM13 5l3 3m-6 0 2 2m-5 1 3 3m-6 0 2 2"/></svg>Measure</button>
       <button type="button" id="closePlan" hidden>Back to survey</button>
-      <button id="handoff" class="primary"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Finish<span class="survey-word"> survey</span> <span id="finishCount" hidden></span></button>
+      <button id="handoff" class="primary"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span id="finishWord">Finish<span class="survey-word"> survey</span></span><span id="reviewWord" hidden>Review</span><span id="filesWord" hidden>Files</span> <span id="finishCount" hidden></span></button>
     </div>
   </div>
   <div class="workspace">
@@ -42,14 +41,14 @@
       <div id="desktopDrawing" class="desktop-drawing"><div id="drawModes" role="group" aria-label="Drawing mode"><button type="button" data-mode="select" title="Select (V)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M4 2l11 8-5 1-2 5z"/></svg>Select</button><button type="button" data-mode="wall" title="Draw wall (W)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M3 14 14 3m-12 9v3h3m6-13h3v3"/></svg>Draw wall</button><button type="button" data-mode="pan" title="Pan (H)"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M4 9V6a1 1 0 0 1 2 0v3-6a1 1 0 0 1 2 0v6-7a1 1 0 0 1 2 0v7-5a1 1 0 0 1 2 0v5-2a1 1 0 0 1 2 0v5q-1 4-5 4H8q-2 0-3-2l-3-4q0-2 2-1l2 2"/></svg>Pan</button></div><button id="editWall" type="button" hidden>Edit wall</button></div><div class="plan-view-controls"><label class="scope-pick">Units <select id="measureUnit"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option><option value="ft-in">ft + in</option></select></label><div id="viewTools" class="view-tools" hidden><details class="layer-menu" id="layerMenu"><summary id="layerLabel">Layers</summary><div class="layer-panel"><fieldset id="layerFilter"><legend>Visible on plan</legend><label><input type="checkbox" value="Walls" checked> Walls and openings</label><label><input type="checkbox" value="Beams" checked> Beams, columns and slabs</label><label><input type="checkbox" value="AC" checked> AC and grilles</label><label><input type="checkbox" value="Pipes" checked> Pipes</label><label><input type="checkbox" value="Other" checked> Other objects</label></fieldset><label class="size-toggle"><input type="checkbox" id="outdoor"> Outdoor mode</label><label class="size-toggle phone-keyboard"><input type="checkbox" id="fullKeyboard"> Full keyboard for mixed units</label><label class="size-toggle"><input type="checkbox" id="smartSnap" checked> Snap to edges &amp; centres</label><label class="size-toggle"><input type="checkbox" id="showSizes"> Show object sizes</label><label class="size-toggle"><input type="checkbox" id="showGaps" checked> Show clear distances</label><label class="size-toggle"><input type="checkbox" id="allLabels"> All labels</label></div></details></div></div><div class="plan-actions"><button id="closeRoom" hidden>Close room</button><button id="undo" aria-label="Undo" title="Undo (Ctrl or ⌘ Z)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3-4 4 4 4M4 7h7a5 5 0 0 1 0 10H9"/></svg></button><button id="redo" aria-label="Redo" title="Redo (Ctrl or ⌘ Shift Z)" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 3 4 4-4 4m3-4H9a5 5 0 0 0 0 10h2"/></svg></button><button id="print">Print</button><button id="dxf" aria-label="Download CAD (.dxf)">DXF</button><button id="canvasFinish" aria-pressed="false" aria-label="Blueprint canvas" title="Switch to blueprint canvas"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button><button id="focusPlan" aria-pressed="false" aria-label="Expand drawing workspace" title="Expand drawing workspace">⛶</button></div>
     </div>
     <div id="sketchBar"><button type="button" id="joinStraight" hidden></button>
-      <button type="button" id="sketchMode" aria-pressed="false">Sketch first</button>
+      <button type="button" id="designerMeasure" hidden>Measure on plan</button><button type="button" id="sketchMode" aria-pressed="false">Sketch first</button>
       <select id="sketchDirection" aria-label="Wall direction while sketching" hidden><option value="auto">Auto</option><option value="straight">Straight</option><option value="tilt">Tilted</option></select>
       <div id="drawingKey" hidden></div>
       <button id="speakPlan" aria-label="Speak" type="button" hidden><svg width="15" height="17" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="1" width="6" height="11" rx="3"/><path d="M2 8a7 7 0 0 0 14 0M9 15v4m-4 0h8"/></svg>Speak</button>
       <button type="button" id="room3d" aria-label="3D room preview" aria-haspopup="dialog">3D</button><button id="siteOpen" type="button" hidden aria-label="Site photos and video" title="Site photos and video"><svg aria-hidden="true" class="studio-icon" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Site photos</span></button>
-      <label id="skipSiteBox" hidden><input type="checkbox" id="skipSiteMedia"><span>Skip photos &amp; video</span></label>
+      <label id="skipSiteBox" hidden><input type="checkbox" id="skipSiteMedia"><span>Skip photos &amp; video</span><small id="queueHint" hidden></small></label>
       <span id="sketchTip" aria-live="polite"></span>
-      <button id="markSpot" type="button" hidden>+ Mark</button>
+      <button id="eptOpen" hidden type="button" aria-haspopup="dialog">EPT points</button><button id="markSpot" type="button" hidden>+ Mark</button>
     </div>
     <div class="canvas">
       <div class="drawing-surface" data-finish="paper"><svg id="board" tabindex="0" aria-label="Room drawing pad" aria-describedby="planGestures" viewBox="-1500 -1500 3000 3000"></svg>
@@ -60,6 +59,7 @@
           <path d="M17 65h61m-61-4v8m61-8v8M8 21v36m-4-36h8m-8 36h8" stroke="#a56937"/>
         </svg>
         <h3>Draw your room</h3><p>Start with a rectangle or swipe to draw the first wall.</p>
+        <button id="startSite" type="button">Start site survey</button>
         <button id="box" class="primary"><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="#d6ded7" d="M79,29 159,65.8 99,93.4 19,56.6Z" stroke="none"/><path fill="#d3dad0" d="M19,53.6 19,55.6 99,92.4 99,90.4 99,92.4 99,92.4 159,64.8 159,62.8Z"/><path fill="#fffef9" d="M79,26 159,62.8 99,90.4 19,53.6Z"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 154.5,64.87 154.5,42.87 79,8.14Z"/><path fill="#e1ede7" d="M154.5,64.87 159,62.8 159,40.8 154.5,42.87Z"/><path fill="#f4f8f4" d="M79,8.14 154.5,42.87 159,40.8 83.5,6.07Z"/><g stroke="#ac7735" stroke-width="1.4"><path d="M12 66l80 37m-80-41v8m80 29v8M108 103l51-24m0-4v8M108 99v8"/></g></svg><span>Rectangular room</span><small>Enter width and length</small></button>
         <button id="roomShapes"><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="#d6ded7" d="M79,29 119,47.4 89,61.2 129,79.6 99,93.4 19,56.6Z" stroke="none"/><path fill="#d3dad0" d="M19,53.6 19,55.6 99,92.4 99,90.4 99,92.4 99,92.4 129,78.6 129,76.6Z"/><path fill="#fffef9" d="M79,26 119,44.4 89,58.2 129,76.6 99,90.4 19,53.6Z"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 114.5,46.47 114.5,24.47 79,8.14Z"/><path fill="#e1ede7" d="M114.5,46.47 119,44.4 119,22.4 114.5,24.47Z"/><path fill="#f4f8f4" d="M79,8.14 114.5,24.47 119,22.4 83.5,6.07Z"/><path fill="#c6dfd5" d="M110,44.4 80,58.2 80,36.2 110,22.4Z"/><path fill="#e1ede7" d="M80,58.2 84.5,60.27 84.5,38.27 80,36.2Z"/><path fill="#f4f8f4" d="M110,22.4 80,36.2 84.5,38.27 114.5,24.47Z"/><path fill="#9bbfb4" d="M84.5,60.27 124.5,78.67 124.5,56.67 84.5,38.27Z"/><path fill="#e1ede7" d="M124.5,78.67 129,76.6 129,54.6 124.5,56.67Z"/><path fill="#f4f8f4" d="M84.5,38.27 124.5,56.67 129,54.6 89,36.2Z"/><g stroke="#ac7735" stroke-width="1.4"><path d="M12 66l80 37m-80-41v8m80 29v8M108 103l30-14m0-4v8M108 99v8"/></g></svg><span>Choose a shape</span><small>Square, L, U and more</small></button>
         <button id="firstWall" hidden><svg aria-hidden="true" viewBox="0 0 168 114" fill="none" stroke="#22564d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"><path fill="none" d="M19,53.6 99,90.4 159,62.8" stroke-dasharray="3 4"/><path fill="#c6dfd5" d="M79,26 19,53.6 19,31.6 79,4Z"/><path fill="#e1ede7" d="M19,53.6 23.5,55.67 23.5,33.67 19,31.6Z"/><path fill="#f4f8f4" d="M79,4 19,31.6 23.5,33.67 83.5,6.07Z"/><path fill="#9bbfb4" d="M79,30.14 154.5,64.87 154.5,42.87 79,8.14Z"/><path fill="#e1ede7" d="M154.5,64.87 159,62.8 159,40.8 154.5,42.87Z"/><path fill="#f4f8f4" d="M79,8.14 154.5,42.87 159,40.8 83.5,6.07Z"/><g stroke="#ac7735" stroke-width="1.4"><circle cx="19" cy="53.6" r="3.45" fill="white" stroke-width="2"/><circle cx="99" cy="90.4" r="3.45" fill="white" stroke-width="2"/><circle cx="159" cy="62.8" r="3.45" fill="white" stroke-width="2"/><path d="M74 58l11 5 12-27-10-4z" fill="#eac684"/><path d="M74 58l1 12 10-7Z" fill="#fff7e6"/><path d="M87 32l3-6 10 4-3 6Z" fill="#32574e"/></g></svg><span>Add first wall</span><small>Measure one wall at a time</small></button>
@@ -82,6 +82,10 @@
         <button data-do="copySize" title="Copy size and place. Use Ctrl or ⌘ with C, X, V or D for object shortcuts." type="button">Duplicate</button>
         <button data-do="repeatHere" type="button">Repeat</button>
         <div id="objectBar" role="group" aria-label="Object actions" hidden>
+        <button id="nextObject" type="button" hidden>Add next object</button>
+        <button id="nextBeam" type="button" hidden>Another beam</button>
+        <button id="objectPhoto" type="button" aria-haspopup="dialog" hidden>Add photo</button>
+        <button id="savedTools" type="button" hidden>More tools</button>
         <button id="copyObject" type="button" title="Copy (Ctrl+C or ⌘C)" aria-keyshortcuts="Control+C Meta+C">Copy</button>
         <button id="pasteObject" type="button" title="Paste (Ctrl+V or ⌘V)" aria-keyshortcuts="Control+V Meta+V" hidden>Paste</button>
         <button id="quickDelete" title="Delete or Backspace" aria-keyshortcuts="Delete Backspace" type="button">Delete</button>
@@ -126,7 +130,7 @@
         </section>
         <div class="commit-tools"><button id="saveOnPlan" class="primary" type="button" hidden>Save object</button><button id="cancelOnPlan" type="button" hidden>Cancel</button></div><label id="beamAxisLabel" hidden>Direction <select id="beamAxis"><option value="x">Left to right</option><option value="y">Top to bottom</option></select></label><div id="sideTools" hidden>
         <span id="sideHint"></span><button type="button" id="rotateObject" hidden>Rotate 90°</button><button id="flipSide" type="button">Flip side</button><button id="flipRun" type="button">Reverse run</button>
-        </div><strong id="guideObject"></strong><div id="guideValues"></div><div id="tapSizes" hidden></div><div id="positionHelp" hidden></div><p id="guideLevel"></p>
+        </div><strong id="guideObject"></strong><div id="guideValues"></div><div id="tapSizes" hidden></div><button type="button" id="beamTools" hidden aria-expanded="false" aria-controls="guideValues sideTools quickTools objectActions placementDetails">Position &amp; more tools</button><div id="positionHelp" hidden></div><p id="guideLevel"></p>
         <div id="objectActions"><button type="button" id="fitBeam" hidden>Fit between walls</button><button id="stairSteps" type="button" hidden>Stair details</button><button type="button" id="connectRoute" hidden>Continue as route</button><button id="copySize" type="button" hidden>Copy size &amp; height</button><button id="repeatHere" type="button" hidden>Repeat</button><button type="button" id="anotherBeam" hidden>Place another beam</button><button type="button" id="tapeTool">Measure edge to wall</button><button type="button" id="heightTool">Measure height</button><button type="button" id="editShape" hidden>Edit shape</button><button type="button" id="nextSection" hidden>Continue / branch</button></div>
         <button type="button" id="splitColumn" hidden>Split at column…</button>
       </section>
@@ -144,8 +148,8 @@
     <div class="bar"><button type="button" id="recordSpeech"></button><button class="primary" id="previewSpeech" type="submit"></button></div>
   </form>
 </dialog>
-<dialog id="preSheet"><form id="preForm">
-<h2>Match approved layout</h2><p>Choose the same area and a wall facing the same way as the top edge of the pre-layout. Face along the wall with the room on your right. Measure from the corner behind you.</p>
+<dialog id="preSheet" aria-labelledby="preTitle"><form id="preForm">
+<h2 id="preTitle">Match approved layout</h2><p>Choose the same area and a wall facing the same way as the top edge of the pre-layout. Face along the wall with the room on your right. Measure from the corner behind you.</p>
 <label>Approved handoff<input type="file" accept=".json,application/json" id="preFile"></label>
 <p id="preMessage" role="status"></p>
 <label>Approved room or area<select required id="preRoom"></select></label>
@@ -165,7 +169,7 @@
 <p id="pendingText"></p>
 <div class="bar"><button id="pendingStay" autofocus>Keep editing</button><button id="pendingDiscard">Discard</button><button class="primary" id="pendingSave">Save</button></div>
 </dialog>
-<dialog id="heightSheet"><form id="heightForm"><h2>Object height</h2><p hidden class="guide-warning" id="heightIssue"></p><div id="heightFields"></div><p role="alert" id="heightError"></p><div class="bar"><button type="button" id="heightCancel">Cancel</button><button class="primary">Apply height</button></div></form></dialog>
+<dialog id="heightSheet" aria-labelledby="heightTitle"><form id="heightForm"><h2 id="heightTitle">Object height</h2><p hidden class="guide-warning" id="heightIssue"></p><div id="heightFields"></div><p role="alert" id="heightError"></p><div class="bar"><button type="button" id="heightCancel">Cancel</button><button class="primary">Apply height</button></div></form></dialog>
 <dialog id="wallDistance" aria-labelledby="wallDistanceTitle">
 <form id="wallDistanceForm">
  <h2 id="wallDistanceTitle"></h2>
@@ -205,8 +209,9 @@
     <div class="site-tools"><select id="siteTarget" aria-label="Choose site object"></select><button id="siteNext">Next photo →</button></div>
     <section class="site-context">
       <svg id="siteMap" role="img" aria-label="Selected item on room plan"></svg>
-      <div><strong id="siteAsk"></strong><small id="sitePosition"></small><button id="siteListen">Listen</button></div>
+      <div><strong id="siteAsk"></strong><small id="sitePosition"></small><button id="siteListen">Listen</button> <button type="button" id="siteEditPoint" hidden>Edit point</button></div>
     </section>
+    <div id="sitePointView" hidden></div>
     <section id="siteCapture">
       <div class="site-tools">
         <button id="siteCamera" class="primary">Take photo</button><button id="sitePick">Choose files</button>
@@ -224,25 +229,55 @@
     <div id="siteFiles"></div>
   </div>
 </dialog>
+<dialog id="kitchenSheet" aria-labelledby="eptTitle"></dialog>
+<datalist id="doorNames"></datalist>
+<dialog id="heightCorrection" aria-labelledby="correctTitle">
+  <form id="heightCorrectionForm">
+    <h2 id="correctTitle">Room height</h2>
+    <p id="heightCompare"></p>
+    <label><span id="heightSurface"></span><input id="correctSlab" data-height-preview type="text" data-length data-min-mm="0.01" required autocomplete="off"></label>
+    <p id="heightIssue" role="alert"></p>
+    <div class="bar"><button id="cancelHeight" type="button">Cancel</button><button type="submit" class="primary">Save height</button></div>
+  </form>
+</dialog>
+<dialog id="roomManager" aria-labelledby="roomsTitle">
+  <div class="panelhead"><h2 id="roomsTitle">Rooms</h2><button type="button" id="closeRooms" autofocus>Close</button></div>
+  <p id="roomMessage" role="alert" hidden></p>
+  <div id="roomList"></div>
+  <form id="roomAction" hidden>
+    <strong id="roomTarget" data-user-text></strong>
+    <label id="renameLabel">Room name<input id="editRoomName" maxlength="64" required autocomplete="off"></label>
+    <p id="roomImpact"></p>
+    <div class="room-buttons"><button type="button" id="backRooms">Cancel</button><button id="applyRoom" type="submit"></button></div>
+  </form>
+</dialog>
 <dialog id="handoffSheet" aria-labelledby="handoffTitle">
 <div class="panelhead"><h2 id="handoffTitle">Finish survey</h2><button id="handoffClose" autofocus>Close</button></div>
 <div class="guide-summary" role="status"><strong id="finishStatus"></strong><p id="handoffInfo"></p></div>
+<div id="checkSlot"></div>
+<section id="delivery" hidden aria-live="polite">
+<strong id="deliveryTitle"></strong><p id="deliveryDetail"></p>
+<button id="deliveryAction" type="button" hidden></button>
+</section>
 <section id="siteChecklist" hidden>
 <div><strong id="sitePrompt">Site photos &amp; video</strong><small id="siteCounts"></small></div>
-<button id="siteStart">Add photos</button><button id="siteVideo">Room video</button>
+<button type="button" id="skipAtFinish">Skip photos &amp; video</button><button id="siteStart">Add photos</button><button id="siteVideo">Room video</button>
 <button type="button" id="sitePreviewSurvey" hidden>View 3D without photos or video</button>
 </section>
 <div class="finish-actions"><button id="inventory">Confirm site inventory</button><button id="finishDiagonal">Check diagonal</button></div>
-<button id="finishPlan" type="button" hidden>Place SUNROOOF</button>
+<button id="finishPlan" type="button" hidden>Place panels</button>
+<div id="fileSlot"></div>
+<p id="cadNotice" hidden role="status"></p>
 <div class="cad-actions">
-  <button type="button" id="handoffDxf"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download CAD (.dxf)</button>
+  <button type="button" id="handoffDxf"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="cadLabel">Download CAD (.dxf)</span></button>
   <button type="button" id="shareDxf" hidden>Share CAD</button>
 </div>
 <p id="cadStatus" role="status"></p>
+<section hidden id="cadDrawings"></section>
 <div class="guide-filter" hidden id="guideFilter"><label>Show<select id="guideSubset" aria-label="Filter checks"></select></label></div>
 <button id="fixNext" type="button" class="primary" hidden>Fix next</button><div id="reviewItems"></div>
 <h3 class="finish-files" id="fileTitle">Room files</h3>
-<div class="handoff-tools"><button id="backup" class="primary">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="restore">Open room or layout as a copy</button></div>
+<div class="handoff-tools"><button id="backup">Save editable room file</button><button id="handoffPrint">Print / PDF</button><button id="restore">Open room or layout as a copy</button></div>
 <input hidden type="file" id="roomFile" accept=".json,application/json"><p id="fileMessage" role="status"></p></dialog>
 <dialog id="library" aria-labelledby="libraryTitle"><div class="panelhead"><h2 id="libraryTitle">All site objects</h2><button id="libraryClose">Close</button></div><input id="search" aria-label="Search site objects" placeholder="Search objects"><div id="catalog"></div></dialog>
 <dialog id="outletSheet" aria-labelledby="outletTitle">
@@ -261,9 +296,9 @@
   <form method="dialog" class="panelhead"><h2 id="orbitTitle">3D room preview</h2><button aria-label="Close">×</button></form>
   <div id="roomPreviewHeight"></div>
   <div id="roomLayers" hidden>
-    <button data-room-layer="walls">Walls</button><button data-room-layer="structure">Structure</button><button data-room-layer="services">Services</button><button data-room-layer="product">SUNROOOF</button>
+    <button data-room-layer="walls">Walls</button><button data-room-layer="structure">Structure</button><button data-room-layer="services">Services</button><button data-room-layer="product">Ceiling panels</button>
   </div>
-  <p id="roomStale" hidden>Review the saved design in SUNROOOF before showing it in 3D.</p>
+  <p id="roomStale" hidden>Review the saved design in Ceiling layout before showing it in 3D.</p>
   <p id="previewSavedOnly" hidden>Unfinished edits are not shown.</p>
   <div id="viewTools" hidden></div>
   <div id="viewBody"><div id="roomStage">
@@ -281,13 +316,13 @@
   <div class="roomNotes">
   <span id="roomFinish">Finishes, fittings and wall thickness are illustrative.</span>
   <span id="finishedHint" hidden>Finished ceiling preview</span>
-  <span id="roomLevelHint" hidden>Indicative SUNROOOF height.</span>
+  <span id="roomLevelHint" hidden>Indicative panel height.</span>
   <span id="roomDepthHint" hidden>Thin shapes show items with unknown depth.</span>
-  <span id="roomFallback" hidden>Basic view. Some details and SUNROOOF are unavailable.</span>
+  <span id="roomFallback" hidden>Basic view. Some details and ceiling panels are unavailable.</span>
   <p id="previewPending">Includes estimated sizes.</p>
   <p id="roomOmitted">Some items are not shown in 3D. Check the plan.</p>
   <button type="button" class="secondary" id="fixMissingHeight" hidden>Add height</button>
   </div>
 </dialog>
 <dialog id="sheet" aria-labelledby="title"><form id="form"><div class="form-heading"><h2 id="title"></h2><div id="entryTools"></div></div><small id="entryHint"></small><div id="fields"></div><p id="error" role="alert"></p><div class="bar"><button type="button" id="remove" hidden>Remove</button><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
-<script src="vendor/supabase/supabase-2.117.2.js"></script><script type="module" src="app.js"></script></body></html>
+<script type="module" src="app.js"></script></body></html>

@@ -128,3 +128,22 @@ test('legacy video metadata needs a playback check before it completes the room'
   assert.equal(checklist([],files).unverified,true);
   assert.equal(checklist([],files,new Map([['old',true]])).video,true);
 });
+
+test('incomplete queued media cannot be acknowledged or published',async()=>{
+  const item={id:'file',room_id:'room',owner:'owner',kind:'photo',bytes:6,blob:new Blob(['abc'])};
+  let writes=0;
+  const remote={put:async()=>writes++,publish:async()=>writes++};
+  for(const bytes of [6,2,-1,0,NaN,maxBytes+1]){
+    await assert.rejects(upload({...item,bytes},remote),/Incomplete/);
+  }
+  assert.equal(writes,0);
+});
+test('a duplicate note receipt must match the note and its site object',async()=>{
+  const note={id:'note',room_id:'room',owner:'owner',bytes:0,kind:'note',note:'Beam on W1',target:'B1'};
+  const receipt={...note,created_by:note.owner,hashes:[]};
+  const remote={publish:async()=>{throw Object.assign(Error('duplicate'),{code:'23505'});},
+    find:async()=>receipt};
+  assert.equal((await upload(note,remote)).note,note.note);
+  for(const change of [{note:'Beam on W3'},{target:'B2'},{kind:'photo'}])
+    await assert.rejects(upload({...note,...change},remote));
+});

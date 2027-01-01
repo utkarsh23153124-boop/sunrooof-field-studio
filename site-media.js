@@ -1,3 +1,5 @@
+import {kitchenViews,pointCode,pointIssue,pointBounds,pointPosition,planeEntries} from './kitchen.js';
+import {drawElevation,drawSurface} from './kitchen-ui.js';
 import {arcFrame} from './curves.js';
 import {account} from './cloud-store.js';
 import {along,catalogue,footprint,gapTypes,sizeText,levels} from './model.js';
@@ -10,9 +12,25 @@ const mm=value=>Number.isFinite(value)?Number(value.toFixed(1))+' mm':'';
 const room={key:'room',label:'Room overview',position:'',fingerprint:''};
 const targetKey=f=>'object:'+f.uid;
 
-export function targets({objects,walls,slab}){
+function pointTarget(p,at,face){
+  let position;
+  if(face){
+    const {left,bottom,width,height}=pointBounds(p,face.wallLength,face.wallHeight);
+    position=[['Left','बाएँ',left],['Right','दाएँ',face.wallLength-left-width],
+      ['Floor','फ़र्श',bottom],['Top','ऊपर',face.wallHeight-bottom-height]]
+      .map(([en,hi,v])=>t(en,hi)+' '+mm(v)).join(' · ');
+  }else position='W'+(p.first+1)+' · '+mm(p.gap)+' / W'+(p.second+1)+' · '+mm(p.offset);
+  position+=' · '+(p.diameter?'Ø '+mm(p.diameter):mm(p.width)+' × '+mm(p.height));
+  const label=(pointCode(p)+' · '+(face?'W'+(p.wall+1):p.surface==='floor'?t('Floor','फ़र्श'):t('Ceiling','छत'))+' · '+p.label).slice(0,160);
+  const {uid,...measurements}=p;
+  let hash=2166136261;
+  for(const c of JSON.stringify([measurements,at]))hash=Math.imul(hash^c.charCodeAt(0),16777619);
+  return {point:p,face,at,label,position,points:[at],fingerprint:String(hash>>>0),
+    get key(){return p.uid?'ept:'+p.uid:'new:ept:'+p.id;}};
+}
+export function targets({objects,walls,slab,details}){
   const counts=new Map();
-  return objects.map(f=>{
+  const items=objects.map(f=>{
     const number=(counts.get(f.kind)||0)+1;
     counts.set(f.kind,number);
     const wall=walls[f.wall],opening=gapTypes.has(f.kind);
@@ -25,6 +43,13 @@ export function targets({objects,walls,slab}){
     for(const ch of text)hash=Math.imul(hash^ch.charCodeAt(0),16777619);
     return {f,label,points,position,fingerprint:String(hash>>>0),get key(){return f.uid?targetKey(f):'new:'+f.kind+':'+number;}};
   }).sort((a,b)=>Number(b.f.kind==='Beam')-Number(a.f.kind==='Beam'));
+  if(details?.ept?.length){
+    for(const face of kitchenViews(walls,objects,details))for(const p of face.points){
+      if(!pointIssue(p,face))items.push(pointTarget(p,pointPosition(p,face,walls[p.wall]),face));
+    }
+    for(const row of planeEntries(walls,details))if(!row.issue)items.push(pointTarget(row.point,row.center));
+  }
+  return items;
 }
 // Room videos have no object geometry. Version their capture check in the
 // existing fingerprint so other devices can distinguish legacy uploads
@@ -64,7 +89,13 @@ function showMap({walls,pose},items,selected){
     node.setAttribute('fill',fill);svg.append(node);
   }
   shape(outline,'#33584e',pad*.18);
-  for(const item of items)if(item!==selected)shape(item.points.map(transform),'#94b0a6',pad*.12,'#dcebe6');
+  for(const item of items){
+    if(item.point){
+      const dot=document.createElementNS(svg.namespaceURI,'circle'),pos=transform(item.at);
+      dot.setAttribute('cx',pos.x);dot.setAttribute('cy',pos.y);dot.setAttribute('r',pad*(item===selected ? .32 : .12));
+      dot.setAttribute('fill',item===selected?'#b64e08':'#63867a');svg.append(dot);
+    }else if(item!==selected)shape(item.points.map(transform),'#94b0a6',pad*.12,'#dcebe6');
+  }
   if(selected.points)shape(selected.points.map(transform),'#aa440c',pad*.34,'#f6bb73');
 }
 const types={video:['video/mp4','video/quicktime','video/webm'],audio:['audio/mp4','audio/webm','audio/wav','audio/ogg','audio/mpeg','audio/aac']};
@@ -178,7 +209,7 @@ export function siteMedia(ctx){
     return rows.length+t(' shared with room',' कमरे में शेयर की गईं');
   }
   function controls(){
-    for(const id of ['siteClose','sitePreview','siteNext','siteTarget','siteCamera','sitePick','siteRecordVideo','siteSaveNote','siteWrite','siteSwitch','siteRefresh'])
+    for(const id of ['siteClose','sitePreview','siteNext','siteTarget','siteCamera','sitePick','siteRecordVideo','siteSaveNote','siteWrite','siteSwitch','siteRefresh','siteEditPoint'])
       $(id).disabled=busy;
     $('siteVoice').disabled=busy&&!recorder&&!micRequest;
     $('siteState').textContent=micRequest?t('Allow microphone access','माइक की अनुमति दें'):busy?recorder?t('Recording…','रिकॉर्डिंग जारी…'):t('Saving to device…','सेव हो रहा है…'):progressText();
@@ -226,7 +257,7 @@ export function siteMedia(ctx){
       const review=role==='designer';
       if(review)$('sitePrompt').textContent=t('Designer review','डिज़ाइनर समीक्षा');
       else if(missing.length)$('sitePrompt').textContent=t('Optional photo · ','फोटो वैकल्पिक है · ')+missing[0].label;
-      $('siteCounts').textContent=done+'/'+all.length+t(' objects photographed',' की फोटो ली')+' · '+(video?t('Video added','वीडियो जुड़ा'):unverified?t('Open room video to check','वीडियो खोलकर जाँचें'):t('No video yet','वीडियो बाकी'))+
+      $('siteCounts').textContent=(all.length?done+'/'+all.length+t(' objects photographed',' की फोटो ली')+' · ':'')+(video?t('Video added','वीडियो जुड़ा'):unverified?t('Open room video to check','वीडियो खोलकर जाँचें'):t('No video yet','वीडियो बाकी'))+
         (checking?' …':failed?t(' · Offline',' · ऑफ़लाइन'):files.some(r=>r.owner)?t(' · Upload pending',' · अपलोड बाकी'):'');
       $('siteStart').textContent=review||!missing.length?t('View files','फ़ाइलें देखें'):t('Add photo','फोटो लें');
     });}catch{$('siteCounts').textContent=t('Check device storage','डिवाइस स्टोरेज जाँचें');}
@@ -256,6 +287,28 @@ export function siteMedia(ctx){
     if(row.target!==room.key&&(row.label!==selected.label||row.fingerprint!==selected.fingerprint))
       container.append(el('p',t('Check original position · ','पुरानी जगह जाँचें · ')+row.label+' · '+row.position));
     if(row.note)container.append(el('p',row.note));
+    if(owner&&!row.owner&&Object.hasOwn(row,'delete_after')){
+      const status=el('small',row.deleting_at?t('Removal in progress','हटाया जा रहा है'):
+        row.legal_hold?t('Retention hold','फ़ाइल सुरक्षित रखी गई है'):
+        row.delete_after?t('Removal scheduled · ','हटाने की तारीख · ')+new Date(row.delete_after).toLocaleDateString():'');
+      container.append(status);
+      if(role==='admin'&&!row.legal_hold&&!row.deleting_at){
+        const schedule=el('button',row.delete_after?t('Cancel removal','हटाना रद्द करें'):t('Schedule removal','हटाने की तारीख तय करें'));
+        schedule.type='button';
+        schedule.onclick=async()=>{
+          if(!access()||busy||!navigator.onLine)return report(t('Reconnect to manage files.','फ़ाइल प्रबंधन के लिए ऑनलाइन आएँ।'));
+          if(!row.delete_after&&!confirm(t('Schedule this file for removal in 7 days? You can cancel before collection.',
+            'इस फ़ाइल को 7 दिन बाद हटाने के लिए तय करें? इससे पहले रद्द कर सकते हैं।')))return;
+          schedule.disabled=true;
+          try{
+            const result=await remote().scheduleRemoval(row,row.delete_after?null:new Date(Date.now()+7*86400000).toISOString());
+            if(dialog.open&&container.isConnected){row.delete_after=result.delete_after;render();}
+          }catch{report(t('Could not change retention. Refresh and check permissions.','फ़ाइल नहीं बदली। रीफ़्रेश कर अनुमति जाँचें।'));}
+          finally{schedule.disabled=false;}
+        };
+        container.append(schedule);
+      }
+    }
     if(!row.bytes)return;
     const button=el('button',t('Open','खोलें')+' · '+Math.max(.01,row.bytes/1048576).toFixed(2)+' MB');
     container.append(button);
@@ -325,6 +378,8 @@ export function siteMedia(ctx){
         sizeText(f),Number.isFinite(f.drop)?mm(f.drop)+t(' drop',' ड्रॉप'):''].filter(Boolean).join(' · '):selected.position;
     $('siteListen').hidden=!window.speechSynthesis||!capture;
     $('siteListen').textContent=t('Listen','सुनें');
+    $('siteEditPoint').hidden=!capture||!selected.point||$('kitchenSheet').open||$('handoffSheet').open||!ctx.editPoint;
+    $('siteEditPoint').textContent=t('Edit point','नाप बदलें');
     $('siteCamera').textContent=t('Take photo','फोटो लें');
     $('siteRecordVideo').textContent=t('Room video','वीडियो लें');
     $('siteRecordVideo').classList.toggle('primary',selected===room);
@@ -337,6 +392,11 @@ export function siteMedia(ctx){
     $('siteHint').textContent=selected===room?t('All room videos go here · up to 250 MB each.','कमरे के सभी वीडियो यहाँ · हर वीडियो 250 MB तक।'):
       t('Different on site? Leave a note here. Videos go to Room overview.','जगह अलग है? यहाँ बताएं। वीडियो पूरे कमरे में सेव होगा।');
     showMap(data,items,selected);
+    const drawing=$('sitePointView'),p=selected.point;
+    drawing.hidden=!p;drawing.replaceChildren();
+    dialog.classList.toggle('point-review',!!p);
+    if(selected.face)drawElevation(drawing,selected.face,selected.face.points,mm,null,p);
+    else if(p)drawSurface(drawing,data.walls,planeEntries(data.walls,data.details,p.surface),mm,[p.first,p.second],p);
     const gallery=$('siteFiles'),files=filesFor(selected);
     gallery.replaceChildren();
     if(!files.length)gallery.append(el('small',loading?t('Loading…','खुल रहा है…'):t('No files here yet','अभी कोई फ़ाइल नहीं है')));
@@ -372,13 +432,18 @@ export function siteMedia(ctx){
       loading=false;controls();report(t('Device storage unavailable. Check browser settings.','स्टोरेज नहीं खुला। ब्राउज़र सेटिंग जाँचें।'));
     }
   }
-  async function open(start){
+  async function open(start,point){
     data=ctx.context();
     if(!data.id||!access())return;
     planReview=start==='review';
-    suggest=start==='first'||planReview;
     items=targets(data);rows=[];review=planReview||role==='designer';
-    selected=start==='room'?room:items[0]||room;
+    // The list puts beams first. Match the saved feature itself so a delayed
+    // media refresh cannot silently retarget the photo to another object.
+    const feature=start==='object'&&ctx.selectedObject();
+    const target=point?items.find(item=>item.point===point):feature&&items.find(item=>item.f===feature);
+    if((point||start==='object')&&!target)return;
+    suggest=start==='first'||planReview;
+    selected=start==='room'?room:target||items[0]||room;
     loading=true;offline=false;status.clear();resetNote();report('');
     $('siteTitle').textContent=t('Site photos & video','साइट फोटो और वीडियो');
     $('sitePreview').textContent=previewLabel();
@@ -405,7 +470,9 @@ export function siteMedia(ctx){
   picker.onchange=()=>change(options().find(item=>item.key===picker.value)||room);
   $('siteNext').onclick=next;
   $('siteSwitch').onclick=()=>{if($('siteNote').value.trim())return report(t('Save the note first.','पहले नोट सेव करें।'));review=!review;render();};
-  $('siteOpen').onclick=$('siteStart').onclick=()=>open('first');
+  $('siteStart').onclick=()=>open('first');
+  $('siteOpen').onclick=()=>open(ctx.selectedObject()?'object':'first');
+  $('objectPhoto').onclick=()=>open('object');
   $('siteVideo').onclick=()=>open('room');
   $('siteRefresh').onclick=()=>{report('');sync();refresh();};
   $('siteListen').onclick=()=>{
@@ -419,6 +486,12 @@ export function siteMedia(ctx){
     speechSynthesis.speak(voice);
   };
   dialog.oncancel=e=>{if(busy||($('siteNote').value.trim()&&!confirm(t('Discard unsaved note?','नोट हटाएँ?'))))e.preventDefault();};
+  $('siteEditPoint').onclick=()=>{
+    const point=selected.point;
+    if(!point||busy||!canCapture())return;
+    $('siteClose').click();
+    if(!dialog.open)ctx.editPoint(point);
+  };
   $('siteClose').onclick=()=>{if(!busy&&(!$('siteNote').value.trim()||confirm(t('Discard unsaved note?','नोट हटाएँ?'))))dialog.close();};
   $('sitePreviewSurvey').onclick=ctx.preview;
   $('sitePreview').onclick=()=>{
@@ -441,7 +514,7 @@ export function siteMedia(ctx){
         const {kind,mime,blob}=file?await prepareFile(file):{kind:'note',mime:'',blob:null};
         if(!canCapture())throw Error(t('Check your account and retry.','अपना अकाउंट जाँचें और फिर कोशिश करें।'));
         const item=kind==='video'?room:original;
-        ctx.prepare(data.id,item.f);
+        ctx.prepare(data.id,item.f||item.point);
         const record={id:crypto.randomUUID(),room_id:data.id,owner,target:item.key,label:item.label,
           position:item.position,fingerprint:kind==='video'?videoProof:item.fingerprint,captured_at:new Date().toISOString(),
           kind,note,mime,blob,bytes:blob?.size||0};
@@ -523,5 +596,5 @@ export function siteMedia(ctx){
       report(t('Allow microphone access, choose an audio file or write a note.','माइक की अनुमति दें, ऑडियो चुनें या नोट लिखें।'));
     }
   };
-  return {summary,sync,online,review:()=>open('review')};
+  return {summary,sync,online,point:p=>open('point',p),review:()=>open('review')};
 }

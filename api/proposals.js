@@ -1,3 +1,4 @@
+import {observeResponse} from '../server/monitor.js';
 import {get,put} from '@vercel/blob';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -75,6 +76,7 @@ export async function snapshot(body,account){
 }
 export function endpoint(store={get,put},authenticate=admin,build=snapshot){
   return async function proposals(req,res){
+    observeResponse('proposals',res);
     res.setHeader('Cache-Control','private, no-store');
     res.setHeader('Content-Type','application/json; charset=utf-8');
     res.setHeader('X-Robots-Tag','noindex, nofollow');

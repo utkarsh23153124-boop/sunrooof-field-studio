@@ -88,7 +88,7 @@ h2 { font-size: 18px; font-weight: 620; letter-spacing: -.035em; }
 #board [data-close] { cursor: pointer; }
 #board [data-object] { cursor: grab; }
 #board text { user-select: none; }
-#board text:not([data-object]) { pointer-events: none; }
+#board text:not([data-object],.point-link) { pointer-events: none; }
 #board .wall-measure {cursor:pointer}
 #board .wall-measure:focus-visible {outline:none}
 #board .wall-measure:is(:focus-visible,:active) rect {

@@ -2,21 +2,6 @@ import {quotationChargeLabel,quotationNotices} from './country-pricing.js';
 import {clientName} from './client-name.js';
 import { commercialMoney, quotationTaxRows } from './commercial.js';
 export const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let quotationLogo;
-export async function prepareQuotationLogo() {
-  if (quotationLogo) return;
-  const image = new Image();
-  image.src = new URL('../brand/proposal.png', import.meta.url).href;
-  try { await image.decode(); } catch { throw new Error('The SUNROOOF logo could not load. Please retry the export.'); }
-  const canvas = document.createElement('canvas');
-  canvas.width = 1258; canvas.height = 200;
-  canvas.getContext('2d').drawImage(image, image.naturalWidth * .12, image.naturalHeight * .41, image.naturalWidth * .786, image.naturalHeight * .125, 0, 0, canvas.width, canvas.height);
-  quotationLogo = canvas;
-}
-function logoImage() {
-  if (!quotationLogo) throw new Error('Prepare the SUNROOOF logo before exporting.');
-  return quotationLogo;
-}
 export function quotationDocument(client, q, master, images = []) {
   const inr=n=>commercialMoney(n,q.currency);
   const e=escapeHtml;
@@ -40,5 +25,5 @@ export function quotationDocument(client, q, master, images = []) {
     main>table:first-of-type td:empty,main>table:first-of-type td:first-child{display:none}
     .totals tr:last-child{font-size:14px}.plans img{height:auto}
   }
-  </style></head><body><main><img alt="SUNROOOF" width="260" height="41" style="display:block;max-width:100%;height:auto" src="${logoImage().toDataURL('image/png')}"><p>Sunrooof Luminaries Pvt Ltd.</p><h2>Exclusive proposal for ${e(clientName(client))}</h2><div class="meta">${[['Date',client.date||new Date().toLocaleDateString('en-IN')],['Mobile',client.mobile],['Email',client.email],['Site address',client.address],['City',client.city],['Zone',client.zone]].filter(([,v])=>v).map(([k,v])=>`<div><b>${k}:</b> ${e(v)}</div>`).join('')}</div><table><thead><tr>${['S.No.','Design and Finish','Floor','Area','Unit Price','Qty','Total Price'].map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${q.items.map((l,i)=>`<tr><td>${i+1}</td><td data-title="Design">${e(l.product)}</td><td data-title="Floor">${e(l.floor)}</td><td data-title="Area">${e(l.area)}</td><td data-title="Unit price" class="n">${inr(l.unitPrice)}</td><td data-title="Qty">${l.quantity}</td><td data-title="Total" class="n">${inr(l.amount)}</td></tr>`).join('')}</tbody></table><table class="totals">${totals.map(([k,v])=>`<tr><td>${k}</td><td class="n">${typeof v==='number'?inr(v):e(v)}</td></tr>`).join('')}</table><p>Total consoles: ${q.consoles} · Total remotes: ${q.remotes}</p>${q.country?'':'<p>Rafters delivery: Within 60 days from Order Booking<br>Consoles delivery: Within 10 days after site dust free confirmation</p>'}<h2>Next steps</h2><ul>${master.steps.map(s=>`<li><b>${e(s.title)}</b> ${e(s.text)}</li>`).join('')}</ul><h2>Terms & Conditions</h2><ol>${master.terms.map(t=>`<li>${e(t)}</li>`).join('')}</ol><h2>Scope of work</h2><ul>${master.scope.map(t=>`<li>${e(t)}</li>`).join('')}</ul>${images.map(r=>`<section class="room"><h2>${e(r.name)}</h2><div class="plans"><figure><img src="${e(r.after)}"><figcaption>Proposed layout</figcaption></figure></div></section>`).join('')}<p class="muted">Pricing and terms: ${q.country?'GCC country price list':'September 2026'} · ${e(client.number || '')}</p></main></body></html>`;
+  </style></head><body><main><h2>Exclusive proposal for ${e(clientName(client))}</h2><div class="meta">${[['Date',client.date||new Date().toLocaleDateString('en-IN')],['Mobile',client.mobile],['Email',client.email],['Site address',client.address],['City',client.city],['Zone',client.zone]].filter(([,v])=>v).map(([k,v])=>`<div><b>${k}:</b> ${e(v)}</div>`).join('')}</div><table><thead><tr>${['S.No.','Design and Finish','Floor','Area','Unit Price','Qty','Total Price'].map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${q.items.map((l,i)=>`<tr><td>${i+1}</td><td data-title="Design">${e(l.product)}</td><td data-title="Floor">${e(l.floor)}</td><td data-title="Area">${e(l.area)}</td><td data-title="Unit price" class="n">${inr(l.unitPrice)}</td><td data-title="Qty">${l.quantity}</td><td data-title="Total" class="n">${inr(l.amount)}</td></tr>`).join('')}</tbody></table><table class="totals">${totals.map(([k,v])=>`<tr><td>${k}</td><td class="n">${typeof v==='number'?inr(v):e(v)}</td></tr>`).join('')}</table><p>Total consoles: ${q.consoles} · Total remotes: ${q.remotes}</p>${q.country?'':'<p>Rafters delivery: Within 60 days from Order Booking<br>Consoles delivery: Within 10 days after site dust free confirmation</p>'}<h2>Next steps</h2><ul>${master.steps.map(s=>`<li><b>${e(s.title)}</b> ${e(s.text)}</li>`).join('')}</ul><h2>Terms & Conditions</h2><ol>${master.terms.map(t=>`<li>${e(t)}</li>`).join('')}</ol><h2>Scope of work</h2><ul>${master.scope.map(t=>`<li>${e(t)}</li>`).join('')}</ul>${images.map(r=>`<section class="room"><h2>${e(r.name)}</h2><div class="plans"><figure><img src="${e(r.after)}"><figcaption>Proposed layout</figcaption></figure></div></section>`).join('')}<p class="muted">Pricing and terms: ${q.country?'GCC country price list':'September 2026'} · ${e(client.number || '')}</p></main></body></html>`;
 }

@@ -1,4 +1,4 @@
-"""Run the private field workspace locally, optionally with its Sunrooof catalogue."""
+"""Run the private field workspace locally, optionally with its panel catalogue."""
 import argparse
 from hashlib import sha256
 import json
@@ -9,10 +9,30 @@ from urllib.parse import urlsplit
 
 APP = Path(__file__).resolve().parent
 CLIPS = {'voice/'+f.name for f in (APP / 'voice').glob('*.m4a')}
-SHELL = {'guidance.css','guidance.js','measurement-lessons.js','field-language.js','cloud-store.js','cloud.js','vendor/supabase/supabase-2.117.2.js','vendor/supabase/LICENSE','app.js','spoken-run.js','openings.js','brand/proposal.png','quotation.js','quote-rooms.js','quotation/client-name.js','quotation/commercial.js','quotation/country-pricing.js','quotation/revision.js','quotation/quotation-document.js','plan-view.js', 'style.css', 'model.js','cad.js', 'placement.js','placement-worker.js', 'product-view.js','post-pdf.js','marked-areas.js', 'curves.js', 'guides.js', 'handoff.js',
-         'manifest.webmanifest', 'field-180.png', 'field-192.png', 'field-512.png',
-         'brand/wordmark.png', 'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
-         'offline-worker.js', 'survey-storage.js','edit-history.js', 'dxf-template.js'}
+SHELL = {
+    'offline-worker.js', 'field-flow.js','object-measurements.js','sync-health.js','measurements.js','measurement-inputs.js', 'room-management.js', 'kitchen.js',
+    'plane-points.js', 'kitchen-ui.js', 'kitchen.css', 'field-flow.css',
+    'studio.css', 'site-media.css', 'site-media.js', 'media-store.js',
+    'guidance.css', 'guidance.js', 'measurement-lessons.js', 'field-language.js',
+    'style.css', 'laptop.css', 'cloud-store.js', 'cloud.js',
+    'vendor/supabase/supabase-2.121.0.js', 'vendor/supabase/LICENSE', 'app.js', 'object-commands.js',
+    'footprints.js', 'room-shapes.js', 'room-preview.js', 'room-scene.js',
+    'room-photo.js', 'room-tour.js', 'room-samples.js', 'room-finishes.js',
+    'finishes/Marble001.webp', 'finishes/interior_tiles.webp', 'finishes/oak_wood_planks.webp', 'finishes/rough_linen.webp',
+    'finishes/sunny_vondelpark.webp', 'finishes/white_oak_veneer.webp', 'finishes/white_plaster_02.webp', 'room-panels.js',
+    'room-planters.js', 'room-inspect.js', 'room-controls.js', 'daylight.js',
+    'daylight.css', 'room-walk.js','room-navigation.js','room-map.js', 'room-joints.js', 'room-studio.css',
+    'workspace.css', 'workspace-security.js', 'vendor/three/three.js', 'vendor/three/LICENSE',
+    'spoken-run.js', 'openings.js', 'quotation.js', 'quote-rooms.js',
+    'quotation/client-name.js', 'quotation/commercial.js', 'quotation/country-pricing.js', 'quotation/revision.js',
+    'quotation/quotation-document.js', 'plan-view.js', 'survey-storage.js', 'edit-history.js',
+    'model.js', 'cad.js', 'placement.js', 'placement-worker.js',
+    'product-view.js', 'post-pdf.js', 'marked-areas.js', 'measure-tools.js',
+    'plan-measure.js', 'curves.js', 'guides.js', 'handoff.js',
+    'dxf-template.js', 'manifest.webmanifest', 'field-180.png', 'field-192.png',
+    'field-512.png', 'brand/gallery/GR-cover.webp', 'brand/gallery/MI-BZ-1.jpg', 'brand/gallery/CL-TK-2.jpg',
+    'brand/Original-Light.woff2', 'brand/DM-Sans-Regular.woff2',
+}
 PLANNER = {'vendor/pdf-lib/pdf-lib.esm.min.js', 'src/panel-geometry.js', 'src/planner-interactions.js', 'src/post-handoff.js', 'src/manual-room.js', 'src/area-rotation.js', 'src/engine.js', 'src/quote.js', 'src/obstacle-tools.js', 'src/country-pricing.js',
            'src/gcc-pricebook.js', 'data/rules.json', 'data/catalog.json'}
 

@@ -1245,10 +1245,10 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
   const neighbour=reading.end.portion;
   let moving=index,edge=side,targets=refs;
   if(neighbour!=null&&!inCentre&&!ctx.state.editing){
-    title.textContent='Gap between SUNROOOFs';
+    title.textContent='Gap between panels';
     label.textContent='Edge to edge';
     const pick=el('div',null,'gap-moving');
-    pick.setAttribute('role','group');pick.setAttribute('aria-label','Choose which SUNROOOF to move');
+    pick.setAttribute('role','group');pick.setAttribute('aria-label','Choose which panel to move');
     const reverse=geometry.alignmentReferences(working,units,neighbour);
     reverse[side^1]={...reading.start,kind:'object',label:'Portion '+(index+1),portion:index};
     const ids=side%2?[index,neighbour]:[neighbour,index];
@@ -1262,13 +1262,13 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
       btn.style.order=sideNames.indexOf(part);btn.setAttribute('aria-pressed',String(id===index));
       pick.append(btn);
     });
-    label.before(el('span','Which SUNROOOF should move?'),pick);
+    label.before(el('span','Which panel should move?'),pick);
   }
   function preview(){
     try{
       const mm=read();
       if(neighbour!=null&&mm<params.portionGap-1e-6)
-        throw Error('Keep at least '+measure(params.portionGap)+' between SUNROOOFs.');
+        throw Error('Keep at least '+measure(params.portionGap)+' between panels.');
       const next=checkedGap(ctx,working,units,moving,targets,edge,mm,!inCentre);
       const delta=mm-reading.mm;
       const opposite=edge^1;
@@ -1306,7 +1306,7 @@ function editProductGap(ctx,working,units,index,refs,side,commit,inCentre=false)
 // Preserve solver ranking within each family, independent of the display order.
 export function markedDesigns({panel,frame,catalog,scenePath,select,expanded}){
   const root=el('section',null,'marked-designs');
-  root.setAttribute('aria-label','SUNROOOF designs');
+  root.setAttribute('aria-label','Ceiling panel designs');
   const cards=el('div',null,'design-covers'),options=el('div',null,'design-fits');
   const status=el('small','Finding layouts…');
   status.setAttribute('role','status');

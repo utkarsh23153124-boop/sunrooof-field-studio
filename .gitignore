@@ -17,3 +17,6 @@ voice/*
 !voice/*-hi.m4a
 !voice/*-en.txt
 !voice/*-hi.txt
+*.field-backup/
+
+ops/.runtime/

@@ -11,11 +11,12 @@ test('quotation checks an enabled admin via the signed-in user and never caches 
  try{
   process.env.FIELD_PRE_BOOK=gzipSync('{"fixture":1}').toString('base64');
   const email='test@example.invalid';
-  for(const [token,role,enabled,code] of [[false,'admin',true,401],[true,'designer',true,403],[true,'admin',false,403],[true,'admin',true,200]]){
+  const jwt=aal=>'test.'+Buffer.from(JSON.stringify({sub:'fixture',session_id:'session',aal})).toString('base64url')+'.fixture';
+  for(const [token,role,enabled,code] of [[false,'admin',true,401],['aal2','designer',true,403],['aal2','admin',false,403],['aal1','admin',true,403],['aal2','admin',true,200]]){
     const headers={};
-    globalThis.fetch=async url=>Response.json(url.includes('auth/v1')?{email,email_confirmed_at:'yes'}:[{email,role,enabled}]);
+    globalThis.fetch=async url=>Response.json(url.includes('auth/v1')?{id:'fixture',email,email_confirmed_at:'yes'}:[{email,role,enabled}]);
     const res={setHeader:(k,v)=>headers[k]=v,status(n){this.code=n;return this},end(value){this.body=String(value)}};
-    await handler({method:'GET',headers:{authorization:token?'Bearer test':''}},res);
+    await handler({method:'GET',headers:{authorization:token?'Bearer '+jwt(token):''}},res);
     assert.equal(res.code,code);
     assert.equal(res.body,code===200?'{"fixture":1}':'{}');
     assert.match(headers['Cache-Control'],/no-store/);

@@ -34,6 +34,7 @@ export function roomMesh(scene,objects,h,columnParts){
       for(let i=1;i<pts.length;i++)panel(pts[i-1],pts[i],0,h,color,true);
       continue;
     }
+    const startFace=faces.length;
     let cursor=w.start;
     for(const f of objects.filter(f=>gapTypes.has(f.kind)&&f.wall===w.index).sort((a,b)=>a.run-b.run)){
       const a=along(w,f.run),b=along(w,f.run+f.span);
@@ -53,6 +54,20 @@ export function roomMesh(scene,objects,h,columnParts){
       }
     }
     panel(cursor,w.end,0,h,color,true);
+    // Paint markings with their host panels so depth sorting cannot put the
+    // wall in front of one edge of a fitting. Never draw on a cut-away wall.
+    const fittings=(scene.fixtures||[]).filter(f=>f.wall===w.index);
+    if(fittings.length&&faces.length>startFace){
+      const panels=faces.slice(startFace);
+      const marks=fittings.map(f=>{
+        const outline=f.round?Array.from({length:32},(_,i)=>[Math.cos(i*Math.PI/16),Math.sin(i*Math.PI/16)]):
+          [[-1,-1],[1,-1],[1,1],[-1,1]];
+        return {color:f.round?'#235f79':'#bb681e',pts:outline.map(([x,y])=>
+          point(along(w,f.run+x*f.width/2),f.bottom+(1+y)*f.height/2))};
+      });
+      const group={panels:panels.map(({pts,color})=>({pts,color})),marks};
+      for(const panel of panels)panel.markGroup=group;
+    }
   }
   const beams=[];
   if(columnParts)for(const p of scene.paths){
@@ -105,7 +120,14 @@ export function roomMesh(scene,objects,h,columnParts){
       if(part.hi===hi)faces.push({pts:pts.map(v=>point(v,hi)),color:f.kind==='Column'?'#424944':'#b2ccbf'});
     }
   }
-  return {faces,floor,winding,omitted:omitted.size,h};
+  const planeMarks=(scene.fixtures||[]).filter(f=>f.surface).map(f=>{
+    const outline=f.round?Array.from({length:32},(_,i)=>[Math.cos(i*Math.PI/16),Math.sin(i*Math.PI/16)]):
+      [[-1,-1],[1,-1],[1,1],[-1,1]];
+    const {u,center:c}=f;
+    return {surface:f.surface,color:f.round?'#235f79':'#bb681e',pts:outline.map(([x,y])=>[
+      c.x+u.x*f.width*x/2-u.y*f.height*y/2,c.y+u.y*f.width*x/2+u.x*f.height*y/2,f.surface==='floor'?0:h])};
+  });
+  return {faces,floor,planeMarks,winding,omitted:omitted.size,h};
 }
 // Kitchen Designer renderer3d.js tests the camera against each outward
 // wall normal. For an orthographic lens the direction is constant across
@@ -119,19 +141,30 @@ export function renderPreview(svg,mesh,angle,tilt=.57,zoom=1){
   const w=(X-x+2*pad)/zoom,h=(Y-y+2*pad)/zoom;
   svg.setAttribute('viewBox',[(x+X-w)/2,(y+Y-h)/2,w,h].join(' '));
   const polygon=(pts,color,opacity=1,smooth=false)=>'<polygon fill="'+color+'" opacity="'+opacity+'" points="'+pts.map(([x,y])=>x+','+y).join(' ')+'" '+(smooth?'stroke="'+color+'" ':'')+'vector-effect="non-scaling-stroke"/>';
-  const faces=mesh.faces.map(({pts,color,wall,smooth})=>{
+  const faces=mesh.faces.map(({pts,color,wall,smooth,markGroup})=>{
     const points=pts.map(project);
     const front=wall&&((pts[1][1]-pts[0][1])*s-(pts[1][0]-pts[0][0])*c)*mesh.winding>0;
-    return {points,color,front,smooth,depth:points.reduce((d,p)=>d+p[2],0)/points.length};
+    return {points,color,front,smooth,markGroup,depth:points.reduce((d,p)=>d+p[2],0)/points.length};
   }).sort((a,b)=>a.depth-b.depth);
-  svg.innerHTML=polygon(floor,'#e2e5db')+faces.map(f=>polygon(f.points,f.color,f.front?.08:1,f.smooth)).join('');
+  const drawn=new Set();
+  const base=tilt<0?mesh.floor.map(([x,y])=>project([x,y,mesh.h])):floor;
+  const marks=(mesh.planeMarks||[]).filter(f=>f.surface===(tilt<0?'ceiling':'floor'));
+  svg.innerHTML=polygon(base,'#e2e5db')+marks.map(f=>polygon(f.pts.map(project),f.color)).join('')+faces.map(f=>{
+    const {markGroup:group}=f;
+    if(!group||f.front)return polygon(f.points,f.color,f.front?.08:1,f.smooth);
+    if(drawn.has(group))return '';
+    drawn.add(group);
+    return [...group.panels,...group.marks].map(v=>polygon(v.pts.map(project),v.color)).join('');
+  }).join('');
 }
 
 // Redraw only when the user moves the camera. No permanent animation loop.
-export function orbitPreview(dialog,mesh){
+export function orbitPreview(dialog,mesh,front,surface){
   const svg=dialog.querySelector('#orbitRoom'),touches=new Map(),events=new AbortController();
   const bind=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal,passive:false});
-  let angle=-.54,tilt=.57,zoom=1,frame;
+  const initialAngle=front?Math.atan2((front.start.y-front.end.y)*mesh.winding,(front.end.x-front.start.x)*mesh.winding):-.54;
+  const initialTilt=front ? .18:surface==='ceiling'?-1.18:surface==='floor'?1.24:.57;
+  let angle=initialAngle,tilt=initialTilt,zoom=1,frame;
   function paint(){
     cancelAnimationFrame(frame);frame=null;
     renderPreview(svg,mesh,angle,tilt,zoom);
@@ -150,7 +183,7 @@ export function orbitPreview(dialog,mesh){
     touches.set(e.pointerId,e);
     if(touches.size===2){if(before>1)scale(distance()/before);return;}
     angle+=(e.clientX-last.clientX)*.012;
-    tilt=Math.max(.08,Math.min(Math.PI/2,tilt+(e.clientY-last.clientY)*.007));
+    tilt=Math.sign(tilt)*Math.max(.08,Math.min(Math.PI/2,Math.abs(tilt)+(e.clientY-last.clientY)*.007*Math.sign(tilt)));
     draw();
   });
   for(const name of ['pointercancel','pointerup','lostpointercapture'])bind(svg,name,e=>touches.delete(e.pointerId));
@@ -163,7 +196,8 @@ export function orbitPreview(dialog,mesh){
   click('orbitLeft',()=>angle-=Math.PI/4);
   click('orbitRight',()=>angle+=Math.PI/4);
   click('orbitTop',()=>{angle=0;tilt=Math.PI/2;zoom=1;});
-  click('orbitReset',()=>{angle=-.54;tilt=.57;zoom=1;});
+  if(mesh.planeMarks.some(f=>f.surface==='ceiling'))click('orbitBelow',()=>{angle=0;tilt=-Math.PI/2;zoom=1;});
+  click('orbitReset',()=>{angle=initialAngle;tilt=initialTilt;zoom=1;});
   click('orbitIn',()=>scale(1.35));
   click('orbitOut',()=>scale(1/1.35));
   dialog.onclose=()=>{events.abort();cancelAnimationFrame(frame);svg.replaceChildren();dialog.onclose=null;};
@@ -194,7 +228,8 @@ export async function startPreview(dialog,scene,objects,h,design,options={}){
     for(const id of ['roomLayers','roomCanvas','orbitInside','orbitBelow','roomLoading','roomFinish','roomLevelHint','roomDepthHint'])show(id,false);
     const mesh=roomMesh(scene,objects,h,columnParts);
     show('roomFallback',true);show('orbitRoom',true);show('roomOmitted',!!mesh.omitted);
-    orbitPreview(dialog,mesh);
+    show('orbitBelow',mesh.planeMarks.some(f=>f.surface==='ceiling'));
+    orbitPreview(dialog,mesh,scene.walls[options.eptWall],options.eptWall);
     dispose=dialog.onclose;
   };
   try{

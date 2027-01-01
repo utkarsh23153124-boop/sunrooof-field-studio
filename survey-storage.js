@@ -1,5 +1,6 @@
 // Legacy surveys stored an action array. Newer surveys store actions plus undo snapshots.
-import {syncRoomLevel,slabAreas,roomHeight,rebuildRoutes,checkDistance,wallsFor, addFeature} from './model.js';
+import {validateKitchen} from './kitchen.js';
+import {syncRoomLevels,slabAreas,roomHeight,rebuildRoutes,checkDistance,wallsFor, addFeature} from './model.js';
 
 function validateActions(actions) {
   if (!Array.isArray(actions) || actions.some(a => !a || !['wall', 'feature', 'survey'].includes(a.type))) {
@@ -11,6 +12,9 @@ function validateActions(actions) {
     throw Error('Invalid site name or floor-to-slab height.');
   const survey=details[0];
   validateDetails(survey);
+  validateKitchen(survey);
+  for(const a of actions)if(a.destination!=null&&(a.kind!=='Door'||typeof a.destination!=='string'||a.destination.length>48||/[\x00-\x1f]/.test(a.destination)))
+    throw Error('Check the door destination.');
   if(survey?.approved!=null){
     const {wall,along,inset,file}=survey.approved;
     if(!Number.isInteger(wall)||wall<0||![along,inset].every(n=>Number.isFinite(n)&&n>=0)
@@ -45,8 +49,9 @@ function validateActions(actions) {
     if(!Array.isArray(details[0].checks))throw Error('Invalid corner checks.');
     for(const c of details[0].checks)checkDistance(walls,c);
   }
-  for(const a of actions)if(a.type==='feature'&&a.roomLevel)syncRoomLevel(a,survey);
-  const rebuilt=rebuildRoutes(actions.filter(a=>a.type==='feature'),walls);
+  const objects=actions.filter(a=>a.type==='feature');
+  syncRoomLevels(walls,objects,survey);
+  const rebuilt=rebuildRoutes(objects,walls);
   slabAreas(rebuilt);
   const features = [];
   for (const feature of rebuilt) {
@@ -62,7 +67,7 @@ export function decodeDraft(raw) {
   const actions = legacy ? saved : saved?.actions;
   validateActions(actions);
   const history = legacy
-    ? actions.slice(-12).map((_, i, tail) => actions.slice(0, actions.length - tail.length + i))
+    ? actions.slice(-12).map((_, i, tail) => structuredClone(actions.slice(0, actions.length - tail.length + i)))
     : saved.history;
   if (!Array.isArray(history)) throw Error('Invalid undo history.');
   // Keep a usable current drawing even if an old undo snapshot is damaged.
@@ -99,7 +104,10 @@ export function readRooms(raw, firstKey) {
       new Set(index.rooms.map(r => r.key)).size !== index.rooms.length) {
     throw Error('Unreadable room list.');
   }
-  const current = index.rooms.some(r => r.key === index.current) ? index.current : index.rooms[0].key;
+  const active=index.rooms.filter(r=>!r.deletedAt);
+  if(!active.length||index.rooms.some(r=>r.deletedAt!=null&&(!Number.isSafeInteger(r.deletedAt)||r.deletedAt<=0)))
+    throw Error('Unreadable room list.');
+  const current=active.some(r=>r.key===index.current)?index.current:active[0].key;
   return {rooms: index.rooms, current};
 }
 
@@ -127,6 +135,10 @@ export function validateElevation(view){
 }
 
 function validateDetails(s){
+  for(const field of ['siteClient','siteFloor']){
+    if(s?.[field]!=null&&(typeof s[field]!=='string'||s[field].length>100||/[\x00-\x1f]/.test(s[field])))
+      throw Error('Check the client or floor name.');
+  }
   if(s?.marks!=null&&(!Array.isArray(s.marks)||s.marks.length>500||s.marks.some(p=>
     !p||![p.x,p.y].every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||typeof p.label!=='string'||p.label.length>80)))
     throw Error('Check the saved site marks.');

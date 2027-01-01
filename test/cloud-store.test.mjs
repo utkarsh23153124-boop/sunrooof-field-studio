@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acknowledge,editRecord,forkRecord,pushRoom} from '../cloud-store.js';
+import {account,authKey,workspace,acknowledge,editRecord,forkRecord,pushRoom} from '../cloud-store.js';
 const draft={actions:[{type:'survey',site:'Pilot',slab:3000}],history:[[]],post:{format:'sunrooof-measured-post-v1',units:'mm',mode:'auto',regions:[],placements:[{code:'CL4A',x:1500,y:600,w:1318,h:1868}]}};
 const make=(data=draft,base=null)=>JSON.parse(editRecord(data,base,'test'));
 test('guest records stay local, authenticated records include durable pending state',()=>{
@@ -132,4 +132,28 @@ test('Keep both versions remembers the local media source until the new room is 
   assert.equal(received.sync.pending,true);
   assert.equal(received.sync.mediaSource,undefined);
   assert.equal(received.sync.id,copy.sync.id);
+});
+
+test('a stale tab cannot discard an account draft after switching accounts',()=>{
+  const storage=new Map(),original=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)
+  }});
+  try{
+    const login=()=>storage.set(authKey,JSON.stringify({user:{id:crypto.randomUUID()}}));
+    login();
+    const store=workspace(account()),key='kitchen:ept-work';
+    store.setItem(key,'Draft A');
+    login();
+    const second=workspace(account());
+    second.setItem(key,'Draft B');
+    assert.throws(()=>store.setItem(key,'changed'),/Session changed/);
+    assert.throws(()=>store.removeItem(key),/Session changed/);
+    assert.equal(store.getItem(key),'Draft A');
+    second.removeItem(key);
+    assert.equal(second.getItem(key),null);
+  }finally{
+    if(original)Object.defineProperty(globalThis,'localStorage',original);
+    else delete globalThis.localStorage;
+  }
 });

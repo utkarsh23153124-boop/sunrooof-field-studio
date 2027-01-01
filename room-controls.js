@@ -1,3 +1,5 @@
+import {pointTypes} from './kitchen.js';
+import {roomMap} from './room-map.js';
 import {recordDaylight} from './room-tour.js';
 import {hours,timeStrip} from './daylight.js';
 import {sitePhoto} from './room-photo.js';
@@ -6,7 +8,7 @@ import {hindi} from './field-language.js';
 
 const tr=s=>document.documentElement.lang==='hi'?hindi(s):s;
 const text=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;return e;};
-const swatch={Beam:'#468863',Duct:'#307990',FirePipe:'#cb3829',Pipe:'#367788',ACPipe:'#367788',Column:'#293636',SunkenSlab:'#8663a3',SUNROOOF:'#c28c39'};
+const swatch={Beam:'#468863',Duct:'#307990',FirePipe:'#cb3829',Pipe:'#367788',ACPipe:'#367788',Column:'#293636',SunkenSlab:'#8663a3',Panel:'#c28c39'};
 function section(svg,model,selected,axis,at,measure,choose,check){
   const other=axis==='x'?'y':'x',wallPoints=model.items.filter(i=>i.kind==='Wall').flatMap(i=>i.points);
   const min=Math.min(...wallPoints.map(p=>p[other])),max=Math.max(...wallPoints.map(p=>p[other]));
@@ -107,11 +109,14 @@ export function controls(dialog,model,api,opts,bind){
   bar.append(inspectBar,styles);
   const list=options(inspectBar,'viewItems',[['',tr('Choose item')+(flags.length?' · '+flags.length+' '+tr('to check'):'')],...
     [...flags,...inventory.filter(a=>!flags.includes(a)),...model.items.filter(a=>a.panel)].map(a=>[a.id,status(a)])],
-    id=>choose(model.items.find(a=>a.id===id)));
+    id=>{
+      const target=model.items.find(a=>a.id===id);
+      if(target?.kind==='Wall'&&!cut)front(target);else choose(target);
+    });
   list.setAttribute('aria-label',tr('Choose item'));
   const sectionBtn=button(inspectBar,'viewCut','Section',()=>{if(!item)choose(flags.find(a=>a.checks.some(c=>c.point))||inventory.find(a=>a.f)||inventory[0]);setCut(!cut);});
   const xray=button(inspectBar,'viewXray','X-ray',()=>{
-    api.xray=!api.xray;xray.setAttribute('aria-pressed',String(api.xray));api.update();
+    api.back();api.xray=!api.xray;xray.setAttribute('aria-pressed',String(api.xray));api.update();
   });
   xray.setAttribute('aria-pressed','false');
   const floor=options(styles,'viewFloor',[['oak','Oak'],['marble','Marble'],['tile','Tile']],v=>api.floor(v));
@@ -301,7 +306,7 @@ export function controls(dialog,model,api,opts,bind){
   tip.id='walkTip';
   walk.append(stick,tip);
   const viewHint=dialog.querySelector('.roomHint'),defaultHint=viewHint.textContent;
-  const walkHint=tr(matchMedia('(pointer: coarse)').matches?'Drag the circle to walk. Swipe to look around.':'Use WASD or arrow keys to walk. Drag to look around.');
+  const walkHint=tr(matchMedia('(pointer: coarse)').matches?'Tap the floor to walk. Swipe to look.':'Tap the floor or use arrow keys to walk. Drag to look.');
   const look=button(walk,'lookUp','Look up',()=>api.lookUp());
   const slider=$('sliceRange');
   function paint(){if(cut&&item)section(svg,model,item,axis,at,measure,choose,check);}
@@ -314,6 +319,7 @@ export function controls(dialog,model,api,opts,bind){
   slider.oninput=()=>{at=+slider.value;paint();};
   $('sliceAxis').onclick=()=>{axis=axis==='x'?'y':'x';position();};
   function setCut(value){
+    if(value){api.cancelTrip();api.back();}
     cut=value;dialog.classList.toggle('cutting',cut);
     if(cut)walk.hidden=true;
     sectionBtn.textContent=tr(cut?'Back to 3D':'Section');
@@ -321,8 +327,30 @@ export function controls(dialog,model,api,opts,bind){
     if(cut)position();
     api.update();
   }
+  function front(a,fixture){
+    if(!a)return;
+    if(cut)setCut(false);
+    if(!present&&a!==item)choose(a);
+    const walls=dialog.querySelector('[data-room-layer="walls"]');
+    if(walls?.getAttribute('aria-pressed')==='false')walls.click();
+    if(fixture){
+      const services=dialog.querySelector('[data-room-layer="services"]');
+      if(services?.getAttribute('aria-pressed')==='false')services.click();
+    }
+    api.faceWall(a.wall.index,fixture);
+  }
+  function focusFitting(fixture){
+    for(const b of detail.querySelectorAll('[data-fitting]')){
+      const active=fixture?.code===b.dataset.fitting;
+      b.setAttribute('aria-pressed',String(active));
+      if(active)b.scrollIntoView({block:'nearest'});
+    }
+  }
+  const map=roomMap(stage,model,bind,api,front,()=>choose(null));
   function choose(a,keep=false){
     if(present)return;
+    if(a)api.cancelTrip();
+    if(api.facing()!=null&&a?.kind!=='Wall')api.back();
     opts.selection?.(a);
     detail.scrollTop=0;item=a;list.value=a?.id||'';detail.hidden=!a;detail.replaceChildren();
     api.highlight(a);
@@ -354,6 +382,22 @@ export function controls(dialog,model,api,opts,bind){
     }
     if(a.reason||a.approx)values.prepend(text('em',[a.reason,a.approx&&!a.panel?'Estimated':''].filter(Boolean).map(tr).join(' · ')));
     const actions=text('div','');actions.className='roomActions';detail.append(actions);
+    if(a.kind==='Wall'){
+      button(actions,'wallFront','Face wall',()=>front(a));
+      const fixtures=(model.plan.fixtures||[]).filter(p=>p.wall===a.wall.index);
+      if(fixtures.length){
+        const points=text('div','');points.className='wallFittings';
+        for(const [i,f] of fixtures.entries()){
+          const size=f.round?'Ø '+measure(f.width):measure(f.width)+' × '+measure(f.height);
+          const label=tr(pointTypes[f.type]?.[0]||'')+' · '+f.code;
+          const b=button(points,'wallFitting'+i,label,()=>front(a,f));
+          b.dataset.fitting=f.code;
+          b.setAttribute('aria-pressed','false');
+          b.append(text('small',size+' · '+tr('Left')+' '+measure(f.left)+' · '+tr('Floor')+' '+measure(f.bottom)));
+        }
+        detail.append(points);
+      }
+    }
     if(opts.jump&&!a.panel){
       button(actions,'viewPlan','Show in plan',()=>opts.jump(a,false));
       button(actions,'viewEdit','Edit measurement',()=>opts.jump(a,true,api.pose()));
@@ -382,6 +426,7 @@ export function controls(dialog,model,api,opts,bind){
     if(cut&&!keep)position();else paint();
   }
   function mode(value){
+    api.cancelTrip();api.back();
     if(api.compare)comparison(false);
     toggleStudio(false);
     if(value){api.xray=false;xray.setAttribute('aria-pressed','false');choose(null);}
@@ -395,7 +440,8 @@ export function controls(dialog,model,api,opts,bind){
   }
   mode(false);
   if(opts.resume)choose(model.items.find(i=>i.id===opts.resume.id));
-  return {choose,paint,mark(top,foot){
+  else if(Number.isInteger(opts.eptWall))front(model.items[opts.eptWall]);
+  return {choose,paint,map,focusFitting,mark(top,foot){
     marker.hidden=true;
     if(!item||cut||present||!top||!foot||!(item.lo>0)||item.kind==='Wall')return;
     const w=stage.clientWidth,h=stage.clientHeight;
@@ -421,7 +467,7 @@ export function controls(dialog,model,api,opts,bind){
     split.hidden=!present||!hasProduct||inside||cut;
     if(split.hidden&&api.compare)comparison(false);
     const walkText=tr(inside?'Exit walk':'Walk');
-    const help=inside?walkHint:defaultHint;
+    const help=inside?walkHint:api.facing()!=null?tr('Front view · Tap a fitting to zoom'):defaultHint;
     if(viewHint.textContent!==help)viewHint.textContent=help;
     const walkLabel=$('orbitInside').querySelector('span');
     if(walkLabel.textContent!==walkText)walkLabel.textContent=walkText;
@@ -429,7 +475,7 @@ export function controls(dialog,model,api,opts,bind){
     if((!inside||cut||!present)&&more.getAttribute('aria-expanded')==='true')more.setAttribute('aria-expanded','false');
     walk.hidden=!inside||cut;quote.disabled=!eligible||!!api.compare;image.disabled=cut||!!api.compare;
   },dispose(){
-    strip.dispose();
+    map.dispose();strip.dispose();
     for(const n of [bar,walk,detail,svg]){n.replaceChildren();n.toggleAttribute('hidden',true);}
     $('orbitInside').querySelector('span').textContent=tr('Walk');viewHint.textContent=defaultHint;
     api.compare=null;wipe.remove();split.remove();restore.remove();dialog.classList.remove('showcase');

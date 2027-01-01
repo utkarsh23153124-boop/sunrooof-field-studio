@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseRun,resolveRun} from '../spoken-run.js';
+import {parseRun,resolveRun,installDictation} from '../spoken-run.js';
 import {viewPose} from '../plan-view.js';
 import {rectangleWalls} from '../curves.js';
-import {wallsFor,fitRunFaces,addFeature,obstacleClearances} from '../model.js';
+import {wallsFor,fitRunFaces,addFeature,obstacleClearances,requireSiteMeasurements} from '../model.js';
 
 const walls=wallsFor(rectangleWalls(6200,5000));
 const sample={kind:'Beam',wall:'right',width:300,drop:250,gap:500};
@@ -22,11 +22,13 @@ test('dictation in English, Hindi and Hinglish preserves gap, width and drop',()
 });
 test('named straight services use the existing wall fit and clearance calculations',()=>{
   for(const [name,kind] of [['beam','Beam'],['ac duct','Duct'],['fire pipe','FirePipe'],['AC pipe','ACPipe'],['pipe','Pipe']]){
-    const command=parseRun(name+' W2 gap 0 mm '+(name.includes('pipe')?'diameter':'width')+' 4 in drop 2 ft');
+    const command=parseRun(name+' W2 gap 0 mm '+(name.includes('pipe')?'diameter':'width')+' 4 in drop 2 ft'+
+      (kind==='Duct'?' thickness 3 in':''));
     const run=resolveRun(command,walls,viewPose(90),3200);
     assert.equal(run.wall,1);assert.equal(run.width,101.6);assert.equal(run.gap,0);
-    assert.equal(run.kind,kind);assert.equal(run.drop,609.6);
+    assert.equal(run.kind,kind);assert.equal(run.drop,kind.endsWith('Pipe')?609.6+101.6:609.6);
     const fitted=addFeature(walls,[],fitRunFaces(walls,run));
+    requireSiteMeasurements(fitted,3200,[]);
     assert.equal(fitted.span,5000);
     assert.equal(obstacleClearances(walls,[],fitted).fit.outside,0);
   }
@@ -66,10 +68,95 @@ test('keep leading sizes and wall distances separate through placement for all f
       name+' '+width+' मिमी '+(dim==='width'?'चौड़ाई':'व्यास')+' दाईं दीवार से 500 मिमी ड्रॉप 350 मिमी',
       'Right wall se 500 mm par '+width+' mm '+dim+' ki '+name+' lagao drop 350 mm'
     ]){
-      const run=resolveRun(parseRun(text),walls,viewPose(),3200);
+      const run=resolveRun(parseRun(text+(kind==='Duct'?' thickness 150 mm':'')),walls,viewPose(),3200);
       const f=addFeature(walls,[],fitRunFaces(walls,run));
-      assert.deepEqual([f.kind,f.wall,f.gap,f.width,f.drop],[kind,1,500,width,350],text);
+      requireSiteMeasurements(f,3200,[]);
+      assert.deepEqual([f.kind,f.wall,f.gap,f.width,f.drop],[kind,1,500,width,kind.endsWith('Pipe')?350+width:350],text);
     }
+  }
+});
+
+// Mirror the preview validation in app.js, including the site measurement gate.
+function previewDuct(text){
+  const run=resolveRun(parseRun(text),walls,viewPose(),3200);
+  const fitted=addFeature(walls,[],fitRunFaces(walls,run));
+  requireSiteMeasurements(fitted,3200,[]);
+  assert.equal(obstacleClearances(walls,[],fitted).fit.outside,0);
+  return fitted;
+}
+
+test('rectangular ducts retain independent width, thickness and slab drop',()=>{
+  for(const text of [
+    'AC duct W2 gap 500 mm width 300 mm thickness 150 mm drop 350 mm',
+    'Rectangular duct 300 mm wide, 15 cm thick, 0.5 m from W2, drop 350 mm',
+    'आयताकार एसी डक्ट, दाईं दीवार, दूरी ५०० मिमी, चौड़ाई ३०० मिमी, मोटाई १५० मिमी, ड्रॉप ३५० मिमी',
+    'Right wall se 500 mm par AC duct 300 mm chaudai 150 mm motai drop 350 mm'
+  ]){
+    const f=previewDuct(text);
+    assert.deepEqual([f.kind,f.section,f.wall,f.gap,f.width,f.depth,f.drop],['Duct','rect',1,500,300,150,350],text);
+  }
+});
+
+test('round ducts take an explicit diameter and use it for both dimensions',()=>{
+  for(const text of [
+    'Round AC duct W2 gap 0 mm diameter 6 in drop 1 ft',
+    'AC round duct 6 inch diameter 0 mm from W2 drop 1 ft',
+    'Duct W2 diameter 152.4 mm gap 0 drop 304.8 mm',
+    'गोल डक्ट, दाईं दीवार, दूरी ० मिमी, व्यास ६ इंच, ड्रॉप १ फुट',
+    'गोल एसी डक्ट W2 गैप 0 डायमीटर 6 इंच ड्रॉप 1 फुट'
+  ]){
+    const f=previewDuct(text);
+    assert.deepEqual([f.kind,f.section,f.wall,f.gap,f.width,f.depth,f.drop],['Duct','round',1,0,152.4,152.4,304.8],text);
+  }
+});
+
+test('duct dictation rejects incomplete or contradictory sections, and respects slab limits',()=>{
+  for(const text of [
+    'AC duct W2 gap 500 mm width 300 mm drop 350 mm',
+    'duct W2 gap 0 width 300 thickness 0 drop 350',
+    'duct W2 gap 0 width 300 thickness 150 thickness 100 drop 350',
+    'duct W2 gap 0 width 300 diameter 150 drop 350',
+    'round duct W2 gap 0 width 300 thickness 150 drop 350',
+    'rectangular duct W2 gap 0 diameter 150 drop 350',
+    'duct W2 500 width 300 thickness 200 drop 350'
+  ])assert.throws(()=>parseRun(text),/thickness.*diameter/,text);
+  for(const size of ['diameter 300','width 300 thickness 250']){
+    assert.throws(()=>previewDuct('duct W2 gap 0 '+size+' drop 200'),/depth exceeds the underside drop/);
+  }
+  for(const kind of ['beam','pipe'])assert.throws(()=>parseRun(kind+' W2 gap 0 width 300 thickness 150 drop 350'));
+});
+
+test('a missing thickness keeps the transcript editable and shows a localised correction',t=>{
+  globalThis.window={};
+  globalThis.document={documentElement:{}};
+  t.after(()=>{delete globalThis.window;delete globalThis.document;});
+  for(const [lang,message] of [['en',/thickness.*diameter/],['hi',/मोटाई.*व्यास/]]){
+    document.documentElement.lang=lang;
+    const nodes={};
+    const $=id=>nodes[id]??={setAttribute(){},focus(){},showModal(){this.open=true;},close(){this.open=false;}};
+    let preview;
+    installDictation($,()=>'mm',text=>{
+      const fitted=previewDuct(text);
+      return ()=>{preview=fitted;};
+    });
+    $('speakPlan').onclick();
+    const text='AC duct W2 gap 500 mm width 300 mm drop 350 mm';
+    $('speechText').value=text;
+    const submit=()=>$('speechForm').onsubmit({preventDefault(){}});
+    submit();
+    assert.equal($('speechSheet').open,true);
+    assert.equal($('speechText').value,text);
+    assert.equal($('speechText').readOnly,false);
+    assert.match($('speechMessage').textContent,message);
+    assert.equal(preview,undefined);
+    $('speechText').value=text+' thickness 400 mm';
+    submit();
+    assert.match($('speechMessage').textContent,lang==='hi'?/ड्रॉप से ज़्यादा/:/exceeds the slab drop/);
+    assert.equal(preview,undefined);
+    $('speechText').value=text+(lang==='hi'?' मोटाई १५० मिमी':' thickness 150 mm');
+    submit();
+    assert.equal($('speechSheet').open,false);
+    assert.equal(preview.depth,150);
   }
 });
 test('ambiguous or conflicting measurements cannot silently move a run',()=>{

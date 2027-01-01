@@ -33,6 +33,25 @@ export const saveLocal=item=>transaction(true,s=>s.put(item));
 const clearLocal=id=>transaction(true,s=>s.delete(id));
 // An in-flight chunk acknowledgement must never re-create a moved queue item.
 const withMediaLock=(owner,run)=>navigator.locks?navigator.locks.request('field-media-'+owner,run):run();
+// For explicit device removal only. Never enumerate blobs or affect guest files.
+// A changed queue or workspace cancels the removal, including on another tab.
+export const pendingMediaIds=owner=>transaction(false,s=>s.index('owner').getAllKeys(owner));
+export async function removeReviewedMedia(owner,ids,stillCurrent){
+  if(!owner||!Array.isArray(ids))throw Error('Check the account and pending uploads.');
+  return withMediaLock(owner,async()=>{
+    let removed=false;
+    await transaction(true,store=>{
+      const read=store.index('owner').getAllKeys(owner);
+      read.onsuccess=()=>{
+        const actual=read.result;
+        if(ids.length!==actual.length||actual.some((id,i)=>id!==ids[i])||!stillCurrent())return;
+        for(const id of actual)store.delete(id);
+        removed=true;
+      };
+    });
+    return removed;
+  });
+}
 export async function relinkPending(owner,source,destination){
   if(!owner||!source||!destination||source===destination)throw Error('Invalid site media transfer.');
   // Only pending rows live here for signed-in users. A retry after a crash
@@ -59,13 +78,21 @@ export async function digest(blob){
 }
 const path=(item,i)=>[item.room_id,item.owner||item.created_by,item.id,i].join('/');
 export async function upload(item,remote,progress=()=>{}){
+  const check=()=>{if(remote.paused?.())throw Error('Uploads paused');};
+  check();
   const {owner,blob,...record}=item;
+  // A truncated local file can still produce a valid hash for the short
+  // chunk. Do not send it or allow the outbox to delete the original.
+  if(!Number.isSafeInteger(record.bytes)||record.bytes<0||record.bytes>maxBytes||
+     (blob?.size??0)!==record.bytes||(!record.bytes&&record.kind&&record.kind!=='note'))
+    throw Error('Incomplete file. Keep the original.');
   const hashes=[];
   for(let i=0;i*partSize<record.bytes;i++){
     const chunk=blob.slice(i*partSize,(i+1)*partSize,'application/octet-stream');
     const hash=await digest(chunk);
     if(hash!==item.hashes?.[i]){
       const key=path(item,i);
+      check();
       try{await remote.put(key,chunk);}
       catch(error){
         if(!/duplicate|already exists|conflict/i.test(error.message)&&Number(error.statusCode)!==409)throw error;
@@ -75,11 +102,16 @@ export async function upload(item,remote,progress=()=>{}){
     }
     hashes.push(hash);
   }
+  check();
   try{await remote.publish({...record,hashes});}
   catch(error){
     if(error.code!=='23505')throw error;
     const existing=await remote.find(record.id);
-    if(existing?.room_id!==record.room_id||existing.created_by!==owner||
+    // All text notes have the same empty hash list. Match their actual
+    // content and attachment as well before acknowledging a lost response.
+    if(!existing||existing.created_by!==owner||
+      ['id','room_id','target','label','position','fingerprint','kind','note','mime','bytes']
+        .some(key=>existing[key]!==record[key])||
       JSON.stringify(existing.hashes)!==JSON.stringify(hashes))throw error;
   }
   return {...record,hashes,created_by:owner};
@@ -129,7 +161,7 @@ export function mediaReader(owner,list,local=rowsFor){
 export function createOutbox(owner,remote,changed){
   let running=false,again=false,timer,delay=15000;
   async function flush(){
-    if(!owner||!remote()||!navigator.onLine)return;
+    if(!owner||!remote()||remote().paused?.()||!navigator.onLine)return;
     if(running){again=true;return;}
     running=true;
     clearTimeout(timer);
@@ -137,15 +169,24 @@ export function createOutbox(owner,remote,changed){
     try{
       await withMediaLock(owner,async()=>{
         for(const item of await rowsFor(owner)){
+          const endpoint=remote();
+          if(!endpoint||endpoint.paused?.())break;
+          endpoint.fileProgress?.(item.id,'attempt');
           try{
-            const record=await upload(item,remote(),async hashes=>{
+            const record=await upload(item,endpoint,async hashes=>{
               item.hashes=hashes;
               await saveLocal(item);
               changed(item,'sending');
             });
             await clearLocal(item.id);
+            endpoint.fileProgress?.(item.id,'sent');
             changed(record,'sent');
-          }catch{failed=true;changed(item,'pending');}
+          }catch{
+            endpoint.fileProgress?.(item.id,'pending');
+            changed(item,'pending');
+            if(endpoint.paused?.())break;
+            failed=true;
+          }
         }
       });
     }catch{failed=true;}

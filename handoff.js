@@ -1,3 +1,5 @@
+import {appendKitchenFronts,appendPlanePoints,kitchenChecks,kitchenViews} from './kitchen.js';
+import {planeNames} from './plane-points.js';
 import {ductClearance} from './guides.js';
 import {measuredBeamDrop,sprinklerIssue,headNames,outletIssue,optionalLevel,catalogue,roomHeight,runKinds,footprint,gapTypes,obstacleClearances,checkStraightBoundary,tapeStillFits,bottomHeight,checkDistance,beamLevel,distance, featureName, origin, verticalFields} from './model.js';
 import {decodeDraft} from './survey-storage.js';
@@ -48,13 +50,28 @@ function objectProblems(walls,objects,f,details,fit){
   return issues;
 }
 
+// A generated front can replace an empty manual front only after a site check.
+// Link it to the geometry, not to administrative fields or later media IDs.
+export function wallReviewKey(walls,objects,details){
+  if(details.scope!=='wall'||walls.length!==1||walls[0].rise||
+    details.elevations?.length||!roomHeight(details)||!details.ept?.some(p=>!p.surface)||
+    kitchenChecks(walls,objects,details).length)return null;
+  const measured=({uid,...fields})=>fields;
+  return surveyRevision(walls,objects.map(measured),{
+    height:roomHeight(details),ept:details.ept.map(measured)
+  });
+}
+
 export function reviewRoom(walls, objects, details) {
-  const items=[];
+  const items=kitchenChecks(walls,objects,details);
   for(const [index,pin] of (details.marks||[]).entries())
     items.push({blocking:true,target:'mark',index,text:'Mark '+(index+1)+' · '+(pin.label||'Identify this item on site')});
   if(details.scope==='fragment')items.push({blocking:true,text:'Partial survey only. Complete the missing section or select the correct survey area.',target:'scope'});
-  if(details.scope==='wall'&&!details.elevations?.length)
-    items.push({blocking:true,text:'Single wall needs a front view. Record height and check fittings.',target:'front'});
+  if(details.scope==='wall'&&!details.elevations?.length){
+    const review=wallReviewKey(walls,objects,details);
+    if(!review||review!==details.eptFrontChecked)items.push({blocking:true,target:'front',
+      text:review?'Check the generated wall elevation and confirm the fittings.':'Single wall needs a front view. Record height and check fittings.'});
+  }
   for(const v of details.elevations||[]){
     if(v.pending)items.push({blocking:true,field:'frontPending',text:'Front view W'+(v.wall+1)+' · '+v.pending,target:'front',wall:v.wall});
     const wall=walls[v.wall];
@@ -97,7 +114,7 @@ export function reviewRoom(walls, objects, details) {
     // Clearance is controlled by the bottom level. Do not infer a body
     // thickness from a slab drop or request it again for every service run.
     const fields=f.openSide?[]:verticalFields(f.kind);
-    const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:field==='drop'?(f.kind==='Beam'?'beam drop from slab':'floor to bottom of '+featureName(f)):label.toLowerCase()}));
+    const missing=fields.filter(([k])=>!optionalLevel(f.kind,k)&&f[k]==null && !(k==='drop'&&(f.heightReading||Number.isFinite(f.underside)))).map(([field,label])=>({field,label:field==='drop'?(f.kind==='Beam'?'beam drop from slab':pipeKinds.has(f.kind)?'distance to the first pipe edge':'floor to bottom of '+featureName(f)):label.toLowerCase()}));
     const need=(field,label)=>missing.push({field,label});
     if(pipeHeightIssue(f,details.slab,objects)==='low')
       items.push({target:'height',index,blocking:true,field:'drop',text:featureName(f)+' · '+mm(bottomHeight(f,details.slab,objects))+' above floor. Check the pipe height.'});
@@ -145,13 +162,13 @@ export function roomFile(roomName, actions) {
   // independent check readings. Only use the older format for compatible rooms.
   const enhanced=actions.some(a=>a.outline || a.curveMethod || a.checks?.length ||
     a.offsetX!=null || a.underside!=null || a.localSlab!=null);
-  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.kind==='WallCutout')?12:actions.some(a=>a.kind==='SunkenSlab'||a.heightReading?.from==='sunken')?11:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
+  return JSON.stringify({format:'sunrooof-field-room',version:actions.some(a=>a.ept?.some(p=>p.surface))?14:actions.some(a=>a.ept?.length||a.destination||a.purpose&&a.purpose!=='sunroof')?13:actions.some(a=>a.kind==='WallCutout')?12:actions.some(a=>a.kind==='SunkenSlab'||a.heightReading?.from==='sunken')?11:actions.some(a=>a.followFaces||a.mitres)?10:actions.some(a=>a.sprinklers?.length)?9:actions.some(a=>a.outlets?.length)?8:actions.some(a=>a.sketched||a.marks?.length)?7:actions.some(a=>a.roomLevel||a.overhead||a.route?.cornerBend)?6:actions.some(a=>a.elevations||a.stairs||a.connections||a.confirmed||a.scope==='fragment'||a.route?.endWidth!=null)?5:actions.some(a=>a.approved||a.ceilingRole||a.route||a.heightReading||a.scope&&a.scope!=='room'||a.tapeReading)?4:actions.some(a=>a.outline?.some(p=>p.rise)||a.kind==='WallFace'||a.pointOnly||a.approximate||a.freeRun||a.upperLevel!=null)?3:enhanced?2:1,units:'mm',roomName,actions},null,2);
 }
 
 export function openRoomFile(text) {
   const file=JSON.parse(text);
-  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10,11,12].includes(file.version)||file.units!=='mm')
-    throw Error('Choose a Field Studio room file in millimetres.');
+  if(file?.format!=='sunrooof-field-room'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14].includes(file.version)||file.units!=='mm')
+    throw Error('Choose a survey room file in millimetres.');
   if(typeof file.roomName!=='string'||!file.roomName.trim()||file.roomName.length>64||/[\u0000-\u001f]/.test(file.roomName))
     throw Error('The room file has an invalid name.');
   if(!Array.isArray(file.actions)||file.actions.length>2000)throw Error('Invalid room data or more than 2,000 entries.');
@@ -162,7 +179,8 @@ export function openRoomFile(text) {
 // Invalidate a field sign-off whenever the measured data changes. This is a
 // revision marker for the local checklist, not a signature or access control.
 export function surveyRevision(walls,objects,details){
-  const {confirmed,...survey}=details;
+  // A review request is administrative metadata, independent of the measurements.
+  const {confirmed,designerRequest,...survey}=details;
   const text=JSON.stringify([walls,objects,survey]);
   let hash=2166136261;
   for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
@@ -199,10 +217,44 @@ export function appendFronts(scene,views=[]){
     view.items.forEach((f,i)=>{
       const a=paths[i+1].points[0];
       scene.notes.push({p:{x:a.x,y:a.y+y-12},text:String(i+1)});
-      scene.notes.push({p:{x:view.length+250,y:y+i*90},text:(i+1)+' '+f.label+' - start '+f.left+', '+f.bottom+(f.shape==='box'?' - size ':' - end ')+f.width+', '+f.height+' mm'});
+      scene.notes.push({manualFront:true,p:{x:view.length+250,y:y+i*90},text:(i+1)+' '+f.label+' - start '+f.left+', '+f.bottom+(f.shape==='box'?' - size ':' - end ')+f.width+', '+f.height+' mm'});
     });
     y+=Math.max(view.height,view.items.length*90)+1200;
   }
+}
+
+// The same selection is used for the file list and at download time. A
+// manual front may use a different floor datum, so keep it separate.
+export function surveyDrawings(walls,objects,details){
+  return [{id:'plan',name:'Main plan'},
+    ...Object.keys(planeNames).filter(id=>details.ept?.some(p=>p.surface===id)).map(id=>({id,name:planeNames[id]+' plan'})),
+    ...kitchenViews(walls,objects,details).map(f=>({id:'ept-'+f.wall,name:'W'+(f.wall+1)+' - EPT'})),
+    ...(details.elevations||[]).map(v=>({id:'front-'+v.wall,name:'W'+(v.wall+1)+' - Manual front'}))];
+}
+export function surveyDrawing(plan,objects,details,id='all'){
+  const walls=plan.walls;
+  if(id==='floor'||id==='ceiling'){
+    appendPlanePoints(plan,details,id);
+    return plan;
+  }
+  if(id==='all'||id==='plan'){
+    if(id==='all')appendFronts(plan,details.elevations);
+    appendKitchenFronts(plan,walls,objects,details,id);
+    appendPlanePoints(plan,details);
+    return plan;
+  }
+  const scene={walls:[],paths:[],notes:[],slab:plan.slab};
+  const manual=details.elevations?.find(v=>'front-'+v.wall===id);
+  if(manual){
+    scene.elevationTitle='W'+(manual.wall+1)+' MANUAL FRONT';
+    appendFronts(scene,[manual]);
+  }else{
+    const wall=walls.find(w=>'ept-'+w.index===id);
+    if(!wall)throw Error('Wall elevation changed. Open Finish survey again.');
+    scene.elevationTitle='W'+(wall.index+1)+' EPT ELEVATION';
+    appendKitchenFronts(scene,walls,objects,details,wall.index);
+  }
+  return scene;
 }
 
 // The report keeps every missing reading. On a phone group readings that
@@ -216,6 +268,7 @@ export function surveyGuide(walls,objects,checks){
   };
   for(const check of checks){
     if(check.target==='confirm')continue;
+    if(['ept','destination'].includes(check.target)){add('Kitchen · points & doors',check);continue;}
     if(check.target==='sprinkler'){add('AC, pipes & fixtures',check);continue;}
     if(check.target==='outlet'){add('AC, pipes & fixtures',check);continue;}
     if(check.target==='walls'&&check.field==='approximate'){
@@ -242,7 +295,7 @@ export function surveyGuide(walls,objects,checks){
         continue;
       }
       const prompt={
-        drop:object.kind==='AC'?'Floor to bottom of AC':'Height or drop to the bottom',
+        drop:object.kind==='AC'?'Floor to bottom of AC':pipeKinds.has(object.kind)?'Distance to the first pipe edge':'Height or drop to the bottom',
         height:gapTypes.has(object.kind)?'Clear opening height':'Height above floor',
         topDrop:'Slab to top of cutout',sill:'Floor to window sill',depth:'Vertical depth',width:'Fixture diameter',
         approximate:'Check size and position on site',position:'Confirm measured position',

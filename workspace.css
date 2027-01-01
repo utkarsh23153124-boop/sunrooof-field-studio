@@ -180,7 +180,7 @@
   .canvas #liveGaps:has(#morePipe:not([hidden])) #guideValues {grid-row:3}
 }
 .canvas:has(#quickTools:not([hidden]) #morePipe:not([hidden])[aria-expanded=false])
-  :is(#quickTools>button:not(#continuePipe,#morePipe),#objectActions,#objectBar) {display:none!important}
+  :is(#quickTools>button:not(#continuePipe,#morePipe),#objectActions,#objectBar:not(.saved-action)) {display:none!important}
 #inkDock .ink-choices:has(#inkWall[hidden]) {display:none}
 
 /* Compare the same room and camera pose with and without the proposed ceiling. */
@@ -681,3 +681,47 @@ dialog.site-photo .photo-pad button{position:absolute;transform:translate(-50%,-
   overflow-wrap: anywhere;
 }
 .bar .measurement-needed[hidden], .bar button.primary[hidden] { display: none; }
+dialog.security-screen {width:min(92vw,400px);padding:20px;border:1px solid #d9e4de;border-radius:18px;background:white;color:#153b33;overflow:auto;max-height:92dvh}
+dialog.security-screen::backdrop {background:#f0f4f2}
+.security-screen :is(input,button),#workspace .device-privacy input {width:100%;min-height:44px;margin:6px 0}
+.security-screen h2 {font-size:24px;margin:0 0 12px}
+.security-screen img {display:block;margin:auto}
+.security-screen code {overflow-wrap:anywhere}
+.security-screen p {font-size:14px;line-height:1.45}
+.security-screen summary {cursor:pointer}
+@media print {body:has(.security-screen[open])>* {display:none!important}}
+html[data-check-staff] body > :not(.security-screen,.topbar) {visibility:hidden!important}
+
+/* Room navigation is a screen overlay. It never appears in exported views. */
+#preview3d #roomStage {container-type:size}
+#roomNavigator {position:absolute;z-index:3;bottom:12px;right:12px;display:flex;gap:6px;align-items:center}
+#roomNavigator[hidden],#roomNavigator [hidden],#preview3d.touring #roomNavigator,
+#preview3d.cutting #roomNavigator,#preview3d:has(.room-studio:not([hidden])) #roomNavigator {display:none!important}
+#preview3d #roomNavigator button {min-width:44px;min-height:38px;background:#fffffff5;color:#183f36;border-radius:22px;border:1px solid #183f362b;font-family:inherit;font-weight:600;font-size:13px;line-height:1.15;padding:7px 13px;box-shadow:0 2px 8px #12383013}
+#roomMapToggle svg {width:16px;height:16px;margin-right:6px;vertical-align:-3px;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;fill:none}
+#preview3d #roomNavigator #wallReturn,#preview3d #roomNavigator.expanded button{background:#164f43;color:white}
+#roomNavigator .mapPaper {display:none}
+#roomNavigator.walking:not(.expanded) {left:12px;right:auto;top:62px;bottom:auto;flex-direction:column-reverse;gap:0;border-radius:16px;background:#fffffff0;box-shadow:0 3px 14px #082e241c;border:1px solid #1d51441a}
+#preview3d #roomNavigator.walking:not(.expanded) button {background:transparent;box-shadow:none;border:0;min-height:26px;padding:0 8px 5px;font-size:12px}
+#preview3d #roomNavigator.walking:not(.expanded) button svg{display:none}
+#roomNavigator.walking .mapPaper {display:block}
+#roomNavigator.walking:not(.expanded) :is(.mapPaper span,svg text){display:none}
+#roomMiniMap {display:block;cursor:pointer;width:clamp(80px,18cqw,136px);height:clamp(62px,16cqh,108px);user-select:none;touch-action:manipulation}
+#roomNavigator.expanded {inset:0;padding:9px;background:#f9fcf9f7;align-items:flex-end;justify-content:center;flex-wrap:wrap;align-content:flex-end;z-index:9}
+#roomNavigator.expanded .mapPaper {display:flex;position:absolute;inset:12px 6px 59px;flex-direction:column;align-items:center;color:#194b40;font-size:13px;text-align:center;gap:8px}
+#roomNavigator.expanded #roomMiniMap {height:100%;width:100%;min-height:0;flex:1}
+#roomMiniMap text{paint-order:stroke;stroke:white;stroke-width:.45em;stroke-linejoin:round;fill:#144e41}
+#roomMiniMap [data-wall]:hover{stroke:#ba6c21}
+#roomMiniMap text[data-wall]:hover {fill:#a44010;stroke:white}
+#roomMiniMap polyline:not([data-wall]){pointer-events:none}
+#walkStatus {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;width:max-content;z-index:10;padding:9px 15px;font-size:13px;border-radius:15px;color:white;background:#173c34e8;pointer-events:none}
+#preview3d #roomDetail #wallFront {color:white;background:#164f43}
+#preview3d .wallFittings {display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#preview3d #roomDetail .wallFittings button{height:auto;padding:7px 10px;text-align:left;flex:1 1 auto}
+#preview3d #roomDetail .wallFittings button[aria-pressed=true]{background:#164f43;color:white}
+#preview3d .wallFittings small{display:block;margin-top:3px;font-size:11px;font-weight:400}
+@container (max-height: 290px){
+  #roomNavigator.walking:not(.expanded) .mapPaper {display:none}
+  #preview3d #roomNavigator.walking:not(.expanded) #roomMapToggle {min-height:35px;padding:4px 10px}
+  #roomNavigator.expanded .mapPaper span {display:none}
+}

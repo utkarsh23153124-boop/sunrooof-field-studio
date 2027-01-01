@@ -24,7 +24,7 @@ export function startVideo(canvas,name='tour'){
       if(!save||!chunks.length)return;
       const a=document.createElement('a');
       const url=URL.createObjectURL(new Blob(chunks,{type:mime}));
-      a.href=url;a.download='SUNROOOF-'+name+'.'+(mime.includes('mp4')?'mp4':'webm');a.click();
+      a.href=url;a.download='Room-'+name+'.'+(mime.includes('mp4')?'mp4':'webm');a.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
     };
     if(name==='daylight')rec.start(1000);
@@ -117,7 +117,6 @@ export async function recordDaylight(frames,wait,tr){
     shade.addColorStop(0,'#0a2622aa');shade.addColorStop(.22,'#0a262200');
     shade.addColorStop(.78,'#0a262200');shade.addColorStop(1,'#0a2622bb');
     ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
-    caption('SUNROOOF',gap,gap+size*.8,size*.8,'left');
     caption(hours[i][1],w-gap,gap+size*.8,size,'right');
     if(left>w*.28)caption(tr('Before'),gap,h-gap,size*.79,'left');
     if(left<w*.72)caption(tr('After'),w-gap,h-gap,size*.79,'right');

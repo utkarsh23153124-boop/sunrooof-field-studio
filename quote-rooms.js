@@ -6,13 +6,13 @@ import * as plan from './placement.js';
 // Rebuild only the selected layout, never all of a room's alternatives.
 export function savedLayout(record,{catalog,rules,engine,validateHandoff,checks=surveyChecks}){
   const post=record?.post;
-  if(!post||post.cleared||post.review||post.pendingFit)throw Error('Open SUNROOOF and save a layout first.');
+  if(!post||post.cleared||post.review||post.pendingFit)throw Error('Open Ceiling layout and save a layout first.');
   const {actions}=decodeDraft(JSON.stringify({actions:record.actions,history:[]}));
   const details=roomDetails(actions),steps=actions.filter(a=>a.type==='wall'),objects=actions.filter(a=>a.type==='feature');
   if(checks(wallsFor(steps),objects,details).length)throw Error('Finish the survey checks first.');
   const frame=plan.measuredFrame(steps,objects,details,details.approved?.wall);
   const s=plan.readPostSelection(post,frame,catalog,!!details.approved);
-  if(s.stale)throw Error('Open SUNROOOF and check the saved design.');
+  if(s.stale)throw Error('Open Ceiling layout and check the saved design.');
   frame.regions=s.regions;
   if(s.regions.length>1&&!s.billing)throw Error('Choose how to price the marked areas.');
   let units=s.restore.map(u=>plan.exactProduct(catalog,engine,u,{x:u.x+u.w/2,y:u.y+u.h/2}));

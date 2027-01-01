@@ -80,7 +80,7 @@ export function inspectRoom(plan,objects,h,design){
     const points=[[0,0],[u.w,0],[u.w,u.h],[0,u.h]].map(([a,b])=>({x:design.origin.x+(u.x+a)*Math.cos(t)-(u.y+b)*Math.sin(t),
       y:design.origin.y+(u.x+a)*Math.sin(t)+(u.y+b)*Math.cos(t)}));
     const lo=design.top==null&&finite(design.slab)&&drop>0?design.slab-drop:null;
-    add({id:'p'+index,label:u.code+' · '+(index+1),kind:'SUNROOOF',panel,lo,hi:design.top,
+    add({id:'p'+index,label:u.code+' · '+(index+1),kind:'Panel',panel,lo,hi:design.top,
       reason:lo==null?'Confirm finished height':'Catalogue drop',approx:true},points);
   }
   const report=(a,b,point,status,why,mm,limit)=>{

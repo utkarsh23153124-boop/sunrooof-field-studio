@@ -45,13 +45,19 @@ function wash(ctx,x,y,w,h,from,to){
 // Vary the grain within each board. All cameras see the same grain and seams.
 export function timber(planks=false){
   if(planks&&samples.has('oak_wood_planks')){
-    const map=texture(1024,(ctx,n)=>{
+    const paint=(ctx,n)=>{
       ctx.save();
       ctx.filter='saturate(44%) brightness(104%)';
       ctx.drawImage(samples.get('oak_wood_planks'),0,0,n,n);
       ctx.restore();
       ctx.fillStyle='#e0d8ce42';ctx.fillRect(0,0,n,n);
-    });
+    };
+    const map=texture(512,paint);
+    map.userData.refine=()=>{
+      const c=document.createElement('canvas');
+      c.width=c.height=1024;paint(c.getContext('2d'),1024);
+      return c;
+    };
     map.wrapS=map.wrapT=T.RepeatWrapping;map.repeat.set(1/1200,1/1200);return map;
   }
   if(!planks&&samples.has('white_oak_veneer')){
@@ -107,7 +113,14 @@ export function plasterMap(){
 // Share a single equirectangular landscape across the entire room.
 export function windowMap(){
   if(samples.has('sunny_vondelpark')){
-    const map=sample('sunny_vondelpark');map.wrapS=T.RepeatWrapping;map.userData.panorama=true;return map;
+    const source=samples.get('sunny_vondelpark');
+    const preview=document.createElement('canvas');
+    preview.width=1024;preview.height=512;
+    preview.getContext('2d').drawImage(source,0,0,preview.width,preview.height);
+    const map=new T.CanvasTexture(preview);
+    map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    map.userData.refine=()=>source;
+    map.wrapS=T.RepeatWrapping;map.userData.panorama=true;return map;
   }
   return texture(512,(c,n)=>{
     const rand=noise(7822),sky=c.createLinearGradient(0,0,0,n);

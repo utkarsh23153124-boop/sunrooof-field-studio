@@ -2,9 +2,17 @@
   "name": "sunrooof-field-studio",
   "private": true,
   "type": "module",
+  "engines": {"node": "26.x"},
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.mjs"
+    "test": "node --test test/*.mjs",
+    "vendor:build": "node ops/browser-libraries.mjs --write",
+    "vendor:check": "node ops/browser-libraries.mjs",
+    "hooks:install": "git config --local core.hooksPath .githooks",
+    "backup:check": "node ops/backup-health.mjs",
+    "check:browser": "node ops/browser-check.mjs",
+    "check:push": "npm run check && npm run check:browser && node ops/backup-health.mjs --if-configured",
+    "check": "npm run vendor:check && npm test && npm --prefix ops test && npm run build"
   },
   "dependencies": {
     "@vercel/blob": "3.0.1"
